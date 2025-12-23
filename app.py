@@ -27,169 +27,172 @@ st.set_page_config(
     page_title="API Testcase → Postman Script Generator", layout="wide")
 st.title("🧪 API Testcase → Postman Script Generator")
 
+# Tabs luôn hiển thị ngay từ đầu
 tab1, tab2 = st.tabs(["📊 Từ Excel", "🔗 Paste cURL"])
 
 with tab1:
-    # Phần Excel giữ nguyên
+    st.subheader("Từ Excel")
     uploaded_file = st.file_uploader(
         "📥 Upload file Excel testcase", type=["xlsx"])
-    if not uploaded_file:
-        st.stop()
 
-    df = pd.read_excel(uploaded_file)
-    df.columns = df.columns.str.strip()
+    if uploaded_file is None:
+        st.info("Vui lòng upload file Excel để sử dụng tab này.")
+    else:
+        df = pd.read_excel(uploaded_file)
+        df.columns = df.columns.str.strip()
 
-    COLUMN_MAP = {
-        "Mã trường hợp kiểm thử": "tc_id",
-        "Mục đích kiểm thử": "description",
-        "Method": "method",
-        "Endpoint": "endpoint",
-        "Headers": "headers",
-        "Body Type": "body_type",
-        "Body": "body",
-        "Code trả về mong muốn": "expected_status",
-    }
-    df = df.rename(columns=COLUMN_MAP)
-    df["expected_status"] = pd.to_numeric(
-        df["expected_status"], errors="coerce").fillna(200).astype(int)
+        COLUMN_MAP = {
+            "Mã trường hợp kiểm thử": "tc_id",
+            "Mục đích kiểm thử": "description",
+            "Method": "method",
+            "Endpoint": "endpoint",
+            "Headers": "headers",
+            "Body Type": "body_type",
+            "Body": "body",
+            "Code trả về mong muốn": "expected_status",
+        }
+        df = df.rename(columns=COLUMN_MAP)
+        df["expected_status"] = pd.to_numeric(
+            df["expected_status"], errors="coerce").fillna(200).astype(int)
 
-    st.subheader("📄 Danh sách testcase")
-    st.dataframe(df)
+        st.subheader("📄 Danh sách testcase")
+        st.dataframe(df)
 
-    if "current_tc" not in st.session_state:
-        st.session_state.current_tc = None
-    if "response_json" not in st.session_state:
-        st.session_state.response_json = None
-    if "response_status_code" not in st.session_state:
-        st.session_state.response_status_code = None
-    if "dynamic_configs" not in st.session_state:
-        st.session_state.dynamic_configs = {}
-    if "header_configs" not in st.session_state:
-        st.session_state.header_configs = {}
-    if "assertions" not in st.session_state:
-        st.session_state.assertions = {}
-    if "selected_status" not in st.session_state:
-        st.session_state.selected_status = 200
-    if "save_to_collection" not in st.session_state:
-        st.session_state.save_to_collection = False
-    if "collection_var_name" not in st.session_state:
-        st.session_state.collection_var_name = None
+        # Session State
+        if "current_tc" not in st.session_state:
+            st.session_state.current_tc = None
+        if "response_json" not in st.session_state:
+            st.session_state.response_json = None
+        if "response_status_code" not in st.session_state:
+            st.session_state.response_status_code = None
+        if "dynamic_configs" not in st.session_state:
+            st.session_state.dynamic_configs = {}
+        if "header_configs" not in st.session_state:
+            st.session_state.header_configs = {}
+        if "assertions" not in st.session_state:
+            st.session_state.assertions = {}
+        if "selected_status" not in st.session_state:
+            st.session_state.selected_status = 200
+        if "save_to_collection" not in st.session_state:
+            st.session_state.save_to_collection = False
+        if "collection_var_name" not in st.session_state:
+            st.session_state.collection_var_name = None
 
-    selected_tc = st.selectbox("🎯 Chọn testcase", df["tc_id"].tolist())
+        selected_tc = st.selectbox("🎯 Chọn testcase", df["tc_id"].tolist())
 
-    if st.session_state.current_tc != selected_tc:
-        st.session_state.current_tc = selected_tc
-        st.session_state.response_json = None
-        st.session_state.response_status_code = None
-        st.session_state.dynamic_configs = {}
-        st.session_state.header_configs = {}
-        st.session_state.assertions = {}
-        st.session_state.selected_status = 200
-        st.session_state.save_to_collection = False
-        st.session_state.collection_var_name = None
-
-    row = df[df["tc_id"] == selected_tc].iloc[0]
-    method = row["method"]
-    endpoint = row["endpoint"]
-    expected_status_from_excel = row["expected_status"]
-    body_type = str(row.get("body_type", "")).lower()
-    headers_raw = row.get("headers")
-    body_raw = row.get("body")
-
-    st.subheader("🚀 Thực thi API")
-
-    if st.button("▶️ Chạy API"):
-        try:
-            headers = parse_headers(headers_raw, body_type)
-            mode, body = parse_body(body_type, body_raw)
-
-            kwargs = {
-                "method": method,
-                "url": endpoint,
-                "headers": headers,
-                "timeout": 15
-            }
-
-            if mode == "json":
-                kwargs["json"] = body
-            elif mode == "data":
-                kwargs["data"] = body
-            elif mode == "form-data":
-                data, files = body
-                kwargs["data"] = data
-                kwargs["files"] = files
-
-            response = requests.request(**kwargs)
-            st.session_state.response_status_code = response.status_code
-
-            try:
-                resp_json = response.json()
-                st.session_state.response_json = resp_json
-            except Exception:
-                st.session_state.response_json = {"error": response.text}
-                st.session_state.response_status_code = response.status_code
-
-            if response.status_code != expected_status_from_excel:
-                st.warning(
-                    f"⚠️ Mã trạng thái không khớp: nhận {response.status_code}, mong đợi {expected_status_from_excel}")
-
-        except Exception as e:
-            st.error(str(e))
-
-    if st.session_state.response_json is not None:
-        st.write("**Kết quả API:**")
-        st.write("**Mã trạng thái HTTP:**",
-                 st.session_state.response_status_code)
-        st.json(st.session_state.response_json)
-
-        if st.button("🗑️ Xóa kết quả hiện tại"):
+        if st.session_state.current_tc != selected_tc:
+            st.session_state.current_tc = selected_tc
             st.session_state.response_json = None
             st.session_state.response_status_code = None
-            st.rerun()
+            st.session_state.dynamic_configs = {}
+            st.session_state.header_configs = {}
+            st.session_state.assertions = {}
+            st.session_state.selected_status = 200
+            st.session_state.save_to_collection = False
+            st.session_state.collection_var_name = None
 
-    if st.session_state.response_json is not None:
-        render_dynamic_config(row, body_raw, body_type, selected_tc, df)
-        render_header_config(headers_raw, body_type, selected_tc, df)
-        render_assertion_ui(
-            row, st.session_state.response_json, expected_status_from_excel)
+        row = df[df["tc_id"] == selected_tc].iloc[0]
+        method = row["method"]
+        endpoint = row["endpoint"]
+        expected_status_from_excel = row["expected_status"]
+        body_type = str(row.get("body_type", "")).lower()
+        headers_raw = row.get("headers")
+        body_raw = row.get("body")
 
-        if st.session_state.assertions:
-            st.subheader("📜 Postman Scripts")
+        st.subheader("🚀 Thực thi API")
 
-            pre_script = generate_pre_request_script(
-                row,
-                st.session_state.dynamic_configs,
-                st.session_state.header_configs,
-                save_to_collection=st.session_state.save_to_collection,
-                collection_var_name=st.session_state.collection_var_name
-            )
-            st.markdown("### Pre-request Script (thay đổi body & header)")
-            st.code(pre_script, language="javascript")
-            st.download_button(
-                "⬇️ Tải Pre-request Script",
-                pre_script,
-                file_name=f"{selected_tc}_pre-request.js",
-                key="download_pre"
-            )
+        if st.button("▶️ Chạy API"):
+            try:
+                headers = parse_headers(headers_raw, body_type)
+                mode, body = parse_body(body_type, body_raw)
 
-            test_script = generate_postman_test(
-                st.session_state.assertions,
-                st.session_state.selected_status
-            )
-            st.markdown("### Test Script (kiểm tra response)")
-            st.code(test_script, language="javascript")
-            st.download_button(
-                "⬇️ Tải Test Script",
-                test_script,
-                file_name=f"{selected_tc}_test.js",
-                key="download_test"
-            )
+                kwargs = {
+                    "method": method,
+                    "url": endpoint,
+                    "headers": headers,
+                    "timeout": 15
+                }
+
+                if mode == "json":
+                    kwargs["json"] = body
+                elif mode == "data":
+                    kwargs["data"] = body
+                elif mode == "form-data":
+                    data, files = body
+                    kwargs["data"] = data
+                    kwargs["files"] = files
+
+                response = requests.request(**kwargs)
+                st.session_state.response_status_code = response.status_code
+
+                try:
+                    resp_json = response.json()
+                    st.session_state.response_json = resp_json
+                except Exception:
+                    st.session_state.response_json = {"error": response.text}
+                    st.session_state.response_status_code = response.status_code
+
+                if response.status_code != expected_status_from_excel:
+                    st.warning(
+                        f"⚠️ Mã trạng thái không khớp: nhận {response.status_code}, mong đợi {expected_status_from_excel}")
+
+            except Exception as e:
+                st.error(str(e))
+
+        if st.session_state.response_json is not None:
+            st.write("**Kết quả API:**")
+            st.write("**Mã trạng thái HTTP:**",
+                     st.session_state.response_status_code)
+            st.json(st.session_state.response_json)
+
+            if st.button("🗑️ Xóa kết quả hiện tại"):
+                st.session_state.response_json = None
+                st.session_state.response_status_code = None
+                st.rerun()
+
+        if st.session_state.response_json is not None:
+            render_dynamic_config(row, body_raw, body_type, selected_tc, df)
+            render_header_config(headers_raw, body_type, selected_tc, df)
+            render_assertion_ui(
+                row, st.session_state.response_json, expected_status_from_excel)
+
+            if st.session_state.assertions:
+                st.subheader("📜 Postman Scripts")
+
+                pre_script = generate_pre_request_script(
+                    row,
+                    st.session_state.dynamic_configs,
+                    st.session_state.header_configs,
+                    save_to_collection=st.session_state.save_to_collection,
+                    collection_var_name=st.session_state.collection_var_name
+                )
+                st.markdown("### Pre-request Script (thay đổi body & header)")
+                st.code(pre_script, language="javascript")
+                st.download_button(
+                    "⬇️ Tải Pre-request Script",
+                    pre_script,
+                    file_name=f"{selected_tc}_pre-request.js",
+                    key="download_pre"
+                )
+
+                test_script = generate_postman_test(
+                    st.session_state.assertions,
+                    st.session_state.selected_status
+                )
+                st.markdown("### Test Script (kiểm tra response)")
+                st.code(test_script, language="javascript")
+                st.download_button(
+                    "⬇️ Tải Test Script",
+                    test_script,
+                    file_name=f"{selected_tc}_test.js",
+                    key="download_test"
+                )
 
 with tab2:
     st.subheader("🔗 Paste cURL Command")
-    st.info("Dán lệnh cURL để tự động parse, chạy API và sinh script Postman")
+    st.info("Dán lệnh cURL (từ Postman hoặc terminal) để tự động parse, chạy API và sinh script")
 
-    # Text area rõ ràng
+    # Text area luôn hiển thị
     curl_input = st.text_area(
         "Dán cURL command vào đây",
         height=200,
