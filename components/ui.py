@@ -5,14 +5,12 @@ from components.utils import flatten_json, extract_fields, parse_headers
 
 
 def render_dynamic_config(row, body_raw, body_type, selected_tc, df):
-    """Giao diện cấu hình giá trị động cho Request Body"""
     st.subheader("🔧 Cấu hình giá trị động cho Request Body")
     st.info(
         "Chọn các trường bạn muốn thay đổi giá trị trước khi gửi request (pre-request)")
 
     if body_raw and body_type.lower() == "json":
         try:
-            # Parse body_raw (string hoặc dict)
             if isinstance(body_raw, str):
                 body_data = json.loads(body_raw)
             else:
@@ -22,7 +20,6 @@ def render_dynamic_config(row, body_raw, body_type, selected_tc, df):
             dynamic_configs = st.session_state.get("dynamic_configs", {})
 
             for field in all_fields:
-                # Lấy giá trị thực tế theo path
                 current = body_data
                 parts = field.replace("[", ".[").split(".")
                 value = None
@@ -34,10 +31,9 @@ def render_dynamic_config(row, body_raw, body_type, selected_tc, df):
                         else:
                             current = current[part]
                     value = current
-                except Exception:
+                except:
                     value = None
 
-                # Hiển thị giá trị gốc
                 if value is None:
                     original_display = "null"
                 elif isinstance(value, (list, dict)):
@@ -111,62 +107,26 @@ def render_dynamic_config(row, body_raw, body_type, selected_tc, df):
                             else:
                                 dynamic_configs[field]["save_to_collection"] = False
 
-                        elif action == "Lấy từ API khác":
-                            # Bạn có thể thêm phần này nếu cần, hiện tại bỏ qua để đơn giản
-                            pass
-
                     with col3:
-                        st.markdown(f"**Giá trị gốc:**")
+                        st.markdown("**Giá trị gốc:**")
                         st.code(original_display, language="json" if isinstance(
                             value, (list, dict)) else None)
 
             st.session_state.dynamic_configs = dynamic_configs
 
-        except json.JSONDecodeError as e:
-            st.error(f"Body không phải JSON hợp lệ: {e}")
         except Exception as e:
-            st.error(f"Lỗi khi xử lý body: {e}")
+            st.error(f"Lỗi xử lý body: {e}")
     else:
         st.info("Không có body JSON để cấu hình.")
 
 
 def render_header_config(headers_raw, body_type, selected_tc, df):
-    st.subheader("🔧 Cấu hình Header động (nếu cần)")
-
+    st.subheader("🔧 Cấu hình Header động")
     headers = parse_headers(headers_raw, body_type)
     if headers:
-        st.info("Các header hiện tại:")
         st.json(headers)
-
-        header_configs = st.session_state.get("header_configs", {})
-        for header_key, header_value in headers.items():
-            with st.expander(f"Header: {header_key}", expanded=False):
-                col1, col2 = st.columns([3, 3])
-
-                with col1:
-                    current_action = header_configs.get(
-                        header_key, {}).get("action", "Giữ nguyên")
-                    action = st.selectbox(
-                        "Hành động",
-                        ["Giữ nguyên", "Lấy từ API khác", "Timestamp", "UUID"],
-                        index=["Giữ nguyên", "Lấy từ API khác",
-                               "Timestamp", "UUID"].index(current_action),
-                        key=f"header_action_{selected_tc}_{header_key}"
-                    )
-
-                with col2:
-                    if action == "Lấy từ API khác":
-                        # Giữ nguyên phần này nếu có
-                        pass
-
-                if action != "Giữ nguyên":
-                    if header_key not in header_configs:
-                        header_configs[header_key] = {}
-                    header_configs[header_key]["action"] = action
-
-        st.session_state.header_configs = header_configs
     else:
-        st.info("Không có header nào trong testcase.")
+        st.info("Không có header")
 
 
 def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="excel"):
@@ -177,30 +137,32 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
 
     if session_key not in st.session_state:
         st.session_state[session_key] = {}
-    if status_key not in st.session_state:
-        st.session_state[status_key] = expected_status_from_excel if expected_status_from_excel in [
-            200, 201, 400, 401, 403, 404, 500, 502, 503] else 200
 
     flat = flatten_json(response_json)
     assertions = st.session_state[session_key]
 
     # Status Code
     st.markdown("### Kiểm tra mã trạng thái HTTP")
-    real_status = st.session_state.response_status_code if "response_status_code" in st.session_state else None
+    real_status = st.session_state.response_status_code if "response_status_code" in st.session_state else "N/A"
     options = [200, 201, 400, 401, 403, 404, 500, 502, 503]
-    current_status = st.session_state[status_key]
-    index = options.index(current_status) if current_status in options else 0
+    current_status = st.session_state.get(
+        status_key, expected_status_from_excel if expected_status_from_excel in options else 200)
 
-    selected_status = st.selectbox(
-        "Mã trạng thái mong đợi",
-        options=options,
-        index=index,
-        key=status_key
-    )
-
-    status_label = f"Status Code = {selected_status} (thực tế: {real_status if real_status else 'N/A'})"
-    status_code_checked = st.checkbox(
-        status_label, value=True, key=f"chk_status_code_{prefix}")
+    col1, col2 = st.columns([4, 3])
+    with col1:
+        status_code_checked = st.checkbox(
+            f"Status Code = {current_status} (thực tế: {real_status})",
+            value=True,
+            key=f"chk_status_code_{prefix}"
+        )
+    with col2:
+        selected_status = st.selectbox(
+            "Mã trạng thái mong đợi",
+            options=options,
+            index=options.index(current_status),
+            key=status_key,
+            label_visibility="collapsed"
+        )
 
     if status_code_checked:
         assertions["status_code"] = {
@@ -209,13 +171,15 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
     # Body fields
     st.markdown("### Kiểm tra dữ liệu trong response")
     for key, value in flat.items():
-        c1, c2, c3 = st.columns([4, 3, 4])
+        col_key, col_type, col_value, col_save = st.columns([3, 2.2, 4.5, 3])
 
-        with c1:
+        with col_key:
+            st.markdown(f"**{key}**")
             checked = st.checkbox(
-                key,
+                "Chọn kiểm tra",
                 value=assertions.get(key, {}).get("checked", False),
-                key=f"chk_{key}_{prefix}"
+                key=f"chk_{key}_{prefix}",
+                label_visibility="collapsed"
             )
 
         if key not in assertions:
@@ -223,30 +187,30 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
         assertions[key]["checked"] = checked
 
         if checked:
-            with c2:
+            with col_type:
                 current_type = assertions.get(
                     key, {}).get("type", "bằng giá trị")
-                type_index = ["bằng giá trị", "tồn tại", "chứa"].index(
-                    current_type) if current_type in ["bằng giá trị", "tồn tại", "chứa"] else 0
+                type_options = ["bằng giá trị", "tồn tại", "chứa"]
+                type_index = type_options.index(
+                    current_type) if current_type in type_options else 0
                 assert_type = st.selectbox(
                     "Loại kiểm tra",
-                    ["bằng giá trị", "tồn tại", "chứa"],
+                    type_options,
                     index=type_index,
-                    key=f"type_{key}_{prefix}"
+                    key=f"type_{key}_{prefix}",
+                    label_visibility="collapsed"
                 )
 
-            with c3:
-                # Hiển thị giá trị thực tế
+            with col_value:
                 if value is None:
-                    original_display = "null"
+                    display_val = "null"
                 elif isinstance(value, (list, dict)):
-                    original_display = json.dumps(
+                    display_val = json.dumps(
                         value, ensure_ascii=False, indent=2)
                 else:
-                    original_display = str(value)
+                    display_val = str(value)
 
-                st.markdown(f"**Giá trị thực tế:**")
-                st.code(original_display, language="json" if isinstance(
+                st.code(display_val, language="json" if isinstance(
                     value, (list, dict)) else None)
 
                 if assert_type == "bằng giá trị":
@@ -255,13 +219,15 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                     expected = st.text_input(
                         "Chứa chuỗi",
                         value=str(value) if isinstance(value, str) else "",
-                        key=f"exp_{key}_{prefix}"
+                        key=f"exp_{key}_{prefix}",
+                        label_visibility="collapsed"
                     )
                 else:
                     expected = None
 
+            with col_save:
                 save_response = st.checkbox(
-                    "Lưu giá trị này thành biến collection",
+                    "Lưu thành biến collection",
                     value=assertions.get(key, {}).get(
                         "save_to_collection", False),
                     key=f"save_response_{key}_{prefix}"
@@ -269,10 +235,11 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                 if save_response:
                     default_var = f"response_{key.replace('.', '_').replace('[', '').replace(']', '')}"
                     var_name = st.text_input(
-                        "Tên biến collection",
+                        "Tên biến",
                         value=assertions.get(key, {}).get(
                             "var_name", default_var),
-                        key=f"var_name_response_{key}_{prefix}"
+                        key=f"var_name_response_{key}_{prefix}",
+                        label_visibility="collapsed"
                     )
                     assertions[key]["save_to_collection"] = True
                     assertions[key]["var_name"] = var_name
@@ -283,5 +250,8 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                 "type": {"bằng giá trị": "equals", "tồn tại": "exists", "chứa": "contains"}[assert_type],
                 "expected": expected if assert_type == "chứa" else value
             })
+
+        st.markdown("<div style='margin-bottom: 10px;'></div>",
+                    unsafe_allow_html=True)
 
     st.session_state[session_key] = assertions

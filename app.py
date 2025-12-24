@@ -3,31 +3,17 @@ import streamlit as st
 import pandas as pd
 import requests
 import json
-import os
 from urllib.parse import urlparse, parse_qs
 
-from components.utils import (
-    flatten_json,
-    extract_fields,
-    parse_headers,
-    parse_body,
-    parse_curl_command
-)
-from components.generators import (
-    generate_pre_request_script,
-    generate_postman_test
-)
-from components.ui import (
-    render_dynamic_config,
-    render_header_config,
-    render_assertion_ui
-)
+from components.utils import parse_body, parse_curl_command, flatten_json, parse_headers
+from components.generators import generate_pre_request_script, generate_postman_test
+from components.ui import render_dynamic_config, render_header_config, render_assertion_ui
 
 st.set_page_config(
     page_title="API Testcase → Postman Script Generator", layout="wide")
-st.title("🧪 API Testcase → Postman Script Generator")
+st.title("API Testcase → Postman Script Generator")
 
-# Khởi tạo state chung (dùng cho cả 2 tab, tránh AttributeError)
+# State chung
 if "dynamic_configs" not in st.session_state:
     st.session_state.dynamic_configs = {}
 if "header_configs" not in st.session_state:
@@ -39,8 +25,16 @@ if "collection_var_name" not in st.session_state:
 if "response_status_code" not in st.session_state:
     st.session_state.response_status_code = None
 
-tab1, tab2 = st.tabs(["📊 Từ Excel", "🔗 Paste cURL"])
+# State cho editor cURL
+if "editor" not in st.session_state:
+    st.session_state.editor = {
+        "method": "GET",
+        "url": "",
+        "headers": {},
+        "body_raw": ""
+    }
 
+tab1, tab2 = st.tabs(["📊 Từ Excel", "🔗 Paste cURL"])
 with tab1:
     uploaded_file = st.file_uploader(
         "📥 Upload file Excel testcase", type=["xlsx"])
@@ -180,61 +174,189 @@ with tab1:
                 )
 
 with tab2:
-    st.subheader("🔗 Paste cURL Command")
-    st.info("Dán lệnh cURL để tự động parse, chạy API và sinh script Postman (giống tab Excel)")
+    st.subheader("🔗 Paste cURL → Request Editor")
+    st.info("Paste cURL → Parse & Fill → chỉnh sửa → Run → generate script")
+
+    # Version để thay đổi key widget - giúp reset hoàn toàn
+    if "editor_version" not in st.session_state:
+        st.session_state.editor_version = 0
+
+       # Nút Clear Editor - reset cả editor và assertion
+    col_clear, col_spacer = st.columns([3, 7])
+    with col_clear:
+        if st.button("🗑️ Clear Editor (xóa sạch dữ liệu cũ)", type="secondary", key="clear_editor_btn"):
+            # Reset editor
+            st.session_state.editor = {
+                "method": "GET",
+                "url": "",
+                "headers": {},
+                "body_raw": ""
+            }
+            # Reset assertion curl
+            if "assertions_curl" in st.session_state:
+                del st.session_state.assertions_curl
+            # Reset selected status curl
+            if "selected_status_curl" in st.session_state:
+                del st.session_state.selected_status_curl
+            # Reset response nếu có
+            if "curl_response" in st.session_state:
+                del st.session_state.curl_response
+            if "curl_response_json" in st.session_state:
+                del st.session_state.curl_response_json
+            if "response_status_code" in st.session_state:
+                del st.session_state.response_status_code
+
+            # Tăng version để widget reset hoàn toàn
+            st.session_state.editor_version += 1
+
+            st.success("Editor và phần kiểm tra response đã được xóa sạch!")
+            st.rerun()
+
+    # State editor
+    if "editor" not in st.session_state:
+        st.session_state.editor = {
+            "method": "GET",
+            "url": "",
+            "headers": {},
+            "body_raw": ""
+        }
 
     curl_input = st.text_area(
-        "Dán cURL command vào đây",
-        height=200,
-        placeholder="curl -X POST https://api.example.com/users \\\n  -H 'Authorization: Bearer eyJ...' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"name\": \"John\"}'",
+        "Paste cURL command vào đây",
+        height=150,
         key="curl_input_area"
     )
 
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("Parse & Run cURL", key="parse_curl_btn"):
-            if curl_input:
+    col_parse, col_spacer2 = st.columns([3, 7])
+    with col_parse:
+        if st.button("Parse cURL & Fill Editor", type="primary", key="parse_btn"):
+            if curl_input.strip():
                 try:
                     parsed = parse_curl_command(curl_input)
-                    st.session_state.curl_parsed = parsed
-                    st.session_state.curl_input = curl_input
 
-                    response = requests.request(
-                        method=parsed["method"],
-                        url=parsed["url"],
-                        headers=parsed["headers"],
-                        json=parsed.get("json"),
-                        data=parsed.get("data"),
-                        timeout=15
-                    )
+                    body_str = ""
+                    if parsed.get("json"):
+                        body_str = json.dumps(
+                            parsed["json"], indent=2, ensure_ascii=False)
+                    elif parsed.get("data"):
+                        body_str = parsed["data"]
 
-                    st.session_state.curl_response = response
+                    # Cập nhật editor + tăng version để reset widget
+                    st.session_state.editor = {
+                        "method": parsed["method"],
+                        "url": parsed["url"],
+                        "headers": parsed["headers"].copy(),
+                        "body_raw": body_str
+                    }
+                    st.session_state.editor_version += 1  # Buộc widget render lại từ đầu
 
-                    try:
-                        response_json = response.json()
-                        st.session_state.curl_response_json = response_json
-                    except:
-                        st.session_state.curl_response_json = response.text
-
-                    st.session_state.response_status_code = response.status_code
-
-                    st.success("Đã parse và chạy cURL thành công!")
+                    st.success("Đã parse và cập nhật editor với cURL mới!")
+                    st.rerun()
 
                 except Exception as e:
-                    st.error(f"Lỗi khi parse/run cURL: {str(e)}")
+                    st.error(f"Lỗi parse cURL: {e}")
             else:
-                st.warning("Vui lòng dán cURL command")
+                st.warning("Vui lòng paste cURL")
 
-    with col2:
-        if "curl_input" in st.session_state:
-            if st.button("Copy cURL Command", key="copy_curl_btn"):
-                st.code(st.session_state.curl_input, language="bash")
-                st.info("cURL đã được copy vào clipboard!")
+    # Request Editor - key động dựa trên version
+    version = st.session_state.editor_version
 
+    st.markdown("### Request Editor")
+
+    col_method, col_url = st.columns([1, 6])
+    with col_method:
+        method = st.selectbox(
+            "Method",
+            ["GET", "POST", "PUT", "PATCH", "DELETE"],
+            index=["GET", "POST", "PUT", "PATCH", "DELETE"].index(
+                st.session_state.editor["method"]),
+            key=f"method_select_{version}"
+        )
+        st.session_state.editor["method"] = method
+
+    with col_url:
+        url = st.text_input(
+            "URL",
+            value=st.session_state.editor["url"],
+            key=f"url_input_{version}"
+        )
+        st.session_state.editor["url"] = url
+
+    # Headers - dùng index cố định + version để ổn định
+    st.markdown("**Headers**")
+    header_items = list(st.session_state.editor["headers"].items())
+    headers_to_delete = []
+
+    for i, (key, value) in enumerate(header_items):
+        col1, col2, col3 = st.columns([3, 4, 1])
+        with col1:
+            new_key = st.text_input(
+                "Key", value=key, key=f"header_key_{version}_{i}")
+        with col2:
+            new_value = st.text_input(
+                "Value", value=value, key=f"header_value_{version}_{i}")
+        with col3:
+            if st.button("Xóa", key=f"delete_header_{version}_{i}"):
+                headers_to_delete.append(key)
+
+        if new_key != key or new_value != value:
+            del st.session_state.editor["headers"][key]
+            if new_key.strip():
+                st.session_state.editor["headers"][new_key.strip(
+                )] = new_value.strip()
+
+    for k in headers_to_delete:
+        st.session_state.editor["headers"].pop(k, None)
+
+    if st.button("Thêm Header"):
+        st.session_state.editor["headers"][f"New-Header-{len(st.session_state.editor['headers']) + 1}"] = ""
+        st.rerun()
+
+    # Body - key động
+    st.markdown("**Body (JSON)**")
+    body_raw = st.text_area(
+        "Body JSON",
+        value=st.session_state.editor["body_raw"],
+        height=400,
+        key=f"body_textarea_{version}"
+    )
+    st.session_state.editor["body_raw"] = body_raw
+
+    # Run Request (giữ nguyên như trước)
+    if st.button("▶️ Run Request", type="primary"):
+        try:
+            body = None
+            if body_raw.strip():
+                try:
+                    body = json.loads(body_raw)
+                except json.JSONDecodeError as e:
+                    st.error(f"Body JSON không hợp lệ: {e}")
+                    st.stop()
+
+            response = requests.request(
+                method=method,
+                url=url,
+                headers=st.session_state.editor["headers"],
+                json=body,
+                timeout=30
+            )
+
+            st.session_state.curl_response = response
+            try:
+                st.session_state.curl_response_json = response.json()
+            except:
+                st.session_state.curl_response_json = response.text
+
+            st.session_state.response_status_code = response.status_code
+            st.success(f"Run thành công! Status: {response.status_code}")
+
+        except Exception as e:
+            st.error(f"Lỗi run request: {e}")
+
+    # Response & Script (giữ nguyên)
     if "curl_response" in st.session_state:
         response = st.session_state.curl_response
-
-        st.markdown("### Response từ cURL")
+        st.markdown("### Response")
         st.write("**Status Code:**", response.status_code)
         st.write("**Headers:**")
         st.json(dict(response.headers))
@@ -244,30 +366,20 @@ with tab2:
             st.json(st.session_state.curl_response_json)
         except:
             st.markdown("**Body (Text):**")
-            st.code(st.session_state.curl_response_json, language="text")
+            st.code(st.session_state.curl_response_json)
 
-        # Cấu hình cho cURL
-        st.subheader("Cấu hình cho cURL (giống Excel)")
-        row_dummy = {"body": json.dumps(
-            st.session_state.curl_parsed.get("json", {}))}
-        body_raw_dummy = json.dumps(
-            st.session_state.curl_parsed.get("json", {}))
-        headers_raw_dummy = json.dumps(
-            st.session_state.curl_parsed.get("headers", {}))
-        body_type_dummy = "json"
-
-        render_dynamic_config(row_dummy, body_raw_dummy,
-                              body_type_dummy, "cURL", pd.DataFrame())
-        render_header_config(
-            headers_raw_dummy, body_type_dummy, "cURL", pd.DataFrame())
+        st.subheader("Cấu hình & Generate Script")
+        row_dummy = {"body": body_raw}
+        render_dynamic_config(row_dummy, body_raw, "json",
+                              "cURL", pd.DataFrame())
+        render_header_config(json.dumps(
+            st.session_state.editor["headers"]), "json", "cURL", pd.DataFrame())
         render_assertion_ui(
             row_dummy, st.session_state.curl_response_json, 200, prefix="curl")
 
-        # Generate Scripts for cURL
         assertions_current = st.session_state.get("assertions_curl", {})
         if assertions_current:
             st.subheader("📜 Postman Scripts từ cURL")
-
             pre_script = generate_pre_request_script(
                 row_dummy,
                 st.session_state.dynamic_configs,
@@ -275,24 +387,12 @@ with tab2:
                 save_to_collection=st.session_state.save_to_collection,
                 collection_var_name=st.session_state.collection_var_name
             )
-            st.markdown("### Pre-request Script (thay đổi body & header)")
+            st.markdown("### Pre-request Script")
             st.code(pre_script, language="javascript")
-            st.download_button(
-                "⬇️ Tải Pre-request Script",
-                pre_script,
-                file_name="curl_pre-request.js",
-                key="download_pre_curl"
-            )
 
             test_script = generate_postman_test(
                 assertions_current,
                 st.session_state.get("selected_status_curl", 200)
             )
-            st.markdown("### Test Script (kiểm tra response)")
+            st.markdown("### Test Script")
             st.code(test_script, language="javascript")
-            st.download_button(
-                "⬇️ Tải Test Script",
-                test_script,
-                file_name="curl_test.js",
-                key="download_test_curl"
-            )
