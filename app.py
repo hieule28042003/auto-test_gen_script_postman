@@ -281,37 +281,54 @@ with tab2:
             key=f"url_input_{version}"
         )
         st.session_state.editor["url"] = url
-
-    # Headers - dùng index cố định + version để ổn định
+    # Headers - XÓA NGAY 1 CLICK, CHÍNH XÁC, KHÔNG DOUBLE CLICK
     st.markdown("**Headers**")
-    header_items = list(st.session_state.editor["headers"].items())
-    headers_to_delete = []
+    headers = st.session_state.editor["headers"].copy()
 
-    for i, (key, value) in enumerate(header_items):
-        col1, col2, col3 = st.columns([3, 4, 1])
-        with col1:
-            new_key = st.text_input(
-                "Key", value=key, key=f"header_key_{version}_{i}")
-        with col2:
-            new_value = st.text_input(
-                "Value", value=value, key=f"header_value_{version}_{i}")
-        with col3:
-            if st.button("Xóa", key=f"delete_header_{version}_{i}"):
-                headers_to_delete.append(key)
+    # Duyệt theo key, dùng st.form để tránh rerun giữa chừng
+    with st.form(key="headers_form"):
+        keys_to_delete = []
+        updated_headers = headers.copy()
 
-        if new_key != key or new_value != value:
-            del st.session_state.editor["headers"][key]
-            if new_key.strip():
-                st.session_state.editor["headers"][new_key.strip(
-                )] = new_value.strip()
+        for key in headers:
+            col1, col2, col3 = st.columns([3, 4, 1])
+            with col1:
+                new_key = st.text_input(
+                    "Key", value=key, key=f"header_key_{key}_{st.session_state.editor_version}", label_visibility="collapsed")
+            with col2:
+                new_value = st.text_input(
+                    "Value", value=headers[key], key=f"header_value_{key}_{st.session_state.editor_version}", label_visibility="collapsed")
+            with col3:
+                delete_btn = st.form_submit_button(
+                    "Xóa", key=f"delete_header_{key}_{st.session_state.editor_version}")
 
-    for k in headers_to_delete:
-        st.session_state.editor["headers"].pop(k, None)
+            if delete_btn:
+                keys_to_delete.append(key)
 
+            # Cập nhật nếu key/value thay đổi
+            if new_key != key:
+                updated_headers[new_key] = new_value
+                if key in updated_headers:
+                    del updated_headers[key]
+            else:
+                updated_headers[key] = new_value
+
+        # Nút submit form (ẩn đi, chỉ để trigger)
+        submitted = st.form_submit_button("Cập nhật Headers", type="primary")
+
+        if submitted or keys_to_delete:
+            # Xóa trước
+            for k in keys_to_delete:
+                updated_headers.pop(k, None)
+            # Cập nhật state
+            st.session_state.editor["headers"] = updated_headers
+            st.rerun()
+
+    # Nút thêm header bên ngoài form
     if st.button("Thêm Header"):
-        st.session_state.editor["headers"][f"New-Header-{len(st.session_state.editor['headers']) + 1}"] = ""
+        new_key = f"Header-{len(st.session_state.editor['headers']) + 1}"
+        st.session_state.editor["headers"][new_key] = ""
         st.rerun()
-
     # Body - key động
     st.markdown("**Body (JSON)**")
     body_raw = st.text_area(
