@@ -114,28 +114,52 @@ def parse_curl_command(curl_str):
         "data": None
     }
 
-    method_match = re.search(r'-X\s+([A-Z]+)', curl_str)
+    # Chuẩn hóa cURL
+    curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
+
+    # Tìm method
+    method_match = re.search(r"--request\s+['\"]?([A-Z]+)['\"]?", curl_str)
     if method_match:
         result["method"] = method_match.group(1)
+    elif re.search(r"--data-raw|--data|-d", curl_str):
+        result["method"] = "POST"
 
-    url_match = re.search(r'(https?://[^\s"\']+)', curl_str)
+    # Tìm URL
+    url_match = re.search(r"curl\s+['\"]?(https?://[^\s'\"]+)", curl_str)
     if url_match:
-        result["url"] = url_match.group(1).strip('"')
+        result["url"] = url_match.group(1)
+    else:
+        url_match = re.search(r'(https?://[^\s]+)', curl_str)
+        if url_match:
+            result["url"] = url_match.group(1)
 
-    headers_matches = re.findall(r'-H\s+["\']([^"\']+)["\']', curl_str)
+    # Tìm headers
+    headers_matches = re.findall(r"-H\s+['\"]([^'\"]+)['\"]", curl_str)
     for h in headers_matches:
         if ':' in h:
             key, value = h.split(':', 1)
             result["headers"][key.strip()] = value.strip()
 
+    # Tìm body: --data-raw '...' (dấu nháy đơn hoặc kép)
     body_match = re.search(
-        r'(-d|--data(?:-binary)?)\s+["\'](.*?)["\']', curl_str, re.DOTALL)
+        r"--data-raw\s+['\"](.*?)['\"](?:\s|$|--)", curl_str, re.DOTALL)
+    if not body_match:
+        body_match = re.search(
+            r"--data\s+['\"](.*?)['\"](?:\s|$|--)", curl_str, re.DOTALL)
+    if not body_match:
+        body_match = re.search(
+            r"-d\s+['\"](.*?)['\"](?:\s|$|--)", curl_str, re.DOTALL)
+
     if body_match:
-        body = body_match.group(2).strip()
-        if 'application/json' in curl_str:
+        body = body_match.group(1).strip()
+        # Nếu có Content-Type JSON → parse JSON
+        content_type = result["headers"].get(
+            "content-type", result["headers"].get("Content-Type", ""))
+        if "application/json" in content_type.lower():
             try:
                 result["json"] = json.loads(body)
-            except:
+            except json.JSONDecodeError as e:
+                print("JSON Parse Error:", e)
                 result["data"] = body
         else:
             result["data"] = body

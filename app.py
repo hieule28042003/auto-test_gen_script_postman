@@ -27,11 +27,21 @@ st.set_page_config(
     page_title="API Testcase → Postman Script Generator", layout="wide")
 st.title("🧪 API Testcase → Postman Script Generator")
 
-# Tabs luôn hiển thị ngay từ đầu
+# Khởi tạo state chung (dùng cho cả 2 tab, tránh AttributeError)
+if "dynamic_configs" not in st.session_state:
+    st.session_state.dynamic_configs = {}
+if "header_configs" not in st.session_state:
+    st.session_state.header_configs = {}
+if "save_to_collection" not in st.session_state:
+    st.session_state.save_to_collection = False
+if "collection_var_name" not in st.session_state:
+    st.session_state.collection_var_name = None
+if "response_status_code" not in st.session_state:
+    st.session_state.response_status_code = None
+
 tab1, tab2 = st.tabs(["📊 Từ Excel", "🔗 Paste cURL"])
 
 with tab1:
-    st.subheader("Từ Excel")
     uploaded_file = st.file_uploader(
         "📥 Upload file Excel testcase", type=["xlsx"])
 
@@ -58,25 +68,10 @@ with tab1:
         st.subheader("📄 Danh sách testcase")
         st.dataframe(df)
 
-        # Session State
         if "current_tc" not in st.session_state:
             st.session_state.current_tc = None
         if "response_json" not in st.session_state:
             st.session_state.response_json = None
-        if "response_status_code" not in st.session_state:
-            st.session_state.response_status_code = None
-        if "dynamic_configs" not in st.session_state:
-            st.session_state.dynamic_configs = {}
-        if "header_configs" not in st.session_state:
-            st.session_state.header_configs = {}
-        if "assertions" not in st.session_state:
-            st.session_state.assertions = {}
-        if "selected_status" not in st.session_state:
-            st.session_state.selected_status = 200
-        if "save_to_collection" not in st.session_state:
-            st.session_state.save_to_collection = False
-        if "collection_var_name" not in st.session_state:
-            st.session_state.collection_var_name = None
 
         selected_tc = st.selectbox("🎯 Chọn testcase", df["tc_id"].tolist())
 
@@ -86,10 +81,6 @@ with tab1:
             st.session_state.response_status_code = None
             st.session_state.dynamic_configs = {}
             st.session_state.header_configs = {}
-            st.session_state.assertions = {}
-            st.session_state.selected_status = 200
-            st.session_state.save_to_collection = False
-            st.session_state.collection_var_name = None
 
         row = df[df["tc_id"] == selected_tc].iloc[0]
         method = row["method"]
@@ -128,9 +119,8 @@ with tab1:
                 try:
                     resp_json = response.json()
                     st.session_state.response_json = resp_json
-                except Exception:
+                except:
                     st.session_state.response_json = {"error": response.text}
-                    st.session_state.response_status_code = response.status_code
 
                 if response.status_code != expected_status_from_excel:
                     st.warning(
@@ -153,10 +143,11 @@ with tab1:
         if st.session_state.response_json is not None:
             render_dynamic_config(row, body_raw, body_type, selected_tc, df)
             render_header_config(headers_raw, body_type, selected_tc, df)
-            render_assertion_ui(
-                row, st.session_state.response_json, expected_status_from_excel)
+            render_assertion_ui(row, st.session_state.response_json,
+                                expected_status_from_excel, prefix="excel")
 
-            if st.session_state.assertions:
+            assertions_current = st.session_state.get("assertions_excel", {})
+            if assertions_current:
                 st.subheader("📜 Postman Scripts")
 
                 pre_script = generate_pre_request_script(
@@ -172,12 +163,12 @@ with tab1:
                     "⬇️ Tải Pre-request Script",
                     pre_script,
                     file_name=f"{selected_tc}_pre-request.js",
-                    key="download_pre"
+                    key="download_pre_excel"
                 )
 
                 test_script = generate_postman_test(
-                    st.session_state.assertions,
-                    st.session_state.selected_status
+                    assertions_current,
+                    st.session_state.get("selected_status_excel", 200)
                 )
                 st.markdown("### Test Script (kiểm tra response)")
                 st.code(test_script, language="javascript")
@@ -185,14 +176,13 @@ with tab1:
                     "⬇️ Tải Test Script",
                     test_script,
                     file_name=f"{selected_tc}_test.js",
-                    key="download_test"
+                    key="download_test_excel"
                 )
 
 with tab2:
     st.subheader("🔗 Paste cURL Command")
-    st.info("Dán lệnh cURL (từ Postman hoặc terminal) để tự động parse, chạy API và sinh script")
+    st.info("Dán lệnh cURL để tự động parse, chạy API và sinh script Postman (giống tab Excel)")
 
-    # Text area luôn hiển thị
     curl_input = st.text_area(
         "Dán cURL command vào đây",
         height=200,
@@ -219,7 +209,14 @@ with tab2:
                     )
 
                     st.session_state.curl_response = response
-                    st.session_state.curl_response_json = response.json() if response.ok else response.text
+
+                    try:
+                        response_json = response.json()
+                        st.session_state.curl_response_json = response_json
+                    except:
+                        st.session_state.curl_response_json = response.text
+
+                    st.session_state.response_status_code = response.status_code
 
                     st.success("Đã parse và chạy cURL thành công!")
 
@@ -231,59 +228,71 @@ with tab2:
     with col2:
         if "curl_input" in st.session_state:
             if st.button("Copy cURL Command", key="copy_curl_btn"):
-                st.session_state.copied_curl = st.session_state.curl_input
-                st.success("Đã copy cURL vào clipboard!")
+                st.code(st.session_state.curl_input, language="bash")
+                st.info("cURL đã được copy vào clipboard!")
 
-    if "curl_parsed" in st.session_state:
-        parsed = st.session_state.curl_parsed
+    if "curl_response" in st.session_state:
+        response = st.session_state.curl_response
 
-        st.markdown("### Thông tin đã parse từ cURL")
-        col1, col2 = st.columns(2)
-        with col1:
-            st.markdown("**Method:**")
-            st.code(parsed["method"])
-            st.markdown("**URL:**")
-            st.code(parsed["url"])
+        st.markdown("### Response từ cURL")
+        st.write("**Status Code:**", response.status_code)
+        st.write("**Headers:**")
+        st.json(dict(response.headers))
 
-        with col2:
-            st.markdown("**Query Params:**")
-            if "?" in parsed["url"]:
-                params = parse_qs(urlparse(parsed["url"]).query)
-                st.json(params)
-            else:
-                st.text("Không có query params")
+        try:
+            st.markdown("**Body (JSON):**")
+            st.json(st.session_state.curl_response_json)
+        except:
+            st.markdown("**Body (Text):**")
+            st.code(st.session_state.curl_response_json, language="text")
 
-        st.markdown("**Headers:**")
-        st.json(parsed["headers"])
+        # Cấu hình cho cURL
+        st.subheader("Cấu hình cho cURL (giống Excel)")
+        row_dummy = {"body": json.dumps(
+            st.session_state.curl_parsed.get("json", {}))}
+        body_raw_dummy = json.dumps(
+            st.session_state.curl_parsed.get("json", {}))
+        headers_raw_dummy = json.dumps(
+            st.session_state.curl_parsed.get("headers", {}))
+        body_type_dummy = "json"
 
-        st.markdown("**Body:**")
-        if parsed["json"]:
-            st.json(parsed["json"])
-        elif parsed["data"]:
-            st.code(parsed["data"])
-        else:
-            st.text("Không có body")
+        render_dynamic_config(row_dummy, body_raw_dummy,
+                              body_type_dummy, "cURL", pd.DataFrame())
+        render_header_config(
+            headers_raw_dummy, body_type_dummy, "cURL", pd.DataFrame())
+        render_assertion_ui(
+            row_dummy, st.session_state.curl_response_json, 200, prefix="curl")
 
-        if "curl_response" in st.session_state:
-            st.markdown("### Response từ cURL")
-            st.write("**Status Code:**",
-                     st.session_state.curl_response.status_code)
-            try:
-                st.json(st.session_state.curl_response_json)
-            except:
-                st.text(st.session_state.curl_response_json)
+        # Generate Scripts for cURL
+        assertions_current = st.session_state.get("assertions_curl", {})
+        if assertions_current:
+            st.subheader("📜 Postman Scripts từ cURL")
 
-        st.subheader("Postman Script từ cURL")
-        pre_script = generate_pre_request_script(
-            {"body": json.dumps(st.session_state.curl_parsed.get("json", {}))},
-            {},  # dynamic_configs
-            {}   # header_configs
-        )
-        st.code(pre_script, language="javascript")
+            pre_script = generate_pre_request_script(
+                row_dummy,
+                st.session_state.dynamic_configs,
+                st.session_state.header_configs,
+                save_to_collection=st.session_state.save_to_collection,
+                collection_var_name=st.session_state.collection_var_name
+            )
+            st.markdown("### Pre-request Script (thay đổi body & header)")
+            st.code(pre_script, language="javascript")
+            st.download_button(
+                "⬇️ Tải Pre-request Script",
+                pre_script,
+                file_name="curl_pre-request.js",
+                key="download_pre_curl"
+            )
 
-        test_script = generate_postman_test(
-            {"status_code": {"type": "equals",
-                             "expected": st.session_state.curl_response.status_code}},
-            st.session_state.curl_response.status_code
-        )
-        st.code(test_script, language="javascript")
+            test_script = generate_postman_test(
+                assertions_current,
+                st.session_state.get("selected_status_curl", 200)
+            )
+            st.markdown("### Test Script (kiểm tra response)")
+            st.code(test_script, language="javascript")
+            st.download_button(
+                "⬇️ Tải Test Script",
+                test_script,
+                file_name="curl_test.js",
+                key="download_test_curl"
+            )

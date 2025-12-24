@@ -5,8 +5,8 @@ import json
 def generate_postman_test(assertions, selected_status):
     """
     Sinh Test Script cho Postman (kiểm tra response)
-    - Nếu trường được lưu vào collection variable → dùng pm.collectionVariables.get(var_name)
-    - Nếu không → dùng giá trị mong đợi gốc
+    - Hỗ trợ collection variable nếu có
+    - An toàn với rule thiếu "expected"
     """
     lines = ["const res = pm.response.json();", ""]
 
@@ -26,55 +26,50 @@ def generate_postman_test(assertions, selected_status):
             "".join([f"?.{p}" if not p.startswith(
                 "[") else p for p in path.split(".")])
 
-        # Kiểm tra nếu trường này được lưu vào collection variable
-        var_name = rule.get("var_name")
-        use_collection = rule.get("save_to_collection", False)
+        rule_type = rule.get("type")
 
-        if use_collection and var_name:
-            expected_js = f'pm.collectionVariables.get("{var_name}")'
-            test_name = f"{path} bằng giá trị mong đợi (từ collection variable '{var_name}')"
+        # Nếu dùng collection variable
+        if rule.get("save_to_collection", False) and rule.get("var_name"):
+            expected_js = f'pm.collectionVariables.get("{rule["var_name"]}")'
+            test_name = f"{path} bằng giá trị từ collection variable '{rule['var_name']}'"
         else:
-            expected = rule["expected"]
+            # An toàn lấy expected, nếu không có thì bỏ qua test này
+            expected = rule.get("expected")
+            if expected is None:
+                # Bỏ qua nếu không có expected (ví dụ chỉ check "tồn tại")
+                continue
+
             if isinstance(expected, str):
                 expected_js = f'"{expected}"'
-            elif isinstance(expected, bool):
-                expected_js = "true" if expected else "false"
-            elif isinstance(expected, (int, float)):
-                expected_js = str(expected)
+            elif isinstance(expected, (int, float, bool)):
+                expected_js = json.dumps(expected)
             else:
-                expected_js = json.dumps(
-                    expected, ensure_ascii=False, indent=None)
+                expected_js = json.dumps(expected, ensure_ascii=False)
             test_name = f"{path} bằng giá trị mong đợi"
 
-        if rule["type"] == "equals":
+        if rule_type == "equals":
             lines += [
                 f'pm.test("{test_name}", function () {{',
                 f'    pm.expect({js_path}).to.eql({expected_js});',
                 "});", ""
             ]
 
-        elif rule["type"] == "exists":
+        elif rule_type == "exists":
             lines += [
                 f'pm.test("{path} tồn tại", function () {{',
                 f'    pm.expect({js_path}).to.exist;',
                 "});", ""
             ]
 
-        elif rule["type"] == "contains":
-            expected = rule["expected"]
-            if isinstance(expected, str):
-                lines += [
-                    f'pm.test("{path} chứa chuỗi mong đợi", function () {{',
-                    f'    pm.expect({js_path}).to.include("{expected}");',
-                    "});", ""
-                ]
-            else:
-                expected_js = json.dumps(expected, ensure_ascii=False)
-                lines += [
-                    f'pm.test("{path} chứa giá trị mong đợi", function () {{',
-                    f'    pm.expect({js_path}).to.include({expected_js});',
-                    "});", ""
-                ]
+        elif rule_type == "contains":
+            lines += [
+                f'pm.test("{path} chứa giá trị mong đợi", function () {{',
+                f'    pm.expect({js_path}).to.include({expected_js});',
+                "});", ""
+            ]
+
+    if len(lines) == 1:
+        lines.append("// Không có assertion nào được cấu hình")
 
     return "\n".join(lines)
 
