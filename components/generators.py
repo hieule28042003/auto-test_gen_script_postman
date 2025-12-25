@@ -1,5 +1,12 @@
 # components/generators.py
 import json
+import os
+from turtle import st
+from wsgiref import headers
+
+import requests
+
+from components.utils import flatten_json
 
 
 def generate_postman_test(assertions, selected_status):
@@ -181,5 +188,177 @@ def generate_pre_request_script(
 
     if len(lines) == 1:
         lines.append("// Không có thay đổi động nào được cấu hình")
+
+    return "\n".join(lines)
+
+
+# components/generators.py
+
+
+def generate_advanced_testcases_with_ai(request, response, api_key, model="grok-beta"):
+    """Gọi AI (Grok hoặc GPT) để sinh testcase - nhận api_key và model từ app.py"""
+    if not api_key:
+        return []
+
+    prompt = f"""
+Bạn là chuyên gia QA API hàng đầu. Dựa vào request và response sau, sinh tối đa 40 testcase đa dạng nhất có thể (positive, negative, edge, boundary, invalid type, missing field, duplicate, special characters, auth error, rate limit...).
+
+REQUEST:
+- Method: {request['method']}
+- URL: {request['url']}
+- Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
+- Body: {request['body_raw'] if request['body_raw'] else 'None'}
+
+RESPONSE:
+- Status: {response['status_code']}
+- Body: {json.dumps(response['response_json'], indent=2, ensure_ascii=False)}
+
+Yêu cầu:
+- Mỗi testcase có request KHÁC NHAU
+- Trả về CHỈ JSON list hợp lệ, không thêm text.
+
+Format:
+[
+  {{
+    "name": "Tên testcase ngắn gọn",
+    "description": "Mô tả chi tiết",
+    "type": "Positive/Negative/Edge/Security",
+    "expected_status": 200,
+    "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null,
+    "expected_body": {{...}} hoặc null
+  }}
+]
+"""
+
+    try:
+        # Chọn URL dựa trên model
+        if "grok" in model.lower():
+            url = "https://api.x.ai/v1/chat/completions"
+        else:
+            url = "https://api.openai.com/v1/chat/completions"
+
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.8,
+            "max_tokens": 4000
+        }
+
+        resp = requests.post(url, json=payload, headers=headers, timeout=90)
+
+        if resp.status_code == 200:
+            content = resp.json()["choices"][0]["message"]["content"]
+            try:
+                return json.loads(content)
+            except:
+                import re
+                json_match = re.search(r"\[.*\]", content, re.DOTALL)
+                if json_match:
+                    return json.loads(json_match.group(0))
+                return []
+        else:
+            print(f"AI Error: {resp.status_code} - {resp.text}")
+            return []
+    except Exception as e:
+        print(f"Exception: {e}")
+        return []
+
+# def generate_advanced_testcases_with_ai(request, response):
+#     try:
+#         import streamlit as st
+#     except ImportError:
+#         return []  # Nếu không có Streamlit, trả về rỗng
+
+#     api_key = st.secrets.get("OPENAI_API_KEY")
+#     if not api_key:
+#         st.error("Không tìm thấy OPENAI_API_KEY trong .streamlit/secrets.toml")
+#         return []
+
+#     # Prompt chi tiết để sinh nhiều testcase
+#     prompt = f"""
+# Bạn là chuyên gia QA API. Dựa vào request và response sau, sinh tối đa 30 testcase đa dạng (positive, negative, edge, boundary, invalid type, missing field, duplicate, auth error, v.v.):
+
+# REQUEST:
+# Method: {request['method']}
+# URL: {request['url']}
+# Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
+# Body: {request['body_raw'] if request['body_raw'] else 'None'}
+
+# RESPONSE:
+# Status: {response['status_code']}
+# Body: {json.dumps(response['response_json'], indent=2, ensure_ascii=False)}
+
+# Yêu cầu:
+# - Mỗi testcase có request KHÁC NHAU (thay đổi body/header)
+# - Trả về CHỈ JSON list hợp lệ, không thêm text.
+
+# Format:
+# [
+#   {{"name": "Tên ngắn", "description": "Mô tả", "type": "Positive/Negative/Edge", "expected_status": 200, "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null, "expected_body": {{...}} hoặc null}}
+# ]
+# """
+
+#     try:
+#         headers = {"Authorization": f"Bearer {api_key}",
+#                    "Content-Type": "application/json"}
+#         payload = {
+#             "model": "gpt-4o",
+#             "messages": [{"role": "user", "content": prompt}],
+#             "temperature": 0.8,
+#             "max_tokens": 4000
+#         }
+
+#         resp = requests.post("https://api.openai.com/v1/chat/completions",
+#                              json=payload, headers=headers, timeout=60)
+
+#         if resp.status_code == 200:
+#             content = resp.json()["choices"][0]["message"]["content"]
+#             try:
+#                 return json.loads(content)
+#             except:
+#                 import re
+#                 json_match = re.search(r"\[.*\]", content, re.DOTALL)
+#                 if json_match:
+#                     return json.loads(json_match.group(0))
+#                 return []
+#         else:
+#             st.error(f"Lỗi GPT: {resp.status_code} - {resp.text}")
+#             return []
+#     except Exception as e:
+#         st.error(f"Lỗi kết nối GPT: {e}")
+#         return []
+
+
+def generate_postman_test_from_ai_case(testcase, response_json):
+    lines = [
+        f"// AI Generated Test: {testcase['name']}",
+        f"// {testcase['description']}",
+        "const res = pm.response.json();",
+        "",
+        f'pm.test("Status code is {testcase["expected_status"]}", function () {{',
+        f'    pm.response.to.have.status({testcase["expected_status"]});',
+        "});",
+        ""
+    ]
+
+    if testcase.get("expected_body"):
+        flat_expected = flatten_json(testcase["expected_body"])
+        for key, expected_val in flat_expected.items():
+            js_path = "res" + \
+                "".join([f"?.{p}" if not p.startswith(
+                    "[") else p for p in key.split(".")])
+            if isinstance(expected_val, str):
+                val_str = f'"{expected_val}"'
+            else:
+                val_str = json.dumps(expected_val, ensure_ascii=False)
+            lines += [
+                f'pm.test("{key} has correct value", function () {{',
+                f'    pm.expect({js_path}).to.eql({val_str});',
+                "});"
+            ]
 
     return "\n".join(lines)
