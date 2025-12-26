@@ -189,7 +189,7 @@ with tab2:
         height=150,
         key="curl_input_area"
     )
-
+    # Nút Parse & Fill Editor
     if st.button("Parse cURL & Fill Editor", type="primary", key="parse_fill_btn"):
         if curl_input.strip():
             try:
@@ -314,8 +314,8 @@ with tab2:
         response = st.session_state.curl_response
         st.markdown("### Response")
         st.write("**Status Code:**", response.status_code)
-        st.write("**Headers:**")
-        st.json(dict(response.headers))
+        # st.write("**Headers:**")
+        # st.json(dict(response.headers))
 
         try:
             st.markdown("**Body (JSON):**")
