@@ -1,84 +1,8 @@
 # components/generators.py
 import json
-import os
 from turtle import st
-from wsgiref import headers
-
 import requests
-
 from components.utils import flatten_json
-
-
-def generate_postman_test(assertions, selected_status):
-    """
-    Sinh Test Script cho Postman (kiểm tra response)
-    - Hỗ trợ collection variable nếu có
-    - An toàn với rule thiếu "expected"
-    """
-    lines = ["const res = pm.response.json();", ""]
-
-    if "status_code" in assertions:
-        lines += [
-            f'pm.test("Mã trạng thái HTTP = {selected_status}", function () {{',
-            f'    pm.response.to.have.status({selected_status});',
-            '});',
-            ""
-        ]
-
-    for path, rule in assertions.items():
-        if path == "status_code":
-            continue
-
-        js_path = "res" + \
-            "".join([f"?.{p}" if not p.startswith(
-                "[") else p for p in path.split(".")])
-
-        rule_type = rule.get("type")
-
-        # Nếu dùng collection variable
-        if rule.get("save_to_collection", False) and rule.get("var_name"):
-            expected_js = f'pm.collectionVariables.get("{rule["var_name"]}")'
-            test_name = f"{path} bằng giá trị từ collection variable '{rule['var_name']}'"
-        else:
-            # An toàn lấy expected, nếu không có thì bỏ qua test này
-            expected = rule.get("expected")
-            if expected is None:
-                # Bỏ qua nếu không có expected (ví dụ chỉ check "tồn tại")
-                continue
-
-            if isinstance(expected, str):
-                expected_js = f'"{expected}"'
-            elif isinstance(expected, (int, float, bool)):
-                expected_js = json.dumps(expected)
-            else:
-                expected_js = json.dumps(expected, ensure_ascii=False)
-            test_name = f"{path} bằng giá trị mong đợi"
-
-        if rule_type == "equals":
-            lines += [
-                f'pm.test("{test_name}", function () {{',
-                f'    pm.expect({js_path}).to.eql({expected_js});',
-                "});", ""
-            ]
-
-        elif rule_type == "exists":
-            lines += [
-                f'pm.test("{path} tồn tại", function () {{',
-                f'    pm.expect({js_path}).to.exist;',
-                "});", ""
-            ]
-
-        elif rule_type == "contains":
-            lines += [
-                f'pm.test("{path} chứa giá trị mong đợi", function () {{',
-                f'    pm.expect({js_path}).to.include({expected_js});',
-                "});", ""
-            ]
-
-    if len(lines) == 1:
-        lines.append("// Không có assertion nào được cấu hình")
-
-    return "\n".join(lines)
 
 
 def generate_pre_request_script(
@@ -143,7 +67,7 @@ def generate_pre_request_script(
                         lines.append(f"const {var_name} = Date.now();")
                         lines.append(f"body{js_path} = {var_name};")
 
-                # Lưu random value: ƯU TIÊN collection variable (mặc định True)
+                # Lưu random value: ƯU TIÊN collection variable
                 if cfg.get("save_to_collection", True):
                     var_name_custom = cfg.get("var_name", var_name)
                     lines.append(
@@ -192,16 +116,90 @@ def generate_pre_request_script(
     return "\n".join(lines)
 
 
-# components/generators.py
+def generate_postman_test(assertions, selected_status):
+    lines = ["const res = pm.response.json();", ""]
+
+    # Status code
+    if "status_code" in assertions and assertions["status_code"].get("checked", True):
+        lines += [
+            f'pm.test("Mã trạng thái HTTP = {selected_status}", function () {{',
+            f'    pm.response.to.have.status({selected_status});',
+            '});',
+            ""
+        ]
+
+    # Assertion cho các field body
+    for path, rule in assertions.items():
+        if path == "status_code" or not rule.get("checked", False):
+            continue
+
+        js_path = "res" + \
+            "".join([f"?.{p}" if not p.startswith(
+                "[") else p for p in path.split(".")])
+
+        rule_type = rule.get("type")
+        expected = rule.get("expected")
+
+        # Sinh assertion bình thường (không phụ thuộc lưu biến)
+        if rule_type == "equals":
+            if expected is None:
+                continue
+            expected_js = f'"{expected}"' if isinstance(
+                expected, str) else json.dumps(expected, ensure_ascii=False)
+            test_name = f"{path} bằng giá trị mong đợi"
+            lines += [
+                f'pm.test("{test_name}", function () {{',
+                f'    pm.expect({js_path}).to.eql({expected_js});',
+                "});", ""
+            ]
+        elif rule_type == "exists":
+            lines += [
+                f'pm.test("{path} tồn tại", function () {{',
+                f'    pm.expect({js_path}).to.exist;',
+                "});", ""
+            ]
+        elif rule_type == "contains":
+            if expected is None:
+                continue
+            expected_js = f'"{expected}"' if isinstance(
+                expected, str) else json.dumps(expected, ensure_ascii=False)
+            test_name = f"{path} chứa giá trị mong đợi"
+            lines += [
+                f'pm.test("{test_name}", function () {{',
+                f'    pm.expect({js_path}).to.include({expected_js});',
+                "});", ""
+            ]
+
+    # === LƯU BIẾN COLLECTION (không ảnh hưởng assertion) ===
+    has_save = False
+    for path, rule in assertions.items():
+        if rule.get("save_to_collection", False) and rule.get("var_name"):
+            if not has_save:
+                lines.append("")
+                lines.append(
+                    "// Lưu biến collection từ response (dùng cho request sau)")
+                has_save = True
+            var_name = rule["var_name"]
+            js_path = "res" + \
+                "".join([f"?.{p}" if not p.startswith(
+                    "[") else p for p in path.split(".")])
+            lines.append(
+                f'pm.collectionVariables.set("{var_name}", {js_path});')
+
+    if len(lines) == 2:
+        lines.append("// Không có assertion nào được cấu hình")
+
+    return "\n".join(lines)
 
 
-def generate_advanced_testcases_with_ai(request, response, api_key, model="grok-beta"):
-    """Gọi AI (Grok hoặc GPT) để sinh testcase - nhận api_key và model từ app.py"""
+def generate_advanced_testcases_with_ai(request, response, api_key, model="gemini-3-pro-preview"):
+    """Gọi AI (Grok, GPT hoặc Gemini) để sinh testcase"""
     if not api_key:
+        print("Error: No API key provided")
         return []
 
     prompt = f"""
-Bạn là chuyên gia QA API hàng đầu. Dựa vào request và response sau, sinh tối đa 40 testcase đa dạng nhất có thể (positive, negative, edge, boundary, invalid type, missing field, duplicate, special characters, auth error, rate limit...).
+Bạn là chuyên gia QA API hàng đầu. Dựa vào request và response sau, sinh tối đa 40 testcase đa dạng nhất có thể.
 
 REQUEST:
 - Method: {request['method']}
@@ -215,149 +213,135 @@ RESPONSE:
 
 Yêu cầu:
 - Mỗi testcase có request KHÁC NHAU
-- Trả về CHỈ JSON list hợp lệ, không thêm text.
+- Trả về CHỈ JSON list hợp lệ, KHÔNG thêm text.
 
 Format:
 [
-  {{
-    "name": "Tên testcase ngắn gọn",
-    "description": "Mô tả chi tiết",
-    "type": "Positive/Negative/Edge/Security",
-    "expected_status": 200,
-    "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null,
-    "expected_body": {{...}} hoặc null
-  }}
+  {{"name": "Tên ngắn", "description": "Mô tả", "type": "Positive/Negative/Edge", "expected_status": 200, "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null, "expected_body": {{...}} hoặc null}}
 ]
 """
 
     try:
-        # Chọn URL dựa trên model
-        if "grok" in model.lower():
+        # Xử lý Gemini (dùng đúng link bạn cung cấp)
+        if "gemini" in model.lower() or "deep-research" in model.lower():
+            if "gemini-2.5-pro" in model:
+                base_url = "https://generativelanguage.googleapis.com/v1"
+            else:
+                base_url = "https://generativelanguage.googleapis.com/v1beta"
+            url = f"{base_url}/models/{model}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.8,
+                    "maxOutputTokens": 4000
+                }
+            }
+            headers = {"Content-Type": "application/json"}
+        elif "grok" in model.lower():
             url = "https://api.x.ai/v1/chat/completions"
-        else:
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.8,
+                "max_tokens": 4000
+            }
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
+        else:  # GPT
             url = "https://api.openai.com/v1/chat/completions"
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.8,
+                "max_tokens": 4000
+            }
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
 
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
-        }
-        payload = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.8,
-            "max_tokens": 4000
-        }
+        resp = requests.post(url, json=payload, headers=headers, timeout=120)
 
-        resp = requests.post(url, json=payload, headers=headers, timeout=90)
-
-        if resp.status_code == 200:
-            content = resp.json()["choices"][0]["message"]["content"]
-            try:
-                return json.loads(content)
-            except:
-                import re
-                json_match = re.search(r"\[.*\]", content, re.DOTALL)
-                if json_match:
-                    return json.loads(json_match.group(0))
-                return []
-        else:
+        if resp.status_code != 200:
             print(f"AI Error: {resp.status_code} - {resp.text}")
             return []
+
+        content = ""
+        if "gemini" in model.lower() or "deep-research" in model.lower():
+            content = resp.json()[
+                "candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            content = resp.json()["choices"][0]["message"]["content"]
+
+       # Xử lý JSON mạnh mẽ
+        content = content.strip()
+        if content.startswith("```json"):
+            content = content[7:]
+        if content.startswith("```"):
+            content = content[3:]
+        if content.endswith("```"):
+            content = content[:-3]
+        content = content.strip()
+
+        # Nếu JSON bị cắt ngang (không có ] cuối), thử thêm ] và parse
+        if content.count("{") > content.count("}"):
+            content += "}]"  # Hoàn thiện nếu thiếu
+        elif not content.endswith("]"):
+            content += "]"
+
+        import re
+        json_match = re.search(r"\[[\s\S]*\]", content)
+        json_str = json_match.group(0) if json_match else content
+
+        try:
+            testcases = json.loads(json_str)
+            if len(testcases) == 0:
+                print("AI trả về list rỗng")
+                return []
+            return testcases
+        except json.JSONDecodeError as e:
+            print(f"Lỗi parse JSON: {e}")
+            print("Nội dung AI trả về:")
+            print(content)
+            # Fallback: thử parse từng object riêng lẻ
+            objects = re.finditer(r"\{[^{}]*(\{[^{}]*\}[^{}]*)*\}", content)
+            testcases = []
+            for obj_match in objects:
+                try:
+                    obj_str = obj_match.group(0)
+                    testcases.append(json.loads(obj_str))
+                except:
+                    continue
+            return testcases if testcases else []
+
     except Exception as e:
         print(f"Exception: {e}")
         return []
 
-# def generate_advanced_testcases_with_ai(request, response):
-#     try:
-#         import streamlit as st
-#     except ImportError:
-#         return []  # Nếu không có Streamlit, trả về rỗng
-
-#     api_key = st.secrets.get("OPENAI_API_KEY")
-#     if not api_key:
-#         st.error("Không tìm thấy OPENAI_API_KEY trong .streamlit/secrets.toml")
-#         return []
-
-#     # Prompt chi tiết để sinh nhiều testcase
-#     prompt = f"""
-# Bạn là chuyên gia QA API. Dựa vào request và response sau, sinh tối đa 30 testcase đa dạng (positive, negative, edge, boundary, invalid type, missing field, duplicate, auth error, v.v.):
-
-# REQUEST:
-# Method: {request['method']}
-# URL: {request['url']}
-# Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
-# Body: {request['body_raw'] if request['body_raw'] else 'None'}
-
-# RESPONSE:
-# Status: {response['status_code']}
-# Body: {json.dumps(response['response_json'], indent=2, ensure_ascii=False)}
-
-# Yêu cầu:
-# - Mỗi testcase có request KHÁC NHAU (thay đổi body/header)
-# - Trả về CHỈ JSON list hợp lệ, không thêm text.
-
-# Format:
-# [
-#   {{"name": "Tên ngắn", "description": "Mô tả", "type": "Positive/Negative/Edge", "expected_status": 200, "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null, "expected_body": {{...}} hoặc null}}
-# ]
-# """
-
-#     try:
-#         headers = {"Authorization": f"Bearer {api_key}",
-#                    "Content-Type": "application/json"}
-#         payload = {
-#             "model": "gpt-4o",
-#             "messages": [{"role": "user", "content": prompt}],
-#             "temperature": 0.8,
-#             "max_tokens": 4000
-#         }
-
-#         resp = requests.post("https://api.openai.com/v1/chat/completions",
-#                              json=payload, headers=headers, timeout=60)
-
-#         if resp.status_code == 200:
-#             content = resp.json()["choices"][0]["message"]["content"]
-#             try:
-#                 return json.loads(content)
-#             except:
-#                 import re
-#                 json_match = re.search(r"\[.*\]", content, re.DOTALL)
-#                 if json_match:
-#                     return json.loads(json_match.group(0))
-#                 return []
-#         else:
-#             st.error(f"Lỗi GPT: {resp.status_code} - {resp.text}")
-#             return []
-#     except Exception as e:
-#         st.error(f"Lỗi kết nối GPT: {e}")
-#         return []
-
 
 def generate_postman_test_from_ai_case(testcase, response_json):
     lines = [
-        f"// AI Generated Test: {testcase['name']}",
-        f"// {testcase['description']}",
+        f"// AI Generated: {testcase.get('name', 'Testcase')}",
         "const res = pm.response.json();",
-        "",
-        f'pm.test("Status code is {testcase["expected_status"]}", function () {{',
-        f'    pm.response.to.have.status({testcase["expected_status"]});',
+        ""
+    ]
+
+    status = testcase.get("expected_status", 200)
+    lines += [
+        f'pm.test("Status code = {status}", function () {{',
+        f'    pm.response.to.have.status({status});',
         "});",
         ""
     ]
 
     if testcase.get("expected_body"):
-        flat_expected = flatten_json(testcase["expected_body"])
-        for key, expected_val in flat_expected.items():
+        flat = flatten_json(testcase["expected_body"])
+        for key, val in flat.items():
             js_path = "res" + \
                 "".join([f"?.{p}" if not p.startswith(
                     "[") else p for p in key.split(".")])
-            if isinstance(expected_val, str):
-                val_str = f'"{expected_val}"'
-            else:
-                val_str = json.dumps(expected_val, ensure_ascii=False)
+            val_js = f'"{val}"' if isinstance(val, str) else json.dumps(val)
             lines += [
-                f'pm.test("{key} has correct value", function () {{',
-                f'    pm.expect({js_path}).to.eql({val_str});',
+                f'pm.test("{key} đúng giá trị", function () {{',
+                f'    pm.expect({js_path}).to.eql({val_js});',
                 "});"
             ]
 

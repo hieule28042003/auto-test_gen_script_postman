@@ -141,42 +141,61 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
     flat = flatten_json(response_json)
     assertions = st.session_state[session_key]
 
-    # Status Code
-    st.markdown("### Kiểm tra mã trạng thái HTTP")
     real_status = st.session_state.response_status_code if "response_status_code" in st.session_state else "N/A"
     options = [200, 201, 400, 401, 403, 404, 500, 502, 503]
     current_status = st.session_state.get(
         status_key, expected_status_from_excel if expected_status_from_excel in options else 200)
 
-    col1, col2 = st.columns([4, 3])
-    with col1:
-        status_code_checked = st.checkbox(
-            f"Status Code = {current_status} (thực tế: {real_status})",
-            value=True,
-            key=f"chk_status_code_{prefix}"
-        )
-    with col2:
-        selected_status = st.selectbox(
-            "Mã trạng thái mong đợi",
-            options=options,
-            index=options.index(current_status),
-            key=status_key,
+    st.markdown("#### Kiểm tra trong response")
+
+    # === STATUS CODE ===
+    col_name, col_check, col_control, col_save = st.columns([3, 0.8, 5, 3])
+
+    with col_name:
+        st.markdown("**Status Code**")
+
+    with col_check:
+        status_checked = st.checkbox(
+            "Check status code",
+            value=assertions.get("status_code", {}).get("checked", True),
+            key=f"chk_status_code_{prefix}",
             label_visibility="collapsed"
         )
 
-    if status_code_checked:
+    if "status_code" not in assertions:
+        assertions["status_code"] = {}
+    assertions["status_code"]["checked"] = status_checked
+
+    if status_checked:
+        with col_control:
+            selected_status = st.selectbox(
+                "Mong đợi mã trạng thái",
+                options=options,
+                index=options.index(current_status),
+                key=status_key,
+                label_visibility="collapsed"
+            )
+            st.caption(f"Thực tế: `{real_status}`")
+
+        with col_save:
+            st.write("")
+
         assertions["status_code"] = {
             "type": "equals", "expected": selected_status}
 
-    # Body fields
-    st.markdown("### Kiểm tra dữ liệu trong response")
-    for key, value in flat.items():
-        col_key, col_type, col_value, col_save = st.columns([3, 2.2, 4.5, 3])
+    st.markdown("<hr style='margin: 15px 0; border-color: #444;'>",
+                unsafe_allow_html=True)
 
-        with col_key:
+    # === CÁC FIELD BODY - GIỐNG HỆT STATUS CODE ===
+    for key, value in flat.items():
+        col_name, col_check, col_control, col_save = st.columns([3, 0.8, 5, 3])
+
+        with col_name:
             st.markdown(f"**{key}**")
+
+        with col_check:
             checked = st.checkbox(
-                "Chọn kiểm tra",
+                "Check field",
                 value=assertions.get(key, {}).get("checked", False),
                 key=f"chk_{key}_{prefix}",
                 label_visibility="collapsed"
@@ -185,23 +204,24 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
         if key not in assertions:
             assertions[key] = {}
         assertions[key]["checked"] = checked
-
         if checked:
-            with col_type:
+            # Lưu giá trị thực tế để fallback
+            assertions[key]["actual_value"] = value
+            with col_control:
                 current_type = assertions.get(
                     key, {}).get("type", "bằng giá trị")
                 type_options = ["bằng giá trị", "tồn tại", "chứa"]
                 type_index = type_options.index(
                     current_type) if current_type in type_options else 0
                 assert_type = st.selectbox(
-                    "Loại kiểm tra",
+                    "Loại kiểm tra cho field này",
                     type_options,
                     index=type_index,
                     key=f"type_{key}_{prefix}",
                     label_visibility="collapsed"
                 )
 
-            with col_value:
+                # Giá trị thực tế (caption xanh)
                 if value is None:
                     display_val = "null"
                 elif isinstance(value, (list, dict)):
@@ -210,24 +230,30 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                 else:
                     display_val = str(value)
 
-                st.code(display_val, language="json" if isinstance(
-                    value, (list, dict)) else None)
+                st.caption(f"Thực tế: `{display_val}`")
 
-                if assert_type == "bằng giá trị":
-                    expected = value
-                elif assert_type == "chứa":
+                # KHỞI TẠO EXPECTED BAN ĐẦU LÀ VALUE THỰC TẾ
+                expected = value
+
+                # Nếu "chứa" → luôn cho nhập giá trị thủ công, ưu tiên giá trị nhập
+                if assert_type == "chứa":
+                    # Lấy giá trị đã nhập trước đó nếu có (để giữ khi rerun)
+                    previous_expected = assertions.get(key, {}).get("expected")
+                    default_value = previous_expected if previous_expected is not None and previous_expected != value else str(
+                        value) if isinstance(value, str) else ""
+
                     expected = st.text_input(
-                        "Chứa chuỗi",
-                        value=str(value) if isinstance(value, str) else "",
+                        "Giá trị mong đợi chứa chuỗi",
+                        value=default_value,
                         key=f"exp_{key}_{prefix}",
                         label_visibility="collapsed"
                     )
                 else:
-                    expected = None
+                    expected = value  # bằng giá trị hoặc tồn tại → dùng value thực tế
 
             with col_save:
                 save_response = st.checkbox(
-                    "Lưu thành biến collection",
+                    "Lưu biến",
                     value=assertions.get(key, {}).get(
                         "save_to_collection", False),
                     key=f"save_response_{key}_{prefix}"
@@ -243,15 +269,17 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                     )
                     assertions[key]["save_to_collection"] = True
                     assertions[key]["var_name"] = var_name
+                    # KHÔNG override expected – giữ nguyên để assertion dùng
                 else:
                     assertions[key]["save_to_collection"] = False
 
+            # Cập nhật expected bình thường (không bị ảnh hưởng bởi lưu biến)
             assertions[key].update({
                 "type": {"bằng giá trị": "equals", "tồn tại": "exists", "chứa": "contains"}[assert_type],
-                "expected": expected if assert_type == "chứa" else value
+                "expected": expected  # Dùng giá trị nhập thủ công hoặc thực tế
             })
 
-        st.markdown("<div style='margin-bottom: 10px;'></div>",
+        st.markdown("<div style='margin-bottom: 12px;'></div>",
                     unsafe_allow_html=True)
 
     st.session_state[session_key] = assertions

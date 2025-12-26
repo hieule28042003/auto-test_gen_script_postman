@@ -323,24 +323,38 @@ with tab2:
         except:
             st.markdown("**Body (Text):**")
             st.code(st.session_state.curl_response_json)
-
-            # Gen Testcase bằng AI
+            # Gen Testcase bằng AI - HỖ TRỢ ĐẦY ĐỦ 4 MODEL GEMINI MỚI NHẤT
         st.markdown("### 🧠 Gen Testcase bằng AI")
 
         col_gen, col_model = st.columns([2, 3])
         with col_gen:
-            if st.button("Gen Testcase bằng AI", type="primary", key="gen_ai_btn"):
+            if st.button("Gen Testcase bằng AI", type="primary", key="gen_ai_btn_curl"):
                 selected_model_name = st.session_state.get(
-                    "ai_model_select", "Grok (xAI)")
-                is_grok = "Grok" in selected_model_name
+                    "ai_model_select", "Gemini 3 Pro Preview (Thinking)")
 
-                api_key = st.secrets.get(
-                    "XAI_API_KEY") if is_grok else st.secrets.get("OPENAI_API_KEY")
-                model = "grok-beta" if is_grok else "gpt-4o"
+                # Lấy API key và model đúng theo lựa chọn
+                if "Grok" in selected_model_name:
+                    api_key = st.secrets.get("XAI_API_KEY")
+                    model = "grok-beta"
+                elif "Gemini 3 Pro Preview" in selected_model_name:
+                    api_key = st.secrets.get("GEMINI_API_KEY")
+                    model = "gemini-3-pro-preview"
+                elif "Gemini 3 Flash Preview" in selected_model_name:
+                    api_key = st.secrets.get("GEMINI_API_KEY")
+                    model = "gemini-3-flash-preview"
+                elif "Deep Research Pro Preview" in selected_model_name:
+                    api_key = st.secrets.get("GEMINI_API_KEY")
+                    model = "deep-research-pro-preview-12-2025"
+                elif "Gemini 2.5 Pro" in selected_model_name:
+                    api_key = st.secrets.get("GEMINI_API_KEY")
+                    model = "gemini-2.5-pro"
+                else:
+                    api_key = st.secrets.get("OPENAI_API_KEY")
+                    model = "gpt-4o"
 
                 if not api_key:
                     st.error(
-                        f"Không tìm thấy API key cho {selected_model_name} trong .streamlit/secrets.toml")
+                        f"Không tìm thấy API key cho {selected_model_name}")
                     st.stop()
 
                 with st.spinner(f"{selected_model_name} đang sinh testcase..."):
@@ -363,7 +377,6 @@ with tab2:
                         "response_json": st.session_state.curl_response_json
                     }
 
-                    # Truyền api_key và model vào hàm
                     testcases = generate_advanced_testcases_with_ai(
                         request_info, response_info, api_key, model)
 
@@ -374,14 +387,21 @@ with tab2:
                         st.balloons()
                     else:
                         st.error(
-                            "Không sinh được testcase. Có thể do API key hết token.")
+                            "Không sinh được testcase. Kiểm tra console để debug.")
 
         with col_model:
             st.selectbox(
                 "Chọn AI model",
-                ["Grok (xAI)", "GPT-4o (OpenAI)"],
+                [
+                    "Grok (xAI)",
+                    "Gemini 3 Pro Preview (Thinking)",
+                    "Gemini 3 Flash Preview (Nhanh nhất)",
+                    "Deep Research Pro Preview (Nghiên cứu sâu)",
+                    "Gemini 2.5 Pro (Ổn định Production)",
+                    "GPT-4o (OpenAI)"
+                ],
                 key="ai_model_select",
-                index=0
+                index=1  # Mặc định Gemini 3 Pro Preview
             )
 
         # Hiển thị testcase AI
