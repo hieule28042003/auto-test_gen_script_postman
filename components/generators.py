@@ -200,45 +200,53 @@ def generate_advanced_testcases_with_ai(request, response, api_key, model="gemin
         return []
 
     prompt = f"""
-Bạn là chuyên gia QA API hàng đầu thế giới, chuyên tạo testcase coverage cao.
+Bạn là chuyên gia QA API cực kỳ chi tiết, chuyên tạo testcase với expected_body chính xác tuyệt đối theo format thực tế của hệ thống.
 
-Dựa vào request và response sau, hãy sinh ra ĐÚNG 22 testcase đa dạng (không ít hơn, không nhiều hơn).
+Dưới đây là thông tin CHI TIẾT từ lần chạy thành công (happy path) - đây là MẪU CHUẨN mà mọi testcase phải tuân theo:
 
-Bao phủ đầy đủ các loại:
-- Positive cases (happy path, edge values)
-- Negative cases (validation errors, business rules)
-- Boundary & data type checks
-- Security basics (XSS, SQLi, IDOR nếu hợp lý)
-- Optional fields, missing fields, null, empty
-- Special characters, emoji, whitespace, length limits
-
-REQUEST:
+REQUEST (happy path):
 - Method: {request['method']}
 - URL: {request['url']}
 - Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
 - Body: {request['body_raw'] if request['body_raw'] else 'None'}
 
-RESPONSE (happy path):
-- Status: {response['status_code']}
-- Body: {json.dumps(response['response_json'], indent=2, ensure_ascii=False)}
+RESPONSE THỰC TẾ (MẪU CHUẨN - BẮT BUỘC TUÂN THEO ĐÚNG FORMAT NÀY):
+{json.dumps(response['response_json'], indent=4, ensure_ascii=False)}
 
-Yêu cầu nghiêm ngặt:
-- Phải trả về ĐÚNG 22 testcase (không được ít hơn).
-- Mỗi testcase phải có request khác biệt rõ rệt.
-- Ưu tiên coverage cao hơn số lượng.
-- Trả về CHỈ JSON array hợp lệ, không thêm bất kỳ text giải thích nào trước/sau.
-- Đảm bảo JSON hoàn chỉnh, đóng ngoặc đúng, không bị cắt ngang.
-- Nếu sắp hết token, hãy ưu tiên hoàn thiện ít nhất 20 case thay vì cắt giữa chừng.
+Status code thành công: {response['status_code']}
+
+NHIỆM VỤ CỦA BẠN:
+- Sinh ĐÚNG 22 testcase đa dạng (không ít hơn, không nhiều hơn).
+- Bao phủ: Positive, Negative, Validation, Boundary, Edge, Security, Missing/Optional fields, Special chars, Emoji, Length...
+
+QUY TẮC BẮT BUỘC VỀ EXPECTED_BODY (rất nghiêm ngặt):
+
+1. Với Positive cases (expected_status = {response['status_code']} hoặc 201):
+   - expected_body PHẢI có cùng cấu trúc chính xác như response mẫu ở trên.
+   - Giữ nguyên tất cả các field có giá trị cố định (ví dụ: "status": true, "message": "Success", ...).
+   - Với các field thay đổi theo input (ví dụ: data.name, data.code, data.id...), hãy để giá trị tương ứng với modified_request.body.
+   - Các field động (id, createdAt, updatedAt, token, timestamp, requestId, uuid...) có thể bỏ qua hoặc để là ví dụ.
+
+2. Với Negative cases (400, 401, 403, 404, 422, 500...):
+   - expected_body PHẢI theo đúng format lỗi của hệ thống (dựa vào mẫu response nếu có, hoặc đoán logic hợp lý).
+   - Ví dụ: nếu hệ thống trả về {{"status": false, "message": "CODE_EXISTED"}} thì dùng đúng như vậy.
+   - Không được để expected_body = null nếu có thể đoán được message lỗi.
+   - Ưu tiên dùng các message lỗi phổ biến như: REQUIRED, EXISTED, INVALID, NOT_FOUND, UNAUTHORIZED...
+
+3. Nếu case chỉ cần kiểm tra status code mà không care body → để expected_body = null.
+
+Trả về CHỈ JSON array hợp lệ, không thêm bất kỳ text nào khác.
+Đảm bảo JSON hoàn chỉnh, đóng ngoặc đúng, không bị cắt ngang.
 
 Format bắt buộc:
 [
   {{
-    "name": "Tên ngắn gọn mô tả case",
+    "name": "Tên ngắn gọn rõ nghĩa",
     "description": "Mô tả chi tiết hành vi kiểm tra",
-    "type": "Positive/Negative/Edge/Security",
+    "type": "Positive/Negative/Edge/Security/Validation",
     "expected_status": 200,
-    "modified_request": {{"body": {{...}}, "headers": {{...}} }} hoặc null nếu không thay đổi,
-    "expected_body": {{...}} hoặc null nếu không kiểm tra cụ thể
+    "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null,
+    "expected_body": {{...}} hoặc null
   }}
 ]
 """

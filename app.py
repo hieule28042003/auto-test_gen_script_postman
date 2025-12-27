@@ -435,9 +435,9 @@ with tab2:
                             full_body, indent=2, ensure_ascii=False)
                         st.code(body_json_str, language="json")
 
-                        # Nút copy body
+                        # Nút download body
                         st.download_button(
-                            label="📋 Copy Body JSON (đã sẵn sàng dán Postman)",
+                            label="📋 Download Body JSON",
                             data=body_json_str,
                             file_name=f"{tc_name.replace(' ', '_')}_body.json",
                             mime="application/json",
@@ -463,11 +463,11 @@ with tab2:
                         curl_command = " \\\n  ".join(curl_parts)
 
                         st.markdown(
-                            "**cURL Command (Copy → Import vào Postman → xong!):**")
+                            "**cURL Command**")
                         st.code(curl_command, language="bash")
 
                         st.download_button(
-                            label="📋 Copy cURL (đã có Content-Type)",
+                            label="📋 Download cURL",
                             data=curl_command,
                             file_name=f"{tc_name.replace(' ', '_')}.curl",
                             mime="text/x-shellscript",
