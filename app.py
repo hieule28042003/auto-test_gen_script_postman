@@ -410,14 +410,83 @@ with tab2:
             st.markdown(f"### 📋 Danh sách **{len(testcases)} testcase** từ AI")
 
             for i, tc in enumerate(testcases):
-                with st.expander(f"{tc.get('name', f'Testcase {i+1}')} - {tc.get('description', 'No description')}", expanded=False):
-                    st.write("**Expected Status:**",
-                             tc.get("expected_status", "Unknown"))
-                    if tc.get("modified_request"):
-                        st.json(tc["modified_request"], expanded=False)
-                    if tc.get("expected_body"):
-                        st.json(tc["expected_body"], expanded=False)
+                tc_name = tc.get('name', f'Testcase {i+1}')
+                tc_desc = tc.get('description', 'No description')
 
+                with st.expander(f"{tc_name} - {tc_desc}", expanded=False):
+                    st.write("**Expected Status:**",
+                             f"<span style='color: {'green' if tc.get('expected_status', 200) == 200 else 'red'}; font-weight: bold;'>{tc.get('expected_status', 'Unknown')}</span>",
+                             unsafe_allow_html=True)
+
+                    # === HIỂN THỊ MODIFIED REQUEST ===
+                    modified_req = tc.get("modified_request", {})
+                    if modified_req:
+                        full_body = modified_req.get("body", {})
+                        # Merge headers: gốc + AI + buộc Content-Type nếu có body
+                        full_headers = st.session_state.editor["headers"].copy(
+                        )
+                        full_headers.update(modified_req.get("headers", {}))
+                        if full_body:
+                            full_headers["Content-Type"] = "application/json"
+
+                        # Body JSON đẹp
+                        st.markdown("**Request Body (JSON):**")
+                        body_json_str = json.dumps(
+                            full_body, indent=2, ensure_ascii=False)
+                        st.code(body_json_str, language="json")
+
+                        # Nút copy body
+                        st.download_button(
+                            label="📋 Copy Body JSON (đã sẵn sàng dán Postman)",
+                            data=body_json_str,
+                            file_name=f"{tc_name.replace(' ', '_')}_body.json",
+                            mime="application/json",
+                            key=f"dl_body_{i}"
+                        )
+
+                        # === GEN CURL HOÀN CHỈNH ===
+                        curl_parts = ["curl -X", method.upper()]
+                        curl_parts.append(f"'{url}'")
+
+                        # Thêm tất cả headers
+                        for h_key, h_val in full_headers.items():
+                            # Escape dấu nháy trong value
+                            escaped_val = str(h_val).replace("'", "'\\''")
+                            curl_parts.append(f"-H '{h_key}: {escaped_val}'")
+
+                        # Thêm body nếu có
+                        if full_body:
+                            escaped_body = json.dumps(
+                                full_body, ensure_ascii=False).replace("'", "'\\''")
+                            curl_parts.append(f"-d '{escaped_body}'")
+
+                        curl_command = " \\\n  ".join(curl_parts)
+
+                        st.markdown(
+                            "**cURL Command (Copy → Import vào Postman → xong!):**")
+                        st.code(curl_command, language="bash")
+
+                        st.download_button(
+                            label="📋 Copy cURL (đã có Content-Type)",
+                            data=curl_command,
+                            file_name=f"{tc_name.replace(' ', '_')}.curl",
+                            mime="text/x-shellscript",
+                            key=f"dl_curl_{i}"
+                        )
+
+                        # Thông báo nhỏ
+                        st.success(
+                            "✅ Đã tự động thêm `Content-Type: application/json` → không còn lỗi 415")
+
+                    # Expected Body
+                    if tc.get("expected_body") is not None:
+                        st.markdown("**Expected Response Body:**")
+                        if tc["expected_body"] is None:
+                            st.info("Không kiểm tra response body cụ thể")
+                        else:
+                            st.json(tc["expected_body"], expanded=False)
+
+                    # Nút Gen Test Script (giữ nguyên)
                     if st.button("Gen Test Script", key=f"gen_script_ai_{i}"):
                         script = generate_postman_test_from_ai_case(
                             tc, st.session_state.curl_response_json)
@@ -427,7 +496,7 @@ with tab2:
                             script,
                             file_name=f"AI_{i+1}_{tc.get('name', 'test').replace(' ', '_')}.js",
                             mime="text/javascript",
-                            key=f"dl_ai_{i}"
+                            key=f"dl_ai_script_{i}"
                         )
 
         # Cấu hình thủ công & Script cũ
