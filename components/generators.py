@@ -1,5 +1,6 @@
 # components/generators.py
 import json
+import re
 from turtle import st
 import requests
 from components.utils import flatten_json
@@ -199,7 +200,17 @@ def generate_advanced_testcases_with_ai(request, response, api_key, model="gemin
         return []
 
     prompt = f"""
-Bạn là chuyên gia QA API hàng đầu. Dựa vào request và response sau, sinh tối đa 40 testcase đa dạng nhất có thể.
+Bạn là chuyên gia QA API hàng đầu thế giới, chuyên tạo testcase coverage cao.
+
+Dựa vào request và response sau, hãy sinh ra ĐÚNG 22 testcase đa dạng (không ít hơn, không nhiều hơn).
+
+Bao phủ đầy đủ các loại:
+- Positive cases (happy path, edge values)
+- Negative cases (validation errors, business rules)
+- Boundary & data type checks
+- Security basics (XSS, SQLi, IDOR nếu hợp lý)
+- Optional fields, missing fields, null, empty
+- Special characters, emoji, whitespace, length limits
 
 REQUEST:
 - Method: {request['method']}
@@ -207,20 +218,30 @@ REQUEST:
 - Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
 - Body: {request['body_raw'] if request['body_raw'] else 'None'}
 
-RESPONSE:
+RESPONSE (happy path):
 - Status: {response['status_code']}
 - Body: {json.dumps(response['response_json'], indent=2, ensure_ascii=False)}
 
-Yêu cầu:
-- Mỗi testcase có request KHÁC NHAU
-- Trả về CHỈ JSON list hợp lệ, KHÔNG thêm text.
+Yêu cầu nghiêm ngặt:
+- Phải trả về ĐÚNG 22 testcase (không được ít hơn).
+- Mỗi testcase phải có request khác biệt rõ rệt.
+- Ưu tiên coverage cao hơn số lượng.
+- Trả về CHỈ JSON array hợp lệ, không thêm bất kỳ text giải thích nào trước/sau.
+- Đảm bảo JSON hoàn chỉnh, đóng ngoặc đúng, không bị cắt ngang.
+- Nếu sắp hết token, hãy ưu tiên hoàn thiện ít nhất 20 case thay vì cắt giữa chừng.
 
-Format:
+Format bắt buộc:
 [
-  {{"name": "Tên ngắn", "description": "Mô tả", "type": "Positive/Negative/Edge", "expected_status": 200, "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null, "expected_body": {{...}} hoặc null}}
+  {{
+    "name": "Tên ngắn gọn mô tả case",
+    "description": "Mô tả chi tiết hành vi kiểm tra",
+    "type": "Positive/Negative/Edge/Security",
+    "expected_status": 200,
+    "modified_request": {{"body": {{...}}, "headers": {{...}} }} hoặc null nếu không thay đổi,
+    "expected_body": {{...}} hoặc null nếu không kiểm tra cụ thể
+  }}
 ]
 """
-
     try:
         # Xử lý Gemini (dùng đúng link bạn cung cấp)
         if "gemini" in model.lower() or "deep-research" in model.lower():
@@ -232,8 +253,8 @@ Format:
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.8,
-                    "maxOutputTokens": 4000
+                    "temperature": 0.6,
+                    "maxOutputTokens": 8192
                 }
             }
             headers = {"Content-Type": "application/json"}
@@ -270,47 +291,111 @@ Format:
                 "candidates"][0]["content"]["parts"][0]["text"]
         else:
             content = resp.json()["choices"][0]["message"]["content"]
-
-       # Xử lý JSON mạnh mẽ
+            # === PHIÊN BẢN SỬA LỖI: PARSE JSON BỊ CẮT - KHÔNG DÙNG (?R) ===
         content = content.strip()
         if content.startswith("```json"):
-            content = content[7:]
+            content = content[7:].strip()
         if content.startswith("```"):
-            content = content[3:]
+            content = content[3:].strip()
         if content.endswith("```"):
-            content = content[:-3]
-        content = content.strip()
+            content = content[:-3:].strip()
 
-        # Nếu JSON bị cắt ngang (không có ] cuối), thử thêm ] và parse
-        if content.count("{") > content.count("}"):
-            content += "}]"  # Hoàn thiện nếu thiếu
-        elif not content.endswith("]"):
-            content += "]"
+        # Tìm vị trí bắt đầu của array [
+        start_idx = content.find('[')
+        if start_idx == -1:
+            print("Không tìm thấy dấu [ mở đầu array")
+            return []
 
-        import re
-        json_match = re.search(r"\[[\s\S]*\]", content)
-        json_str = json_match.group(0) if json_match else content
+        # Lấy từ [ trở đi
+        json_str = content[start_idx:]
 
-        try:
-            testcases = json.loads(json_str)
-            if len(testcases) == 0:
-                print("AI trả về list rỗng")
-                return []
-            return testcases
-        except json.JSONDecodeError as e:
-            print(f"Lỗi parse JSON: {e}")
-            print("Nội dung AI trả về:")
-            print(content)
-            # Fallback: thử parse từng object riêng lẻ
-            objects = re.finditer(r"\{[^{}]*(\{[^{}]*\}[^{}]*)*\}", content)
-            testcases = []
-            for obj_match in objects:
-                try:
-                    obj_str = obj_match.group(0)
-                    testcases.append(json.loads(obj_str))
-                except:
+        # Dùng cách đếm ngoặc thủ công để extract từng object hoàn chỉnh
+        testcases = []
+        i = json_str.find('{')  # tìm object đầu tiên
+        while i != -1 and i < len(json_str):
+            brace_count = 0
+            start_obj = i
+            in_string = False
+            escape_next = False
+
+            # Duyệt từng ký tự để tìm object hoàn chỉnh (xử lý cả string có { })
+            for j in range(i, len(json_str)):
+                char = json_str[j]
+
+                if escape_next:
+                    escape_next = False
                     continue
-            return testcases if testcases else []
+
+                if char == '\\':
+                    escape_next = True
+                    continue
+
+                if char == '"':
+                    in_string = not in_string
+                    continue
+
+                if in_string:
+                    continue
+
+                if char == '{':
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+                    if brace_count == 0:
+                        # Tìm thấy object hoàn chỉnh
+                        obj_str = json_str[start_obj:j+1]
+                        # Fix dấu phẩy thừa nếu có
+                        obj_str = obj_str.rstrip().rstrip(',')
+                        try:
+                            tc = json.loads(obj_str)
+                            testcases.append(tc)
+                        except json.JSONDecodeError as e:
+                            print(f"Bỏ qua object lỗi parse: {e}")
+                        # Tìm object tiếp theo
+                        i = json_str.find('{', j + 1)
+                        break
+            else:
+                # Không tìm thấy đóng ngoặc → hết dữ liệu
+                break
+            i = json_str.find('{', j + 1)
+
+        print(f"Parse thành công {len(testcases)} testcase từ output bị cắt")
+        print(f"Parse thành công {len(testcases)} testcase từ output bị cắt")
+
+        # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
+        print("\n" + "="*60)
+        print("CHI TIẾT CÁC TESTCASE ĐÃ SINH BỞI AI")
+        print("="*60)
+
+        for idx, tc in enumerate(testcases, start=1):
+            name = tc.get("name", f"Testcase {idx}")
+            desc = tc.get("description", "No description")
+            case_type = tc.get("type", "Unknown")
+            exp_status = tc.get("expected_status", "Unknown")
+
+            print(f"\n{idx:2d}. {name}")
+            print(f"    Type       : {case_type}")
+            print(f"    Description: {desc}")
+            print(f"    Expected Status: {exp_status}")
+
+            if tc.get("modified_request"):
+                print("    Modified Request:")
+                print(json.dumps(tc["modified_request"],
+                      indent=6, ensure_ascii=False))
+
+            if tc.get("expected_body") is not None:  # có thể là null hợp lệ
+                print("    Expected Body:")
+                if tc["expected_body"] is None:
+                    print("      null (không kiểm tra body cụ thể)")
+                else:
+                    print(json.dumps(tc["expected_body"],
+                          indent=6, ensure_ascii=False))
+
+        print("\n" + "="*60)
+        print("Kết thúc danh sách testcase")
+        print("="*60 + "\n")
+
+        return testcases
 
     except Exception as e:
         print(f"Exception: {e}")
