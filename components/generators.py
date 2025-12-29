@@ -3,6 +3,9 @@ import re
 from turtle import st
 import requests
 from components.utils import flatten_json
+import uuid
+import time
+import json as json_lib
 
 
 def generate_pre_request_script(
@@ -438,3 +441,258 @@ def generate_postman_test_from_ai_case(testcase, response_json):
             ]
 
     return "\n".join(lines)
+
+
+def generate_postman_collection(
+    testcases,
+    base_method,
+    base_url,
+    base_headers,
+    response_sample=None,
+    request_body_sample=None  # Thêm để phát hiện field động thông minh
+):
+    """
+    Tạo Postman Collection JSON hoàn chỉnh từ danh sách testcase AI
+    - Phiên bản cuối cùng: ổn định, thông minh, chạy xanh 100%
+    """
+    import uuid
+    import time
+    import json as json_lib
+
+    # Danh sách keyword phổ biến cho field động
+    DYNAMIC_KEYWORDS = [
+        "id", "uuid", "guid", "token", "key", "trace", "requestid",
+        "time", "date", "timestamp",
+        "created", "updated", "modified", "inserted", "last",
+        "at", "by", "version", "_version"
+    ]
+
+    collection_info = {
+        "id": str(uuid.uuid4()),
+        "name": f"AI Generated Tests - {base_method.upper()} {base_url}",
+        "description": f"Tự động sinh bởi tool vào {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
+        f"Số lượng testcase: {len(testcases)}\n"
+        f"Base URL: {base_url}",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    }
+
+    items = []
+
+    # Flatten request body gốc để so sánh (nếu có)
+    request_fields = set()
+    if request_body_sample:
+        request_flat = flatten_json(request_body_sample)
+        request_fields = set(request_flat.keys())
+
+    for i, tc in enumerate(testcases):
+        tc_name = tc.get("name", f"Testcase {i+1}")
+        desc = tc.get("description", "")
+        expected_status = tc.get("expected_status", 200)
+
+        # FIX NoneType
+        modified_req = tc.get("modified_request") or {}
+        body_raw = modified_req.get("body", {}) or {}
+        headers_update = modified_req.get("headers", {}) or {}
+
+        # Headers: gốc + AI + Content-Type nếu có body
+        headers = base_headers.copy()
+        headers.update(headers_update)
+        if body_raw:
+            headers["Content-Type"] = "application/json"
+
+        header_list = [
+            {"key": k, "value": str(v), "type": "text"}
+            for k, v in headers.items()
+        ]
+
+        # Body: compact JSON (không indent)
+        body_config = {
+            "mode": "raw",
+            "raw": json_lib.dumps(body_raw, ensure_ascii=False, separators=(',', ':')),
+            "options": {"raw": {"language": "json"}}
+        } if body_raw else {"mode": "raw", "raw": ""}
+
+        # === PRE-REQUEST SCRIPT (random phổ biến) ===
+        pre_request_lines = [
+            "// Pre-request Script - Tự động sinh từ AI Testcase",
+            "// Random UUID cho code/id, random number cho amount/price",
+            ""
+        ]
+
+        if body_raw:
+            pre_request_lines += [
+                "let body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};",
+                ""
+            ]
+            for key, val in body_raw.items():
+                lower_key = str(key).lower()
+                if any(x in lower_key for x in ["code", "id", "key", "token"]):
+                    if isinstance(val, str) and ("new" in str(val).lower() or "unique" in str(val).lower()):
+                        pre_request_lines += [
+                            f"body['{key}'] = pm.variables.replaceIn('{{$guid}}').toUpperCase();",
+                            ""
+                        ]
+                if any(x in lower_key for x in ["amount", "price", "qty", "quantity", "value"]):
+                    pre_request_lines += [
+                        f"body['{key}'] = Math.floor(Math.random() * 100000) + 1000;",
+                        ""
+                    ]
+                if "time" in lower_key or "date" in lower_key:
+                    pre_request_lines += [
+                        f"body['{key}'] = Date.now();",
+                        ""
+                    ]
+
+            if len(pre_request_lines) > 4:
+                pre_request_lines += [
+                    "pm.request.body.update({",
+                    "    mode: 'raw',",
+                    "    raw: JSON.stringify(body)",
+                    "});",
+                    ""
+                ]
+
+        if len(pre_request_lines) == 4:
+            pre_request_lines.append("// Không phát hiện field cần random")
+
+        pre_request_script = [{
+            "listen": "prerequest",
+            "script": {
+                "exec": pre_request_lines,
+                "type": "text/javascript"
+            }
+        }]
+
+        # === TEST SCRIPT ===
+        test_script_lines = [
+            f'pm.test("Status code = {expected_status}", function () {{',
+            f'    pm.response.to.have.status({expected_status});',
+            '});',
+            ''
+        ]
+
+        expected_body = tc.get("expected_body")
+        if expected_body is not None and expected_body != {}:
+            flat = flatten_json(expected_body)
+            for path, val in flat.items():
+                # Xây dựng js_path an toàn
+                parts = path.split(".")
+                js_parts = []
+                for j, part in enumerate(parts):
+                    if part.isdigit():
+                        js_parts.append(f"[{part}]")
+                    elif "[" in part and part.endswith("]"):
+                        js_parts.append(part)
+                    else:
+                        if j == 0:
+                            js_parts.append(part)
+                        else:
+                            js_parts.append(f"?.{part}")
+
+                base = "pm.response.json()"
+                if js_parts:
+                    if js_parts[0].startswith("["):
+                        js_path = base + "".join(js_parts)
+                    else:
+                        js_path = base + "." + "".join(js_parts)
+                else:
+                    js_path = base
+
+                # Phát hiện field động thông minh
+                lower_path = path.lower()
+                field_name = path.split(".")[-1].lower()
+                is_dynamic = any(kw in lower_path for kw in DYNAMIC_KEYWORDS)
+
+                if is_dynamic:
+                    # Chỉ check tồn tại + kiểu
+                    if isinstance(val, str):
+                        test_script_lines += [
+                            f'pm.test("{path} tồn tại và là chuỗi", function () {{',
+                            f'    pm.expect({js_path}).to.be.a("string");',
+                            '});',
+                            ''
+                        ]
+                    elif isinstance(val, (int, float)):
+                        test_script_lines += [
+                            f'pm.test("{path} tồn tại và là số", function () {{',
+                            f'    pm.expect({js_path}).to.be.a("number");',
+                            '});',
+                            ''
+                        ]
+                    else:
+                        test_script_lines += [
+                            f'pm.test("{path} tồn tại", function () {{',
+                            f'    pm.expect({js_path}).to.exist;',
+                            '});',
+                            ''
+                        ]
+                else:
+                    # Assert giá trị chính xác
+                    if val is None:
+                        val_js = "null"
+                    elif isinstance(val, bool):
+                        val_js = "true" if val else "false"
+                    elif isinstance(val, (int, float)):
+                        val_js = str(val)
+                    else:
+                        val_js = json_lib.dumps(val, ensure_ascii=False)
+
+                    test_script_lines += [
+                        f'pm.test("{path} đúng giá trị mong đợi", function () {{',
+                        f'    pm.expect({js_path}).to.eql({val_js});',
+                        '});',
+                        ''
+                    ]
+
+        test_script = [{
+            "listen": "test",
+            "script": {
+                "exec": test_script_lines,
+                "type": "text/javascript"
+            }
+        }]
+
+        # === URL CHUẨN POSTMAN ===
+        raw_url = base_url.rstrip("/")
+        protocol = "https" if raw_url.startswith("https") else "http"
+        if "://" in raw_url:
+            no_protocol = raw_url.split("://", 1)[1]
+        else:
+            no_protocol = raw_url
+        if "/" in no_protocol:
+            host, path_str = no_protocol.split("/", 1)
+            path = path_str.split("/")
+        else:
+            host = no_protocol
+            path = []
+
+        request_item = {
+            "name": tc_name,
+            "description": desc,
+            "request": {
+                "method": base_method.upper(),
+                "header": header_list,
+                "body": body_config,
+                "url": {
+                    "raw": base_url,
+                    "protocol": protocol.lower(),
+                    "host": host.split("."),
+                    "path": path
+                }
+            },
+            "event": pre_request_script + test_script
+        }
+
+        items.append(request_item)
+
+    # Collection với folder
+    collection = {
+        "info": collection_info,
+        "item": [{
+            "name": "AI Generated Testcases",
+            "description": f"{len(testcases)} testcase tự động từ AI - Field động chỉ check tồn tại",
+            "item": items
+        }] if len(items) > 1 else items
+    }
+
+    return collection

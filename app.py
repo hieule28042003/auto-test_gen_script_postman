@@ -5,6 +5,7 @@ import json
 
 from components.utils import parse_curl_command, flatten_json, parse_headers, parse_body
 from components.generators import (
+    generate_postman_collection,
     generate_pre_request_script,
     generate_postman_test,
     generate_advanced_testcases_with_ai,
@@ -491,6 +492,37 @@ with tab2:
                             mime="text/javascript",
                             key=f"dl_ai_script_{i}"
                         )
+
+                # === NÚT EXPORT POSTMAN COLLECTION ===
+        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
+            testcases = st.session_state.generated_testcases
+            num_cases = len(testcases)
+
+            if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", use_container_width=True):
+                with st.spinner(f"Đang tạo Postman Collection với {num_cases} request..."):
+                    collection = generate_postman_collection(
+                        testcases=testcases,
+                        base_method=method,
+                        base_url=url,
+                        base_headers=st.session_state.editor["headers"],
+                        # để gen test script chính xác hơn
+                        response_sample=st.session_state.curl_response_json,
+                        request_body_sample=st.session_state.editor.get("body_raw", {}))
+
+                    collection_json = json.dumps(
+                        collection, indent=2, ensure_ascii=False)
+
+                    st.download_button(
+                        label=f"⬇️ Tải Postman Collection ({num_cases} requests).json",
+                        data=collection_json,
+                        file_name=f"AI_Generated_{method.upper()}_{url.split('/')[-1]}_{num_cases}_cases.json",
+                        mime="application/json",
+                        use_container_width=True
+                    )
+
+                    st.success(
+                        f"✅ Đã tạo xong Collection với {num_cases} request! Import vào Postman và chạy ngay.")
+                    st.balloons()
 
         # Cấu hình thủ công & Script cũ
         st.subheader("Cấu hình thủ công & Generate Script")
