@@ -349,7 +349,8 @@ with tab2:
                 else:
                     api_key = st.secrets.get("OPENAI_API_KEY")
                     model = "gpt-4o"
-
+                st.session_state.ai_api_key = api_key
+                st.session_state.ai_model = model
                 if not api_key:
                     st.error(
                         f"Không tìm thấy API key cho {selected_model_name}")
@@ -507,7 +508,10 @@ with tab2:
                         base_headers=st.session_state.editor["headers"],
                         # để gen test script chính xác hơn
                         response_sample=st.session_state.curl_response_json,
-                        request_body_sample=st.session_state.editor.get("body_raw", {}))
+                        request_body_sample=st.session_state.editor.get(
+                            "body_raw", {}),
+                        api_key=st.session_state.get("ai_api_key"),
+                        model=st.session_state.get("ai_model"))
 
                     collection_json = json.dumps(
                         collection, indent=2, ensure_ascii=False)
