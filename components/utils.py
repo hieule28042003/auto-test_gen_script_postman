@@ -68,7 +68,7 @@ def parse_curl_command(curl_str):
     if re.search(r"--data-raw|--data|-d", curl_str):
         result["method"] = "POST"
 
-    # Tìm URL - hỗ trợ cả có dấu nháy và không có
+    # Tìm URL
     url_match = re.search(r"curl\s+['\"]?(https?://[^'\"\s]+)['\"]?", curl_str)
     if url_match:
         result["url"] = url_match.group(1)
@@ -80,7 +80,7 @@ def parse_curl_command(curl_str):
             key, value = h.split(':', 1)
             result["headers"][key.strip()] = value.strip()
 
-    # Tìm body --data-raw '{...}' (hỗ trợ dấu nháy đơn/kép, ở cuối)
+    # Tìm body
     body_match = re.search(
         r"--data-raw\s*['\"]({.*})['\"]$", curl_str, re.DOTALL)
     if body_match:

@@ -1,4 +1,3 @@
-# components/ui.py
 import streamlit as st
 import json
 from components.utils import flatten_json, extract_fields, parse_headers
@@ -186,7 +185,7 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
     st.markdown("<hr style='margin: 15px 0; border-color: #444;'>",
                 unsafe_allow_html=True)
 
-    # === CÁC FIELD BODY - GIỐNG HỆT STATUS CODE ===
+    # === CÁC FIELD BODY ===
     for key, value in flat.items():
         col_name, col_check, col_control, col_save = st.columns([3, 0.8, 5, 3])
 
@@ -221,7 +220,7 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                     label_visibility="collapsed"
                 )
 
-                # Giá trị thực tế (caption xanh)
+                # Giá trị thực tế
                 if value is None:
                     display_val = "null"
                 elif isinstance(value, (list, dict)):
@@ -273,7 +272,7 @@ def render_assertion_ui(row, response_json, expected_status_from_excel, prefix="
                 else:
                     assertions[key]["save_to_collection"] = False
 
-            # Cập nhật expected bình thường (không bị ảnh hưởng bởi lưu biến)
+            # Cập nhật expected bình thường
             assertions[key].update({
                 "type": {"bằng giá trị": "equals", "tồn tại": "exists", "chứa": "contains"}[assert_type],
                 "expected": expected  # Dùng giá trị nhập thủ công hoặc thực tế

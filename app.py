@@ -1,4 +1,3 @@
-# app.py
 import streamlit as st
 import pandas as pd
 import requests
@@ -15,7 +14,7 @@ from components.ui import render_dynamic_config, render_assertion_ui, render_hea
 
 st.set_page_config(
     page_title="API Testcase → Postman Script Generator", layout="wide")
-st.title("🧪 API Testcase → Postman Script Generator")
+st.title("API Testcase → Postman Script Generator")
 
 # State chung
 if "dynamic_configs" not in st.session_state:
@@ -42,12 +41,12 @@ if "editor" not in st.session_state:
         "body_raw": ""
     }
 
-tab1, tab2 = st.tabs(["📊 Từ Excel", "🔗 Paste cURL"])
+tab1, tab2 = st.tabs(["Từ Excel", "Paste cURL"])
 
 # ==================== TAB 1: TỪ EXCEL ====================
 with tab1:
     uploaded_file = st.file_uploader(
-        "📥 Upload file Excel testcase", type=["xlsx"])
+        "Upload file Excel testcase", type=["xlsx"])
 
     if uploaded_file is None:
         st.info("Vui lòng upload file Excel để sử dụng tab này.")
@@ -69,7 +68,7 @@ with tab1:
         df["expected_status"] = pd.to_numeric(
             df["expected_status"], errors="coerce").fillna(200).astype(int)
 
-        st.subheader("📄 Danh sách testcase")
+        st.subheader("Danh sách testcase")
         st.dataframe(df)
 
         if "current_tc" not in st.session_state:
@@ -77,7 +76,7 @@ with tab1:
         if "response_json_excel" not in st.session_state:
             st.session_state.response_json_excel = None
 
-        selected_tc = st.selectbox("🎯 Chọn testcase", df["tc_id"].tolist())
+        selected_tc = st.selectbox("Chọn testcase", df["tc_id"].tolist())
 
         if st.session_state.current_tc != selected_tc:
             st.session_state.current_tc = selected_tc
@@ -94,9 +93,9 @@ with tab1:
         headers_raw = row.get("headers")
         body_raw = row.get("body")
 
-        st.subheader("🚀 Thực thi API từ Excel")
+        st.subheader("Thực thi API từ Excel")
 
-        if st.button("▶️ Chạy API (Excel)", key="run_excel"):
+        if st.button("Chạy API (Excel)", key="run_excel"):
             try:
                 headers = parse_headers(headers_raw, body_type)
                 mode, body = parse_body(body_type, body_raw)
@@ -164,7 +163,7 @@ with tab1:
 
 # ==================== TAB 2: PASTE cURL + GEN AI ====================
 with tab2:
-    st.subheader("🔗 Paste cURL → Request Editor (giống Postman)")
+    st.subheader("Paste cURL")
     st.info("Paste cURL → Parse & Fill → chỉnh sửa → Run → Gen Testcase bằng AI → Script Postman")
 
     # Nút Clear Editor
@@ -279,7 +278,7 @@ with tab2:
     st.session_state.editor["body_raw"] = body_raw
 
     # Run Request
-    if st.button("▶️ Run Request", type="primary"):
+    if st.button("Run Request", type="primary"):
         try:
             body = None
             if body_raw.strip():
@@ -323,16 +322,14 @@ with tab2:
         except:
             st.markdown("**Body (Text):**")
             st.code(st.session_state.curl_response_json)
-            # Gen Testcase bằng AI - HỖ TRỢ ĐẦY ĐỦ 4 MODEL GEMINI MỚI NHẤT
-        st.markdown("### 🧠 Gen Testcase bằng AI")
+            # Gen Testcase bằng AI
+        st.markdown("###Gen Testcase bằng AI")
 
         col_gen, col_model = st.columns([2, 3])
         with col_gen:
             if st.button("Gen Testcase bằng AI", type="primary", key="gen_ai_btn_curl"):
                 selected_model_name = st.session_state.get(
                     "ai_model_select", "Gemini 3 Pro Preview (Thinking)")
-
-                # Lấy API key và model đúng theo lựa chọn
                 if "Grok" in selected_model_name:
                     api_key = st.secrets.get("XAI_API_KEY")
                     model = "grok-beta"
@@ -437,7 +434,7 @@ with tab2:
 
                         # Nút download body
                         st.download_button(
-                            label="📋 Download Body JSON",
+                            label="Download Body JSON",
                             data=body_json_str,
                             file_name=f"{tc_name.replace(' ', '_')}_body.json",
                             mime="application/json",
@@ -467,16 +464,12 @@ with tab2:
                         st.code(curl_command, language="bash")
 
                         st.download_button(
-                            label="📋 Download cURL",
+                            label="Download cURL",
                             data=curl_command,
                             file_name=f"{tc_name.replace(' ', '_')}.curl",
                             mime="text/x-shellscript",
                             key=f"dl_curl_{i}"
                         )
-
-                        # Thông báo nhỏ
-                        st.success(
-                            "✅ Đã tự động thêm `Content-Type: application/json` → không còn lỗi 415")
 
                     # Expected Body
                     if tc.get("expected_body") is not None:
@@ -486,13 +479,13 @@ with tab2:
                         else:
                             st.json(tc["expected_body"], expanded=False)
 
-                    # Nút Gen Test Script (giữ nguyên)
+                    # Nút Gen Test Script
                     if st.button("Gen Test Script", key=f"gen_script_ai_{i}"):
                         script = generate_postman_test_from_ai_case(
                             tc, st.session_state.curl_response_json)
                         st.code(script, language="javascript")
                         st.download_button(
-                            "⬇️ Tải Script",
+                            "⬇Tải Script",
                             script,
                             file_name=f"AI_{i+1}_{tc.get('name', 'test').replace(' ', '_')}.js",
                             mime="text/javascript",

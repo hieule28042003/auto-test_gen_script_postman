@@ -1,4 +1,3 @@
-# components/generators.py
 import json
 import re
 from turtle import st
@@ -22,7 +21,7 @@ def generate_pre_request_script(
     """
     lines = ["// Pre-request Script - Tự động sinh bởi tool"]
 
-    # 1. Xử lý body động
+    # Xử lý body động
     body_raw = row.get("body")
     if dynamic_configs and body_raw:
         lines.append("// Thay thế giá trị động trong request body")
@@ -85,7 +84,7 @@ def generate_pre_request_script(
         lines.append(
             "pm.request.body.update({ mode: 'raw', raw: JSON.stringify(body) });")
 
-    # 2. Xử lý header động
+    # Xử lý header động
     if header_configs:
         lines.append("")
         lines.append("// Thay đổi header động")
@@ -103,7 +102,7 @@ def generate_pre_request_script(
                 lines.append(
                     f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.variables.replaceIn('{{$guid}}') }});")
 
-    # 3. Lưu response vào collection variable (nếu yêu cầu)
+    # Lưu response vào collection variable
     if save_to_collection and collection_var_name:
         lines.append("")
         lines.append(
@@ -171,7 +170,7 @@ def generate_postman_test(assertions, selected_status):
                 "});", ""
             ]
 
-    # === LƯU BIẾN COLLECTION (không ảnh hưởng assertion) ===
+    # === LƯU BIẾN COLLECTION===
     has_save = False
     for path, rule in assertions.items():
         if rule.get("save_to_collection", False) and rule.get("var_name"):
@@ -251,7 +250,7 @@ Format bắt buộc:
 ]
 """
     try:
-        # Xử lý Gemini (dùng đúng link bạn cung cấp)
+        # Xử lý Gemini
         if "gemini" in model.lower() or "deep-research" in model.lower():
             if "gemini-2.5-pro" in model:
                 base_url = "https://generativelanguage.googleapis.com/v1"
@@ -299,7 +298,7 @@ Format bắt buộc:
                 "candidates"][0]["content"]["parts"][0]["text"]
         else:
             content = resp.json()["choices"][0]["message"]["content"]
-            # === PHIÊN BẢN SỬA LỖI: PARSE JSON BỊ CẮT - KHÔNG DÙNG (?R) ===
+            # PARSE JSON BỊ CẮT
         content = content.strip()
         if content.startswith("```json"):
             content = content[7:].strip()
@@ -370,7 +369,7 @@ Format bắt buộc:
         print(f"Parse thành công {len(testcases)} testcase từ output bị cắt")
         print(f"Parse thành công {len(testcases)} testcase từ output bị cắt")
 
-        # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
+        # ===  LOG TESTCASE ===
         print("\n" + "="*60)
         print("CHI TIẾT CÁC TESTCASE ĐÃ SINH BỞI AI")
         print("="*60)
@@ -391,7 +390,7 @@ Format bắt buộc:
                 print(json.dumps(tc["modified_request"],
                       indent=6, ensure_ascii=False))
 
-            if tc.get("expected_body") is not None:  # có thể là null hợp lệ
+            if tc.get("expected_body") is not None:
                 print("    Expected Body:")
                 if tc["expected_body"] is None:
                     print("      null (không kiểm tra body cụ thể)")
