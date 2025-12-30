@@ -324,7 +324,7 @@ with tab2:
             st.markdown("**Body (Text):**")
             st.code(st.session_state.curl_response_json)
             # Gen Testcase bằng AI
-        st.markdown("###Gen Testcase bằng AI")
+        st.markdown("### Gen Testcase bằng AI")
 
         col_gen, col_model = st.columns([2, 3])
         with col_gen:
@@ -382,8 +382,29 @@ with tab2:
                     if testcases:
                         st.session_state.generated_testcases = testcases
                         st.success(
-                            f"{selected_model_name} đã sinh **{len(testcases)} testcase** đa dạng!")
+                            f"✅ {selected_model_name} đã sinh **{len(testcases)} testcase** đa dạng!")
                         st.balloons()
+
+                        # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
+                        st.markdown(
+                            "### 📋 Chi tiết các testcase vừa được sinh:")
+                        for idx, tc in enumerate(testcases, 1):
+                            name = tc.get("name", f"Testcase {idx}")
+                            desc = tc.get("description", "Không có mô tả")
+                            tc_type = tc.get("type", "Unknown")
+                            status = tc.get("expected_status", "N/A")
+
+                            color = {
+                                "Positive": "🟢",
+                                "Negative": "🔴",
+                                "Validation": "🟠",
+                                "Edge": "🟡",
+                                "Security": "⚫"
+                            }.get(tc_type, "🔵")
+
+                            st.markdown(
+                                f"**{idx}. {color} {name}**  \n*{tc_type} | Status mong đợi: {status}*  \n→ {desc}")
+                            st.markdown("---")
                     else:
                         st.error(
                             "Không sinh được testcase. Kiểm tra console để debug.")
@@ -396,11 +417,11 @@ with tab2:
                     "Gemini 3 Pro Preview (Thinking)",
                     "Gemini 3 Flash Preview (Nhanh nhất)",
                     "Deep Research Pro Preview (Nghiên cứu sâu)",
-                    "Gemini 2.5 Pro (Ổn định Production)",
+                    "Gemini 2.5 Pro (Ổn định)",
                     "GPT-4o (OpenAI)"
                 ],
                 key="ai_model_select",
-                index=1  # Mặc định Gemini 3 Pro Preview
+                index=4  # Mặc định Gemini 3 Pro Preview
             )
 
         # Hiển thị testcase AI
