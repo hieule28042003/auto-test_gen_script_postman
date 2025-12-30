@@ -385,29 +385,29 @@ with tab2:
                             f"✅ {selected_model_name} đã sinh **{len(testcases)} testcase** đa dạng!")
                         st.balloons()
 
-                        # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
-                        st.markdown(
-                            "### 📋 Chi tiết các testcase vừa được sinh:")
-                        for idx, tc in enumerate(testcases, 1):
-                            name = tc.get("name", f"Testcase {idx}")
-                            desc = tc.get("description", "Không có mô tả")
-                            tc_type = tc.get("type", "Unknown")
-                            status = tc.get("expected_status", "N/A")
+                    #     # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
+                    #     st.markdown(
+                    #         "### 📋 Chi tiết các testcase vừa được sinh:")
+                    #     for idx, tc in enumerate(testcases, 1):
+                    #         name = tc.get("name", f"Testcase {idx}")
+                    #         desc = tc.get("description", "Không có mô tả")
+                    #         tc_type = tc.get("type", "Unknown")
+                    #         status = tc.get("expected_status", "N/A")
 
-                            color = {
-                                "Positive": "🟢",
-                                "Negative": "🔴",
-                                "Validation": "🟠",
-                                "Edge": "🟡",
-                                "Security": "⚫"
-                            }.get(tc_type, "🔵")
+                    #         color = {
+                    #             "Positive": "🟢",
+                    #             "Negative": "🔴",
+                    #             "Validation": "🟠",
+                    #             "Edge": "🟡",
+                    #             "Security": "⚫"
+                    #         }.get(tc_type, "🔵")
 
-                            st.markdown(
-                                f"**{idx}. {color} {name}**  \n*{tc_type} | Status mong đợi: {status}*  \n→ {desc}")
-                            st.markdown("---")
-                    else:
-                        st.error(
-                            "Không sinh được testcase. Kiểm tra console để debug.")
+                    #         st.markdown(
+                    #             f"**{idx}. {color} {name}**  \n*{tc_type} | Status mong đợi: {status}*  \n→ {desc}")
+                    #         st.markdown("---")
+                    # else:
+                    #     st.error(
+                    #         "Không sinh được testcase. Kiểm tra console để debug.")
 
         with col_model:
             st.selectbox(
