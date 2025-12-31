@@ -61,16 +61,20 @@ def parse_curl_command(curl_str):
         "data": None
     }
 
-    # Chuẩn hóa: loại bỏ xuống dòng và backslash
+    # Chuẩn hóa
     curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
-
-    # Tìm method
-    if re.search(r"-X\s+POST", curl_str, re.IGNORECASE):
-        result["method"] = "POST"
-    elif re.search(r"--data-raw|--data|-d", curl_str, re.IGNORECASE):
-        result["method"] = "POST"
-
-    # Tìm URL
+    # Method — match -X linh hoạt hơn: có/không dấu nháy, khoảng trắng thừa
+    method_match = re.search(
+        r"-X\s*['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
+    if method_match:
+        result["method"] = method_match.group(1).upper()
+    else:
+        # Chỉ fallback POST nếu không có -X
+        if re.search(r"--data-raw|--data|-d", curl_str, re.IGNORECASE):
+            result["method"] = "POST"
+        else:
+            result["method"] = "GET"
+    # URL
     url_match = re.search(r"curl\s+['\"](https?://[^'\"]+)['\"]", curl_str)
     if url_match:
         result["url"] = url_match.group(1)
@@ -81,74 +85,72 @@ def parse_curl_command(curl_str):
         else:
             raise ValueError("Không tìm thấy URL")
 
-    # Tìm headers
+    # Headers
     header_matches = re.findall(r"-H\s+['\"]([^'\"]+?)['\"]", curl_str)
     for h in header_matches:
         if ':' in h:
             key, value = h.split(':', 1)
             result["headers"][key.strip()] = value.strip()
 
-    # Tìm body — ƯU TIÊN CAO NHẤT: regex chính xác với dấu nháy
+    # Body — XỬ LÝ CỰC KỸ CHO TRƯỜNG HỢP PHỨC TẠP (SQL injection, $', escape)
     body = None
 
-    # Trường hợp chuẩn: --data-raw '...' hoặc "..."
-    for quote in ["'", '"']:
-        pattern = fr"--data-raw\s+{quote}({{.*?}}|[\s\S]*?){quote}(?:\s|$|--)"
-        match = re.search(pattern, curl_str)
+    # 1. Ưu tiên cao: --data-raw "..."
+    match = re.search(r"--data-raw\s+[\"']({.*?})$", curl_str, re.DOTALL)
+    if match:
+        body = match.group(1).strip()
+    else:
+        # 2. --data-raw '...'
+        match = re.search(r"--data-raw\s+'({.*?})'$", curl_str, re.DOTALL)
         if match:
-            body = match.group(1)
-            break
+            body = match.group(1).strip()
 
-    # Nếu không tìm thấy, thử -d
+    # 3. Trường hợp $'...' (bash ANSI-C quoting) - phổ biến khi copy từ terminal
     if not body:
-        for quote in ["'", '"']:
-            pattern = fr"-d\s+{quote}({{.*?}}|[\s\S]*?){quote}(?:\s|$|--)"
-            match = re.search(pattern, curl_str)
-            if match:
-                body = match.group(1)
-                break
+        ansi_match = re.search(
+            r"--data-raw\s+\$'([\s\S]*?)'\s*(?:--|$)", curl_str)
+        if ansi_match:
+            body = ansi_match.group(1)
 
-    # Fallback cuối cùng: cắt thủ công từ vị trí flag đến flag tiếp theo
+    # 4. Fallback: lấy từ sau --data-raw đến cuối hoặc --insecure
     if not body:
-        flags = ["--data-raw", "-d"]
-        start_pos = -1
-        used_flag = ""
-        for flag in flags:
-            pos = curl_str.find(flag)
-            if pos != -1 and (start_pos == -1 or pos > start_pos):
-                start_pos = pos
-                used_flag = flag
-
-        if start_pos != -1:
-            remaining = curl_str[start_pos + len(used_flag):].strip()
-            # Loại bỏ dấu nháy đầu nếu có
-            if remaining.startswith(("'", '"')):
-                remaining = remaining[1:]
-            # Tìm dấu nháy đóng tương ứng hoặc flag cuối (--insecure)
-            quote_char = remaining[0] if remaining and remaining[0] in (
+        pos = curl_str.rfind("--data-raw")
+        if pos == -1:
+            pos = curl_str.rfind("-d")
+        if pos != -1:
+            remaining = curl_str[pos + len(
+                "--data-raw") if "--data-raw" in curl_str[pos:] else pos + len("-d"):].strip()
+            # Loại bỏ dấu nháy đầu và $ nếu có
+            if remaining.startswith(("$", "'", '"')):
+                remaining = remaining.lstrip("$'\"")
+            # Lấy đến dấu nháy đóng hoặc --insecure hoặc cuối
+            quote = remaining[0] if remaining and remaining[0] in (
                 "'", '"') else None
-            end_pos = -1
-            if quote_char:
-                end_pos = remaining.find(quote_char, 1)
-            # Nếu không có đóng hoặc có --insecure
+            end_pos = len(remaining)
+            if quote:
+                end_pos = remaining.find(quote, 1)
+                if end_pos == -1:
+                    end_pos = len(remaining)
             insecure_pos = remaining.find("--insecure")
-            if insecure_pos != -1 and (end_pos == -1 or insecure_pos < end_pos):
+            if insecure_pos != -1 and insecure_pos < end_pos:
                 end_pos = insecure_pos
-            if end_pos != -1:
-                body = remaining[:end_pos].strip()
-            else:
-                body = remaining.strip()
+            body = remaining[:end_pos].strip()
 
     # Xử lý body
     if body:
-        # Loại bỏ dấu nháy thừa đầu/cuối nếu còn sót
+        # Unescape bash common escapes
+        body = body.replace("\\'", "'").replace('\\"', '"').replace(
+            '\\n', '\n').replace('\\t', '\t').replace('\\\\', '\\')
+        # Loại bỏ dấu nháy thừa đầu/cuối nếu còn
         body = body.strip("'\"")
+
         content_type = result["headers"].get(
             "Content-Type", result["headers"].get("content-type", "")).lower()
         if "application/json" in content_type:
             try:
                 result["json"] = json.loads(body)
             except json.JSONDecodeError:
+                # giữ nguyên cho negative case (SQL injection, JSON sai cố tình)
                 result["data"] = body
         else:
             result["data"] = body
