@@ -1,9 +1,10 @@
+import os
 import streamlit as st
 import pandas as pd
 import requests
 import json
 
-from components.utils import parse_curl_command, flatten_json, parse_headers, parse_body
+from components.utils import parse_curl_command, parse_headers,flatten_json, parse_body
 from components.generators import (
     generate_postman_collection,
     generate_pre_request_script,
@@ -162,17 +163,19 @@ with tab1:
                 st.markdown("### Test Script")
                 st.code(test_script, language="javascript")
 
-# ==================== TAB 2: PASTE cURL + GEN AI ====================
+# ==================== TAB 2: PASTE cURL + GEN AI (Giao diện giống Postman) ====================
 with tab2:
-    st.subheader("Paste cURL")
-    st.info("Paste cURL → Parse & Fill → chỉnh sửa → Run → Gen Testcase bằng AI → Script Postman")
-
-    # Nút Clear Editor
+    st.subheader("Paste cURL hoặc Chỉnh sửa Thủ công")
+    # --------------------- Nút Clear Editor ---------------------
     if st.button("🗑️ Clear Editor (xóa sạch dữ liệu cũ)", type="secondary", key="clear_editor_btn"):
         st.session_state.editor = {
             "method": "GET",
             "url": "",
-            "headers": {},
+            "query_params": {},      # ← Đảm bảo có
+            "headers": {},           # ← Đảm bảo có
+            "body_type": "none",
+            "body_formdata": {},     # ← Đảm bảo có
+            "body_urlencoded": {},   # ← Đảm bảo có
             "body_raw": ""
         }
         keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response",
@@ -181,14 +184,18 @@ with tab2:
         for key in keys_to_reset:
             if key in st.session_state:
                 del st.session_state[key]
+        if "editor_version" not in st.session_state:
+            st.session_state.editor_version = 0
         st.session_state.editor_version += 1
-        st.success("Đã xóa sạch editor, assertion, response và testcase AI!")
+        st.success("Đã xóa sạch editor và dữ liệu liên quan!")
         st.rerun()
 
+    # --------------------- Paste cURL ---------------------
     curl_input = st.text_area(
-        "Paste cURL command vào đây",
+        "Paste cURL command vào đây (nếu muốn import tự động)",
         height=150,
-        key="curl_input_area"
+        key="curl_input_area",
+        placeholder="curl 'https://api.example.com/...' -H 'Authorization: Bearer ...' ..."
     )
 
     if st.button("Parse cURL & Fill Editor", type="primary", key="parse_fill_btn"):
@@ -196,330 +203,440 @@ with tab2:
             try:
                 parsed = parse_curl_command(curl_input)
 
+                # Tách query params từ URL nếu có
+                base_url = parsed["url"]
+                query_params = {}
+                if "?" in parsed["url"]:
+                    base_url, query_str = parsed["url"].split("?", 1)
+                    from urllib.parse import parse_qs
+                    parsed_qs = parse_qs(query_str)
+                    query_params = {k: v[0] if len(v) == 1 else v for k, v in parsed_qs.items()}
+
                 st.session_state.editor = {
                     "method": parsed["method"],
-                    "url": parsed["url"],
+                    "url": base_url,
+                    "query_params": query_params,
                     "headers": parsed["headers"].copy(),
+                    "body_type": parsed.get("body_type", "none")
                 }
 
                 if parsed.get("formdata"):
-                    st.session_state.editor["formdata"] = parsed["formdata"]
+                    st.session_state.editor["body_formdata"] = parsed["formdata"]
+                    st.session_state.editor["body_type"] = "form-data"
                 elif parsed.get("urlencoded"):
-                    st.session_state.editor["urlencoded"] = parsed["urlencoded"]
-                elif parsed.get("json"):
-                    st.session_state.editor["json"] = parsed["json"]
+                    st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
+                    st.session_state.editor["body_type"] = "urlencoded"
+                elif parsed.get("json") is not None:
+                    st.session_state.editor["body_raw"] = json.dumps(parsed["json"], ensure_ascii=False, indent=2)
+                    st.session_state.editor["body_type"] = "raw"
                 elif parsed.get("data"):
-                    st.session_state.editor["data"] = parsed["data"]
                     st.session_state.editor["body_raw"] = parsed["data"]
-                else:
-                    st.session_state.editor["body_raw"] = ""
+                    st.session_state.editor["body_type"] = "raw"
 
+                if "editor_version" not in st.session_state:
+                    st.session_state.editor_version = 0
                 st.session_state.editor_version += 1
-                st.success(
-                    "Đã parse và cập nhật editor thành công! 🟢 Form-data được phát hiện và hiển thị bên dưới.")
+
+                st.success("Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
                 st.rerun()
             except Exception as e:
-                st.error(f"Lỗi parse cURL: {e}")
+                st.error(f"Lỗi khi parse cURL: {e}")
         else:
-            st.warning("Vui lòng paste cURL")
+            st.warning("Vui lòng paste một lệnh cURL hợp lệ")
 
-    # Request Editor
+    # --------------------- Request Editor giống Postman ---------------------
     st.markdown("### Request Editor")
-    version = st.session_state.editor_version
 
-    col_method, col_url = st.columns([1, 6])
+    # Dòng Method + URL + Send
+    col_method, col_url, col_spacer, col_send = st.columns([1, 5, 1, 1.2])
     with col_method:
-        method = st.selectbox(
+        st.session_state.editor["method"] = st.selectbox(
             "Method",
-            ["GET", "POST", "PUT", "PATCH", "DELETE"],
-            index=["GET", "POST", "PUT", "PATCH", "DELETE"].index(
-                st.session_state.editor["method"]),
-            key=f"method_select_{version}"
+            ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+            index=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].index(st.session_state.editor["method"]),
+            key=f"method_{st.session_state.editor_version}"
         )
-        st.session_state.editor["method"] = method
 
     with col_url:
-        url = st.text_input(
+        st.session_state.editor["url"] = st.text_input(
             "URL",
             value=st.session_state.editor["url"],
-            key=f"url_input_{version}"
+            key=f"url_{st.session_state.editor_version}",
+            placeholder="https://api.example.com/api/users"
         )
-        st.session_state.editor["url"] = url
 
-    # Headers
-    st.markdown("**Headers**")
-    headers_copy = st.session_state.editor["headers"].copy()
-    keys_to_delete = []
-    for key in headers_copy:
-        col1, col2, col3 = st.columns([3, 4, 1])
-        with col1:
-            new_key = st.text_input(
-                "Key", value=key, key=f"header_key_{version}_{key}")
-        with col2:
-            new_value = st.text_input(
-                "Value", value=headers_copy[key], key=f"header_value_{version}_{key}")
-        with col3:
-            if st.button("Xóa", key=f"delete_header_{version}_{key}"):
-                keys_to_delete.append(key)
+    with col_send:
+        if st.button("Send ➤", type="primary", width='stretch', key="run_curl_btn"):
+            try:
+                # Build full URL với query params
+                full_url = st.session_state.editor["url"].strip()
+                if st.session_state.editor["query_params"]:
+                    from urllib.parse import urlencode
+                    full_url += ("?" if "?" not in full_url else "&") + urlencode(st.session_state.editor["query_params"], doseq=True)
 
-        if new_key != key:
-            st.session_state.editor["headers"][new_key] = new_value
-            keys_to_delete.append(key)
-        else:
-            st.session_state.editor["headers"][key] = new_value
+                headers = st.session_state.editor["headers"].copy()
+                body_type = st.session_state.editor["body_type"]
 
-    for k in keys_to_delete:
-        st.session_state.editor["headers"].pop(k, None)
+                kwargs = {
+                    "method": st.session_state.editor["method"].upper(),
+                    "url": full_url,
+                    "headers": headers,
+                    "timeout": 60  # Tăng timeout vì upload file có thể lâu
+                }
 
-    if st.button("Thêm Header"):
-        st.session_state.editor["headers"][f"Header-{len(st.session_state.editor['headers'])+1}"] = ""
-        st.rerun()
+                has_file = False  # Đánh dấu có field nào là file không
 
-    st.markdown("### Body")
-    version = st.session_state.editor_version
+                # XỬ LÝ BODY THEO TYPE
+                if body_type == "none":
+                    pass
 
-    # Xác định body type
-    body_type = "none"
-    body_content = {}
+                elif body_type == "form-data":
+                    form_data_dict = st.session_state.editor["body_formdata"].copy()
+                    
+                    files = {}
+                    data = {}
 
-    if "editor" in st.session_state:
-        editor = st.session_state.editor
+                    for key, item in form_data_dict.items():
+                        value = item.get("value", "")
+                        field_type = item.get("type", "Text")
 
-        if "formdata" in editor and editor["formdata"] is not None:
-            body_type = "formdata"
-            body_content = editor["formdata"]
-        elif "urlencoded" in editor and editor["urlencoded"] is not None:
-            body_type = "urlencoded"
-            body_content = editor["urlencoded"]
-        elif "json" in editor and editor["json"] is not None:
-            body_type = "json"
-            body_content = editor["json"]
-        elif "data" in editor and editor["data"] is not None:
-            body_type = "raw"
-            body_content = editor["data"]
+                        if field_type == "File":
+                            if not value:  # Để trống → gửi file rỗng
+                                files[key] = ('', '', 'application/octet-stream')  # empty file
+                            elif os.path.isfile(value):  # Là đường dẫn file hợp lệ
+                                files[key] = open(value, 'rb')
+                            else:
+                                # Nếu nhập tên file nhưng không tồn tại → vẫn gửi file rỗng có tên
+                                files[key] = ('', value, 'application/octet-stream')
+                        else:  # Text
+                            data[key] = value
 
-    if body_type == "formdata":
-        st.success(
-            "🟢 Phát hiện body là **multipart/form-data** – hiển thị giống Postman")
-        st.write(f"**Tìm thấy {len(body_content)} field**")
+                    if files:
+                        kwargs["files"] = files
+                        has_file = True
+                    if data:
+                        kwargs["data"] = data
 
-        if "formdata_types" not in st.session_state:
-            st.session_state.formdata_types = {k: "Text" for k in body_content}
-        if "formdata_desc" not in st.session_state:
-            st.session_state.formdata_desc = {k: "" for k in body_content}
+                    # Quan trọng: Xóa Content-Type để requests tự sinh boundary
+                    headers.pop("Content-Type", None)
 
-        form_data = body_content.copy()
-        field_types = st.session_state.formdata_types
-        field_descriptions = st.session_state.formdata_desc
+                elif body_type == "x-www-form-urlencoded":
+                    from urllib.parse import urlencode
+                    kwargs["data"] = urlencode(st.session_state.editor["body_urlencoded"])
 
-        header_cols = st.columns([0.5, 3, 1.2, 4, 2])
-        with header_cols[0]:
-            st.markdown("**☑**")
-        with header_cols[1]:
-            st.markdown("**Key**")
-        with header_cols[2]:
-            st.markdown("**Type**")
-        with header_cols[3]:
-            st.markdown("**Value**")
-        with header_cols[4]:
-            st.markdown("**Description**")
-
-        keys_to_delete = []
-
-        for key in list(form_data.keys()):
-            cols = st.columns([0.5, 3, 1.2, 4, 2])
-
-            with cols[0]:
-                enabled = st.checkbox(
-                    "‎", value=True, key=f"enable_{version}_{key}")
-
-            with cols[1]:
-                new_key = st.text_input(
-                    "‎", value=key, key=f"fd_key_{version}_{key}", label_visibility="collapsed")
-
-            with cols[2]:
-                field_type = st.selectbox("‎", ["Text", "File"],
-                                          index=["Text", "File"].index(
-                                              field_types.get(key, "Text")),
-                                          key=f"fd_type_{version}_{key}", label_visibility="collapsed")
-                field_types[key] = field_type
-
-            with cols[3]:
-                val = form_data[key]
-                if field_type == "File":
-                    uploaded = st.file_uploader(
-                        "‎", key=f"fd_file_{version}_{key}", label_visibility="collapsed")
-                    if uploaded:
-                        new_val = uploaded
-                        st.success(f"✓ {uploaded.name}")
-                    else:
-                        new_val = None
-                        if val and hasattr(val, "name"):
-                            st.info(f"File hiện tại: {val.name}")
+                elif body_type == "raw":
+                    raw_body = st.session_state.editor["body_raw"].strip()
+                    if raw_body:
+                        content_type = headers.get("Content-Type", "").lower()
+                        if "application/json" in content_type or raw_body.startswith(("{", "[")):
+                            try:
+                                kwargs["json"] = json.loads(raw_body)
+                            except json.JSONDecodeError as e:
+                                st.error(f"JSON body không hợp lệ: {e}")
+                                st.stop()
                         else:
-                            st.caption("Chưa chọn file")
-                else:
-                    new_val = st.text_input("‎", value=str(val), key=f"fd_val_{version}_{key}",
-                                            label_visibility="collapsed", placeholder="Nhập giá trị...")
+                            kwargs["data"] = raw_body
 
-            with cols[4]:
-                desc = st.text_input("‎", value=field_descriptions.get(key, ""),
-                                     key=f"fd_desc_{version}_{key}", placeholder="Mô tả (tùy chọn)",
-                                     label_visibility="collapsed")
-                field_descriptions[key] = desc
-
-            if not enabled:
-                keys_to_delete.append(key)
-            elif new_key != key:
-                form_data[new_key] = new_val
-                field_types[new_key] = field_type
-                field_descriptions[new_key] = desc
-                keys_to_delete.append(key)
-            else:
-                form_data[key] = new_val
-
-        for k in keys_to_delete:
-            form_data.pop(k, None)
-            field_types.pop(k, None)
-            field_descriptions.pop(k, None)
-
-        if st.button("➕ Thêm field mới"):
-            new_key = f"new_field_{len(form_data)+1}"
-            form_data[new_key] = ""
-            field_types[new_key] = "Text"
-            field_descriptions[new_key] = ""
-            st.rerun()
-
-        st.session_state.editor["formdata"] = form_data
-        st.session_state.formdata_types = field_types
-        st.session_state.formdata_desc = field_descriptions
-
-    elif body_type == "json":
-        st.info("Body là JSON")
-        json_str = json.dumps(body_content, indent=2, ensure_ascii=False)
-        edited = st.text_area("Body JSON", value=json_str,
-                              height=400, key=f"json_{version}")
-        try:
-            st.session_state.editor["json"] = json.loads(edited)
-        except:
-            st.warning("JSON không hợp lệ")
-
-    elif body_type == "raw":
-        st.info("Body raw")
-        raw = st.text_area("Body raw", value=body_content,
-                           height=300, key=f"raw_{version}")
-        st.session_state.editor["data"] = raw
-
-    else:
-        st.info("Không có body")
-
-    # Run Request
-    st.markdown("---")
-    st.subheader("🚀 Run Request")
-
-    if st.button("Run Request", type="primary", use_container_width=True):
-        try:
-            current_method = st.session_state.editor.get("method", "GET")
-            current_url = st.session_state.editor.get("url", "")
-            current_headers = st.session_state.editor["headers"].copy()
-
-            if not current_url:
-                st.error("URL không được để trống!")
-                st.stop()
-
-            kwargs = {
-                "method": current_method.upper(),
-                "url": current_url,
-                "headers": current_headers,
-                "timeout": 30
-            }
-            if body_type == "formdata":
-                st.info(
-                    "🔹 Đang gửi **multipart/form-data** (luôn luôn, giống hệt Postman/Chrome)")
-
-                files_payload = {}  # Chứa tất cả field (text + file)
-
-                for key, value in st.session_state.editor["formdata"].items():
-                    field_type = st.session_state.formdata_types.get(
-                        key, "Text")
-
-                    if field_type == "File":
-                        if value is not None and hasattr(value, "getvalue"):
-                            files_payload[key] = (
-                                value.name,
-                                value.getvalue(),
-                                value.type or "application/octet-stream"
-                            )
-                        else:
-                            # ⚠️ BẮT BUỘC gửi part rỗng giống Postman
-                            files_payload[key] = (
-                                "",          # filename rỗng
-                                b"",         # content rỗng
-                                "application/octet-stream"
-                            )
-
-                    else:
-                        # Field Text → gửi part text (không filename)
-                        files_payload[key] = (
-                            None, str(value) if value is not None else "")
-
-                # Luôn dùng files → requests tự set Content-Type: multipart/form-data + boundary đúng
-                kwargs["files"] = files_payload
-
-                # Xóa Content-Type thủ công (nếu có) để requests tự generate boundary
-                kwargs["headers"].pop("Content-Type", None)
-            elif body_type == "json":
-                st.info("🔹 Đang gửi **application/json**")
-                kwargs["json"] = st.session_state.editor["json"]
-            elif body_type == "urlencoded":
-                st.info("🔹 Đang gửi **x-www-form-urlencoded**")
-                kwargs["data"] = st.session_state.editor["urlencoded"]
-            elif body_type == "raw":
-                st.info("🔹 Đang gửi body raw")
-                kwargs["data"] = st.session_state.editor["data"]
-            else:
-                st.info("🔹 Gửi request không có body")
-
-            with st.spinner("Đang gửi request..."):
+                # Thực thi request
                 response = requests.request(**kwargs)
 
-            st.session_state.curl_response = response
-            st.session_state.response_status_code = response.status_code
-            if response.headers.get('content-type', '').startswith('application/json'):
-                try:
-                    st.session_state.curl_response_json = response.json()
-                    st.session_state.is_json_response = True
-                except:
+                # Đóng file nếu có mở
+                if 'files' in kwargs:
+                    for f in kwargs["files"].values():
+                        if hasattr(f, 'close'):
+                            f.close()
+
+                # Lưu response
+                st.session_state.curl_response = response
+                st.session_state.response_status_code = response.status_code
+
+                # Parse response body
+                content_type_resp = response.headers.get('content-type', '')
+                if 'application/json' in content_type_resp:
+                    try:
+                        st.session_state.curl_response_json = response.json()
+                        st.session_state.is_json_response = True
+                    except:
+                        st.session_state.curl_response_json = response.text
+                        st.session_state.is_json_response = False
+                else:
                     st.session_state.curl_response_json = response.text
                     st.session_state.is_json_response = False
+
+                st.success(f"Thành công! Status code: **{response.status_code}**")
+                if has_file:
+                    st.info("File đã được gửi dưới dạng multipart/form-data (có binary)")
+                st.rerun()
+
+            except Exception as e:
+                st.error(f"Lỗi khi gửi request: {e}")
+                import traceback
+                st.code(traceback.format_exc())
+
+    # Tabs giống Postman
+    tab_params, tab_headers, tab_body = st.tabs(["Query Params", "Headers", "Body"])
+
+        # --------------------- Query Params ---------------------
+    with tab_params:
+        st.markdown("**Query Parameters**")
+
+        # ĐẢM BẢO query_params luôn tồn tại (fix KeyError)
+        if "query_params" not in st.session_state.editor:
+            st.session_state.editor["query_params"] = {}
+
+        # Tạo DataFrame từ dict, nếu rỗng thì tạo khung trống
+        query_params = st.session_state.editor["query_params"]
+        if query_params:
+            params_df = pd.DataFrame({
+                "Key": list(query_params.keys()),
+                "Value": list(query_params.values())
+            })
+        else:
+            params_df = pd.DataFrame(columns=["Key", "Value"])
+
+        edited_params = st.data_editor(
+            params_df,
+            num_rows="dynamic",
+            width='stretch',
+            column_config={
+                "Key": st.column_config.TextColumn("Key", required=True),
+                "Value": st.column_config.TextColumn("Value")
+            },
+            key=f"params_editor_{st.session_state.editor_version}"
+        )
+
+        # Chuyển lại về dict, bỏ các row trống hoặc key rỗng
+        new_params = {}
+        for _, row in edited_params.iterrows():
+            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+            if key:
+                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                new_params[key] = value
+
+        st.session_state.editor["query_params"] = new_params
+
+    # --------------------- Headers ---------------------
+    with tab_headers:
+        st.markdown("**Headers**")
+
+        if "headers" not in st.session_state.editor:
+            st.session_state.editor["headers"] = {}
+
+        headers = st.session_state.editor["headers"]
+        if headers:
+            headers_df = pd.DataFrame({
+                "Key": list(headers.keys()),
+                "Value": list(headers.values())
+            })
+        else:
+            headers_df = pd.DataFrame(columns=["Key", "Value"])
+
+        edited_headers = st.data_editor(
+            headers_df,
+            num_rows="dynamic",
+            width='stretch',
+            column_config={
+                "Key": st.column_config.TextColumn("Key", required=True),
+                "Value": st.column_config.TextColumn("Value")
+            },
+            key=f"headers_editor_{st.session_state.editor_version}"
+        )
+
+        new_headers = {}
+        for _, row in edited_headers.iterrows():
+            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+            if key:
+                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                new_headers[key] = value
+
+        st.session_state.editor["headers"] = new_headers
+
+        # --------------------- Body ---------------------
+    with tab_body:
+        # ĐẢM BẢO editor tồn tại và có các key cần thiết (fix tất cả KeyError)
+        if "editor" not in st.session_state:
+            st.session_state.editor = {
+                "method": "GET",
+                "url": "",
+                "query_params": {},
+                "headers": {},
+                "body_type": "none",
+                "body_formdata": {},
+                "body_urlencoded": {},
+                "body_raw": ""
+            }
+        elif "body_type" not in st.session_state.editor:
+            st.session_state.editor["body_type"] = "none"
+        elif "body_formdata" not in st.session_state.editor:
+            st.session_state.editor["body_formdata"] = {}
+        elif "body_urlencoded" not in st.session_state.editor:
+            st.session_state.editor["body_urlencoded"] = {}
+        elif "body_raw" not in st.session_state.editor:
+            st.session_state.editor["body_raw"] = ""
+
+        # Lấy body_type hiện tại (mặc định "none" nếu chưa có)
+        current_body_type = st.session_state.editor.get("body_type", "none")
+
+        # Danh sách options cố định
+        body_options = ["none", "form-data", "x-www-form-urlencoded", "raw"]
+
+        # Radio button – dùng try/except hoặc get() để tránh crash
+        body_type = st.radio(
+            "Body",
+            options=body_options,
+            index=body_options.index(current_body_type),
+            horizontal=True,
+            key=f"body_type_radio_{st.session_state.editor_version}"
+        )
+
+        # Cập nhật ngay vào session_state
+        st.session_state.editor["body_type"] = body_type
+
+        # Nội dung theo loại body
+        if body_type == "none":
+            st.info("No body")
+
+        elif body_type == "form-data":
+            st.markdown("**multipart/form-data**")
+
+            # Đảm bảo body_formdata tồn tại và có cấu trúc đúng
+            if "body_formdata" not in st.session_state.editor:
+                st.session_state.editor["body_formdata"] = {}
+
+            formdata = st.session_state.editor["body_formdata"]
+
+            # Chuẩn bị DataFrame với cột Type (Text/File) và Description (tùy chọn)
+            rows = []
+            for key, value in formdata.items():
+                # Giá trị cũ có thể là str hoặc dict (nếu đã có type)
+                if isinstance(value, dict):
+                    rows.append({
+                        "Key": key,
+                        "Value": value.get("value", ""),
+                        "Type": value.get("type", "Text")
+                    })
+                else:
+                    rows.append({
+                        "Key": key,
+                        "Value": str(value),
+                        "Type": "Text"
+                    })
+
+            if not rows:
+                form_df = pd.DataFrame(columns=["Key", "Value", "Type"])
             else:
-                st.session_state.curl_response_json = response.text
-                st.session_state.is_json_response = False
+                form_df = pd.DataFrame(rows)
 
-            st.success(
-                f"✅ Thành công! Status code: **{response.status_code}**")
-            st.rerun()
+            # Data editor với cột Type
+            edited_form = st.data_editor(
+                form_df,
+                num_rows="dynamic",
+                width='stretch',
+                column_config={
+                    "Key": st.column_config.TextColumn("Key", required=True),
+                    "Value": st.column_config.TextColumn("Value"),
+                    "Type": st.column_config.SelectboxColumn(
+                        "Type",
+                        options=["Text", "File"],
+                        required=True
+                    )
+                },
+                key=f"form_editor_{st.session_state.editor_version}"
+            )
 
-        except Exception as e:
-            st.error(f"❌ Lỗi: {e}")
+            # Chuyển lại về dict có cấu trúc {key: {"value": ..., "type": "Text"|"File"}}
+            new_form = {}
+            for _, row in edited_form.iterrows():
+                key = str(row["Key"]).strip()
+                if not key:
+                    continue
+                value = row["Value"] if pd.notna(row["Value"]) else ""
+                field_type = row["Type"]
 
-    # Hiển thị Response
+                new_form[key] = {
+                    "value": value,
+                    "type": field_type
+                }
+
+            st.session_state.editor["body_formdata"] = new_form
+
+            # Hiển thị hướng dẫn
+            st.caption("💡 **File**: Nếu để trống Value → gửi file rỗng (0 byte). Nếu nhập đường dẫn file → upload file thật.")
+            st.caption("💡 **Text**: Gửi dưới dạng text thường.")
+
+        elif body_type == "x-www-form-urlencoded":
+            st.markdown("**x-www-form-urlencoded**")
+
+            urlencoded = st.session_state.editor["body_urlencoded"]
+            if urlencoded:
+                urlenc_df = pd.DataFrame({
+                    "Key": list(urlencoded.keys()),
+                    "Value": list(urlencoded.values())
+                })
+            else:
+                urlenc_df = pd.DataFrame(columns=["Key", "Value"])
+
+            edited_urlenc = st.data_editor(
+                urlenc_df,
+                num_rows="dynamic",
+                width='stretch',
+                column_config={
+                    "Key": st.column_config.TextColumn("Key", required=True),
+                    "Value": st.column_config.TextColumn("Value")
+                },
+                key=f"urlenc_editor_{st.session_state.editor_version}"
+            )
+
+            new_urlenc = {}
+            for _, row in edited_urlenc.iterrows():
+                key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+                if key:
+                    value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                    new_urlenc[key] = value
+            st.session_state.editor["body_urlencoded"] = new_urlenc
+
+        elif body_type == "raw":
+            st.markdown("**Raw body**")
+
+            # Tự động đoán language từ Content-Type
+            lang = "json"
+            content_type = st.session_state.editor["headers"].get("Content-Type", "").lower()
+            if "xml" in content_type:
+                lang = "xml"
+            elif "text" in content_type or "javascript" in content_type:
+                lang = "text"
+
+            st.session_state.editor["body_raw"] = st.text_area(
+                "Raw body",
+                value=st.session_state.editor["body_raw"],
+                height=300,
+                key=f"raw_body_{st.session_state.editor_version}"
+            )
+
+    # --------------------- Response ---------------------
+    st.markdown("---")
     if "curl_response" in st.session_state:
         response = st.session_state.curl_response
         st.markdown("### 📩 Response")
-        st.write(f"**Status Code:** `{response.status_code}`")
-        st.write("**Headers:**")
-        st.json(dict(response.headers), expanded=False)
+        col_status, col_time = st.columns([2, 3])
+        with col_status:
+            st.metric("Status Code", response.status_code)
+        with col_time:
+            st.caption(f"Time: {response.elapsed.total_seconds():.2f}s")
 
-    st.markdown("### 📩 Response Body")
+        # st.write("**Headers:**")
+        # st.json(dict(response.headers), expanded=False)
 
-    if "curl_response_json" in st.session_state:
-        try:
-            st.json(st.session_state.curl_response_json)
-        except:
-            st.code(st.session_state.curl_response_json, language=None)
+        st.markdown("### Response Body")
+        if "curl_response_json" in st.session_state:
+            if st.session_state.is_json_response:
+                st.json(st.session_state.curl_response_json)
+            else:
+                st.code(st.session_state.curl_response_json, language=None)
+        else:
+            st.info("Chưa có response. Hãy bấm **Send** để thực thi request.")
     else:
-        st.info("Chưa có response. Hãy bấm **Run Request**.")
+        st.info("Bấm **Send** để xem response.")
 
     # ====================== GEN TESTCASE BẰNG AI ======================
     st.markdown("### Gen Testcase bằng AI")
@@ -686,7 +803,7 @@ with tab2:
 
         # Nút Export Postman Collection
         num_cases = len(testcases)
-        if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", use_container_width=True):
+        if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", width='stretch'):
             with st.spinner(f"Đang tạo Postman Collection với {num_cases} request..."):
                 collection = generate_postman_collection(
                     testcases=testcases,
@@ -708,7 +825,7 @@ with tab2:
                     data=collection_json,
                     file_name=f"AI_Generated_{st.session_state.editor['method'].upper()}_{st.session_state.editor['url'].split('/')[-1]}_{num_cases}_cases.json",
                     mime="application/json",
-                    use_container_width=True
+                    width='stretch'
                 )
 
                 st.success(

@@ -64,12 +64,11 @@ def parse_curl_command(curl_str):
         "body_type": "none"
     }
 
-    # Chuẩn hóa curl string
+    # Chuẩn hóa curl string: loại bỏ line break và backslash thừa
     curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
 
     # === METHOD ===
-    method_match = re.search(
-        r"-X\s*['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
+    method_match = re.search(r"-X\s*['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
     if method_match:
         result["method"] = method_match.group(1).upper()
     elif re.search(r"--data-raw|--data|-d", curl_str, re.IGNORECASE):
@@ -91,29 +90,28 @@ def parse_curl_command(curl_str):
     for h in header_matches:
         if ':' in h:
             key, value = h.split(':', 1)
-            result["headers"][key.strip()] = value.strip()
+            key = key.strip()
+            value = value.strip()
+            result["headers"][key] = value
 
-    # === LẤY CONTENT-TYPE SỚM ===
-    content_type = ""
-    for key, val in result["headers"].items():
-        if key.lower() == "content-type":
-            content_type = val.lower()
-            break
+    # ==================== LOẠI BỎ CONTENT-TYPE NGAY TỪ ĐẦU ====================
+    # Xóa cả dạng viết hoa và viết thường để chắc chắn
+    result["headers"].pop("Content-Type", None)
+    result["headers"].pop("content-type", None)
+    # ===========================================================================
 
     # === BODY ===
     body = None
 
-    # Case 1: --data-raw $'content here' (phổ biến nhất khi copy từ terminal)
-    ansi_match = re.search(
-        r"--data-raw\s+\$'([\s\S]*?)'\s*(?:\\|$|--|$)", curl_str, re.MULTILINE)
+    # Case 1: --data-raw $'content here' (phổ biến khi copy từ terminal)
+    ansi_match = re.search(r"--data-raw\s+\$'([\s\S]*?)'\s*(?:\\|$|--|$)", curl_str, re.MULTILINE)
     if ansi_match:
         body = ansi_match.group(1)
         print("DEBUG: Extracted from $'...'")
 
     # Case 2: --data-raw "content" hoặc 'content'
     if not body:
-        quote_match = re.search(
-            r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:\\|$|--|$)", curl_str)
+        quote_match = re.search(r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:\\|$|--|$)", curl_str)
         if quote_match:
             body = quote_match.group(1)
 
@@ -124,24 +122,22 @@ def parse_curl_command(curl_str):
             pos = curl_str.rfind("-d")
         if pos != -1:
             remaining = curl_str[pos:].strip()
-            remaining = re.sub(r"^--data-raw\s*|\s*-d\s*",
-                               "", remaining).strip()
+            remaining = re.sub(r"^--data-raw\s*|\s*-d\s*", "", remaining).strip()
             remaining = remaining.strip("'\"$")
             cut_pos = remaining.find(" --")
             if cut_pos != -1:
                 remaining = remaining[:cut_pos]
             body = remaining.strip()
 
-    # Debug extract body
+    # Debug body extraction
     print(f"DEBUG: Body extracted length: {len(body) if body else 0}")
     print(f"DEBUG: First 300 chars: {repr(body[:300]) if body else 'None'}")
-    print(f"DEBUG: Content-Type: {content_type}")
 
-    # Unescape bash escapes – quan trọng thứ tự: \r trước \n
-    # Unescape + FIX rn → \r\n (bug phổ biến nhất khi copy cURL từ Chrome/Edge DevTools)
     if body:
-        body = body.replace("rn", "\r\n")  # Fix chính
+        # Fix lỗi phổ biến khi copy cURL từ Chrome/Edge: "rn" → \r\n
+        body = body.replace("rn", "\r\n")
 
+        # Unescape các ký tự bash
         body = (body.replace("\\r", "\r")
                     .replace("\\n", "\n")
                     .replace("\\t", "\t")
@@ -149,12 +145,21 @@ def parse_curl_command(curl_str):
                     .replace('\\"', '"')
                     .replace('\\\\', '\\'))
 
-        # Dòng này sẽ cho thấy \r\n thật
-        print(
-            f"DEBUG: After fix 'rn' -> \\r\\n - First 300 chars: {repr(body[:300])}")
+        print(f"DEBUG: After unescape - First 300 chars: {repr(body[:300])}")
 
-        # === XỬ LÝ THEO CONTENT-TYPE ===
-        if "multipart/form-data" in content_type:
+        # === XỬ LÝ BODY THEO NỘI DUNG (vì Content-Type đã bị xóa) ===
+        stripped_body = body.strip()
+
+        if stripped_body.startswith(("{", "[")):
+            # Ưu tiên thử parse JSON
+            try:
+                result["json"] = json.loads(body)
+                result["body_type"] = "json"
+            except json.JSONDecodeError:
+                result["data"] = body
+                result["body_type"] = "raw"
+        elif "Content-Disposition: form-data;" in body and "boundary=" in curl_str:
+            # Nếu có dấu hiệu multipart (dù không có Content-Type header)
             parsed_form = parse_multipart_body(body)
             if parsed_form:
                 result["formdata"] = parsed_form
@@ -162,32 +167,22 @@ def parse_curl_command(curl_str):
             else:
                 result["data"] = body
                 result["body_type"] = "raw"
-
-        elif "application/x-www-form-urlencoded" in content_type:
+        elif "=" in stripped_body and "&" in stripped_body:
+            # Có thể là urlencoded
             try:
                 from urllib.parse import parse_qs
                 parsed = parse_qs(body)
-                result["urlencoded"] = {k: v[0] if len(
-                    v) == 1 else v for k, v in parsed.items()}
+                result["urlencoded"] = {k: v[0] if len(v) == 1 else v for k, v in parsed.items()}
                 result["body_type"] = "urlencoded"
             except:
                 result["data"] = body
                 result["body_type"] = "raw"
-
-        elif "application/json" in content_type or body.strip().startswith(("{", "[")):
-            try:
-                result["json"] = json.loads(body)
-                result["body_type"] = "json"
-            except json.JSONDecodeError:
-                result["data"] = body
-                result["body_type"] = "raw"
-
         else:
+            # Mặc định là raw
             result["data"] = body
             result["body_type"] = "raw"
 
     return result
-
 
 def parse_multipart_body(data_raw_content, content_type_header=""):
     """
