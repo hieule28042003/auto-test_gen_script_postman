@@ -75,15 +75,22 @@ def parse_curl_command(curl_str):
         result["method"] = "POST"
 
     # === URL ===
+    # Case 1: có curl và URL trong dấu nháy đơn hoặc kép
     url_match = re.search(r"curl\s+['\"](https?://[^'\"]+)['\"]", curl_str)
     if url_match:
         result["url"] = url_match.group(1).strip()
     else:
-        fallback = re.search(r"curl\s+(https?://[^\s'\"]+)", curl_str)
-        if fallback:
-            result["url"] = fallback.group(1).strip()
+        # Case 2: có curl nhưng URL không có dấu nháy
+        fallback1 = re.search(r"curl\s+(https?://[^\s'\"]+)", curl_str)
+        if fallback1:
+            result["url"] = fallback1.group(1).strip()
         else:
-            raise ValueError("Không tìm thấy URL trong cURL")
+            # Case 3: không có từ "curl" ở đầu (cURL copy từ Chrome/Edge DevTools)
+            fallback2 = re.search(r"(https?://[^\s'\"]+)", curl_str)
+            if fallback2:
+                result["url"] = fallback2.group(1).strip("'\"")
+            else:
+                raise ValueError("Không tìm thấy URL trong cURL")
 
     # === HEADERS ===
     header_matches = re.findall(r"-H\s+['\"]([^'\"]+?)['\"]", curl_str)
@@ -94,20 +101,17 @@ def parse_curl_command(curl_str):
             value = value.strip()
             result["headers"][key] = value
 
-    # ==================== LOẠI BỎ CONTENT-TYPE NGAY TỪ ĐẦU ====================
-    # Xóa cả dạng viết hoa và viết thường để chắc chắn
+    # Xóa Content-Type để requests tự sinh boundary khi cần
     result["headers"].pop("Content-Type", None)
     result["headers"].pop("content-type", None)
-    # ===========================================================================
 
     # === BODY ===
     body = None
 
-    # Case 1: --data-raw $'content here' (phổ biến khi copy từ terminal)
+    # Case 1: --data-raw $'content here'
     ansi_match = re.search(r"--data-raw\s+\$'([\s\S]*?)'\s*(?:\\|$|--|$)", curl_str, re.MULTILINE)
     if ansi_match:
         body = ansi_match.group(1)
-        print("DEBUG: Extracted from $'...'")
 
     # Case 2: --data-raw "content" hoặc 'content'
     if not body:
@@ -115,7 +119,7 @@ def parse_curl_command(curl_str):
         if quote_match:
             body = quote_match.group(1)
 
-    # Case 3: Fallback – lấy phần sau --data-raw hoặc -d
+    # Case 3: Fallback lấy sau --data-raw hoặc -d
     if not body:
         pos = curl_str.rfind("--data-raw")
         if pos == -1:
@@ -129,15 +133,11 @@ def parse_curl_command(curl_str):
                 remaining = remaining[:cut_pos]
             body = remaining.strip()
 
-    # Debug body extraction
-    print(f"DEBUG: Body extracted length: {len(body) if body else 0}")
-    print(f"DEBUG: First 300 chars: {repr(body[:300]) if body else 'None'}")
-
     if body:
-        # Fix lỗi phổ biến khi copy cURL từ Chrome/Edge: "rn" → \r\n
+        # Fix lỗi rn → \r\n khi copy từ Chrome
         body = body.replace("rn", "\r\n")
 
-        # Unescape các ký tự bash
+        # Unescape bash
         body = (body.replace("\\r", "\r")
                     .replace("\\n", "\n")
                     .replace("\\t", "\t")
@@ -145,30 +145,26 @@ def parse_curl_command(curl_str):
                     .replace('\\"', '"')
                     .replace('\\\\', '\\'))
 
-        print(f"DEBUG: After unescape - First 300 chars: {repr(body[:300])}")
-
-        # === XỬ LÝ BODY THEO NỘI DUNG (vì Content-Type đã bị xóa) ===
         stripped_body = body.strip()
 
         if stripped_body.startswith(("{", "[")):
-            # Ưu tiên thử parse JSON
             try:
                 result["json"] = json.loads(body)
                 result["body_type"] = "json"
             except json.JSONDecodeError:
                 result["data"] = body
                 result["body_type"] = "raw"
-        elif "Content-Disposition: form-data;" in body and "boundary=" in curl_str:
-            # Nếu có dấu hiệu multipart (dù không có Content-Type header)
-            parsed_form = parse_multipart_body(body)
+        elif "Content-Disposition: form-data;" in body:
+            # Truyền cả header Content-Type để lấy boundary chính xác hơn
+            content_type_header = result["headers"].get("Content-Type", "") or result["headers"].get("content-type", "")
+            parsed_form = parse_multipart_body(body, content_type_header)
             if parsed_form:
                 result["formdata"] = parsed_form
-                result["body_type"] = "formdata"
+                result["body_type"] = "form-data"  # chú ý: phải đúng "form-data" (có dấu gạch ngang)
             else:
                 result["data"] = body
                 result["body_type"] = "raw"
         elif "=" in stripped_body and "&" in stripped_body:
-            # Có thể là urlencoded
             try:
                 from urllib.parse import parse_qs
                 parsed = parse_qs(body)
@@ -178,15 +174,20 @@ def parse_curl_command(curl_str):
                 result["data"] = body
                 result["body_type"] = "raw"
         else:
-            # Mặc định là raw
             result["data"] = body
             result["body_type"] = "raw"
+
+    # Bảo vệ method cuối cùng luôn hợp lệ
+    VALID_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+    if result["method"] not in VALID_METHODS:
+        result["method"] = "POST" if (result.get("json") or result.get("data")) else "GET"
 
     return result
 
 def parse_multipart_body(data_raw_content, content_type_header=""):
     """
-    Parse multipart/form-data chính xác cao với boundary từ header hoặc body
+    Parse multipart/form-data và trả về dict với cấu trúc chuẩn cho editor:
+    { "field_name": { "value": "giá trị", "type": "Text", "desc": "" } }
     """
     import re
 
@@ -195,14 +196,13 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
 
     boundary = None
 
-    # 1. Ưu tiên lấy boundary từ Content-Type header (chính xác nhất)
+    # Lấy boundary từ header nếu có
     if content_type_header:
-        boundary_match = re.search(
-            r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
+        boundary_match = re.search(r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
         if boundary_match:
             boundary = "--" + boundary_match.group(1).lstrip('-')
 
-    # 2. Fallback lấy từ dòng đầu body
+    # Nếu không có thì lấy từ dòng đầu của body
     if not boundary:
         first_line_match = re.search(r"^([^\r\n]+)", data_raw_content)
         if first_line_match:
@@ -211,15 +211,10 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
     if not boundary:
         return None
 
-    print(f"DEBUG: Using boundary: {boundary}")
-
     parts = {}
-
-    # Split và bỏ phần đầu + phần cuối (--\r\n)
     raw_parts = re.split(re.escape(boundary), data_raw_content)[1:-1]
 
     for part in raw_parts:
-        # Bỏ \r\n đầu nếu có
         part = part.lstrip("\r\n")
 
         if "Content-Disposition: form-data;" not in part:
@@ -231,16 +226,28 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
             continue
         name = name_match.group(1)
 
-        # Lấy value: từ sau \r\n\r\n đến trước \r\n hoặc kết thúc
+        # Kiểm tra có filename không → là File
+        filename_match = re.search(r'filename="([^"]*)"', part)
+        if filename_match and filename_match.group(1):
+            # Đây là file → để lại value rỗng, type = File
+            parts[name] = {
+                "value": filename_match.group(1),
+                "type": "File",
+                "desc": "",
+                "uploaded_file": None  # sẽ được user upload sau
+            }
+            # Lấy nội dung file nếu cần (nhưng thường không cần vì user sẽ re-upload)
+            continue
+
+        # Không phải file → lấy value text
         value_match = re.search(r"\r\n\r\n(.*)", part, re.DOTALL)
         value = value_match.group(1).strip() if value_match else ""
+        value = value.rstrip("\r\n-").strip()
 
-        # Nếu value kết thúc bằng \r\n-- thì bỏ
-        value = value.rstrip("\r\n-")
-
-        parts[name] = value
-
-    # Xem 10 field đầu
-    print(f"DEBUG: Parsed {len(parts)} fields: {list(parts.keys())[:10]}...")
+        parts[name] = {
+            "value": value,
+            "type": "Text",
+            "desc": ""
+        }
 
     return parts if parts else None

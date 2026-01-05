@@ -520,7 +520,7 @@ with tab2:
             testcases = st.session_state.generated_testcases
             num_cases = len(testcases)
 
-            if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", use_container_width=True):
+            if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", width='stretch'):
                 with st.spinner(f"Đang tạo Postman Collection với {num_cases} request..."):
                     collection = generate_postman_collection(
                         testcases=testcases,
@@ -542,7 +542,7 @@ with tab2:
                         data=collection_json,
                         file_name=f"AI_Generated_{method.upper()}_{url.split('/')[-1]}_{num_cases}_cases.json",
                         mime="application/json",
-                        use_container_width=True
+                        width='stretch'
                     )
 
                     st.success(

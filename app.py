@@ -42,7 +42,9 @@ if "editor" not in st.session_state:
         "headers": {},
         "body_raw": ""
     }
-
+    methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+    if st.session_state.editor.get("method", "GET") not in methods:
+        st.session_state.editor["method"] = "GET"  # Hoặc "POST" nếu bạn muốn mặc định POST
 tab1, tab2 = st.tabs(["Từ Excel", "Paste cURL"])
 
 # ==================== TAB 1: TỪ EXCEL ====================
@@ -297,29 +299,35 @@ with tab2:
                     data = {}
 
                     for key, item in form_data_dict.items():
-                        value = item.get("value", "")
                         field_type = item.get("type", "Text")
 
                         if field_type == "File":
-                            if not value:  # Để trống → gửi file rỗng
-                                files[key] = ('', '', 'application/octet-stream')  # empty file
-                            elif os.path.isfile(value):  # Là đường dẫn file hợp lệ
-                                files[key] = open(value, 'rb')
+                            uploaded_file = item.get("uploaded_file")
+
+                            if uploaded_file is not None:
+                                # Dùng UploadedFile object trực tiếp từ Streamlit
+                                files[key] = (
+                                    uploaded_file.name,
+                                    uploaded_file.getvalue(),
+                                    uploaded_file.type or 'application/octet-stream'
+                                )
                             else:
-                                # Nếu nhập tên file nhưng không tồn tại → vẫn gửi file rỗng có tên
-                                files[key] = ('', value, 'application/octet-stream')
-                        else:  # Text
-                            data[key] = value
+                                # Nếu không có file → gửi file rỗng (tùy API)
+                                files[key] = ('', '', 'application/octet-stream')
+                        else:
+                            # Text field
+                            data[key] = item.get("value", "")
 
                     if files:
                         kwargs["files"] = files
-                        has_file = True
                     if data:
                         kwargs["data"] = data
 
+                    # Không cần set Content-Type → requests tự sinh boundary
+
                     # Quan trọng: Xóa Content-Type để requests tự sinh boundary
                     headers.pop("Content-Type", None)
-
+            
                 elif body_type == "x-www-form-urlencoded":
                     from urllib.parse import urlencode
                     kwargs["data"] = urlencode(st.session_state.editor["body_urlencoded"])
@@ -499,35 +507,24 @@ with tab2:
         elif body_type == "form-data":
             st.markdown("**multipart/form-data**")
 
-            # Đảm bảo body_formdata tồn tại và có cấu trúc đúng
-            if "body_formdata" not in st.session_state.editor:
-                st.session_state.editor["body_formdata"] = {}
+            # Lấy dữ liệu hiện tại
+            form_data_dict = st.session_state.editor.get("body_formdata", {})
 
-            formdata = st.session_state.editor["body_formdata"]
-
-            # Chuẩn bị DataFrame với cột Type (Text/File) và Description (tùy chọn)
-            rows = []
-            for key, value in formdata.items():
-                # Giá trị cũ có thể là str hoặc dict (nếu đã có type)
-                if isinstance(value, dict):
+            if form_data_dict:
+                # Chuyển sang DataFrame để edit
+                rows = []
+                for key, item in form_data_dict.items():
                     rows.append({
                         "Key": key,
-                        "Value": value.get("value", ""),
-                        "Type": value.get("type", "Text")
+                        "Value": item.get("value", ""),
+                        "Type": item.get("type", "Text"),
+                        "Description": item.get("desc", "")
                     })
-                else:
-                    rows.append({
-                        "Key": key,
-                        "Value": str(value),
-                        "Type": "Text"
-                    })
-
-            if not rows:
-                form_df = pd.DataFrame(columns=["Key", "Value", "Type"])
-            else:
                 form_df = pd.DataFrame(rows)
+            else:
+                form_df = pd.DataFrame(columns=["Key", "Value", "Type", "Description"])
 
-            # Data editor với cột Type
+            # Data editor với thêm cột Description (tùy chọn)
             edited_form = st.data_editor(
                 form_df,
                 num_rows="dynamic",
@@ -539,30 +536,72 @@ with tab2:
                         "Type",
                         options=["Text", "File"],
                         required=True
-                    )
+                    ),
+                    "Description": st.column_config.TextColumn("Description", help="Mô tả field (tùy chọn)")
                 },
                 key=f"form_editor_{st.session_state.editor_version}"
             )
 
-            # Chuyển lại về dict có cấu trúc {key: {"value": ..., "type": "Text"|"File"}}
-            new_form = {}
-            for _, row in edited_form.iterrows():
-                key = str(row["Key"]).strip()
-                if not key:
-                    continue
-                value = row["Value"] if pd.notna(row["Value"]) else ""
-                field_type = row["Type"]
+            # Container để hiển thị file uploader động (dưới bảng)
+            uploader_container = st.container()
 
-                new_form[key] = {
-                    "value": value,
-                    "type": field_type
-                }
+            # Xử lý dữ liệu sau khi edit
+            new_form = {}
+            with uploader_container:
+                for idx, row in edited_form.iterrows():
+                    key = str(row["Key"]).strip()
+                    if not key:
+                        continue
+
+                    field_type = row["Type"]
+                    desc = row.get("Description", "")
+
+                    if field_type == "Text":
+                        value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                        new_form[key] = {
+                            "value": value,
+                            "type": "Text",
+                            "desc": desc
+                        }
+                    else:  # File
+                        # Hiển thị file uploader cho từng field File
+                        st.markdown(f"**Upload file cho field: `{key}`**")
+                        uploaded_file = st.file_uploader(
+                            f"Chọn file cho {key}",
+                            key=f"uploader_{st.session_state.editor_version}_{idx}_{key}",
+                            label_visibility="collapsed"
+                        )
+
+                        if uploaded_file is not None:
+                            # Lưu file tạm vào session_state để dùng khi Send
+                            file_key = f"uploaded_file_{idx}_{key}"
+                            st.session_state[file_key] = uploaded_file
+
+                            new_form[key] = {
+                                "value": uploaded_file.name,  # hiển thị tên file
+                                "type": "File",
+                                "desc": desc,
+                                "uploaded_file": uploaded_file  # tham chiếu thực
+                            }
+                            st.success(f"✅ Đã chọn: {uploaded_file.name} ({uploaded_file.size} bytes)")
+                        else:
+                            # Nếu chưa upload → giữ trạng thái cũ nếu có
+                            old_item = form_data_dict.get(key, {})
+                            if old_item.get("type") == "File" and "uploaded_file" in old_item:
+                                new_form[key] = old_item
+                                st.info(f"Đang dùng file đã upload trước: {old_item['value']}")
+                            else:
+                                new_form[key] = {
+                                    "value": "",
+                                    "type": "File",
+                                    "desc": desc
+                                }
+                                st.warning("Chưa chọn file")
 
             st.session_state.editor["body_formdata"] = new_form
 
-            # Hiển thị hướng dẫn
-            st.caption("💡 **File**: Nếu để trống Value → gửi file rỗng (0 byte). Nếu nhập đường dẫn file → upload file thật.")
             st.caption("💡 **Text**: Gửi dưới dạng text thường.")
+            st.caption("💡 **File**: Upload file trực tiếp từ trình duyệt → tự động gửi multipart.")
 
         elif body_type == "x-www-form-urlencoded":
             st.markdown("**x-www-form-urlencoded**")
