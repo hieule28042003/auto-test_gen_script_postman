@@ -52,6 +52,65 @@ def parse_body(body_type, body_raw):
     return "json", body_raw
 
 
+def parse_multipart_body(data_raw_content, content_type_header=""):
+    """
+    Parse multipart/form-data và trả về dict chuẩn cho editor
+    """
+    import re
+
+    if not data_raw_content or "Content-Disposition: form-data;" not in data_raw_content:
+        return None
+
+    boundary = None
+    if content_type_header:
+        boundary_match = re.search(r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
+        if boundary_match:
+            boundary = "--" + boundary_match.group(1).lstrip('-')
+
+    if not boundary:
+        first_line_match = re.search(r"^([^\r\n]+)", data_raw_content)
+        if first_line_match:
+            boundary = first_line_match.group(1).strip()
+
+    if not boundary:
+        return None
+
+    parts = {}
+    raw_parts = re.split(re.escape(boundary), data_raw_content)[1:-1]
+
+    for part in raw_parts:
+        part = part.lstrip("\r\n")
+        if "Content-Disposition: form-data;" not in part:
+            continue
+
+        name_match = re.search(r'name="([^"]+)"', part)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+
+        filename_match = re.search(r'filename="([^"]*)"', part)
+        if filename_match and filename_match.group(1).strip():
+            parts[name] = {
+                "value": filename_match.group(1).strip(),
+                "type": "File",
+                "desc": "",
+                "uploaded_file": None
+            }
+            continue
+
+        value_match = re.search(r"\r\n\r\n(.*)", part, re.DOTALL)
+        value = value_match.group(1).strip() if value_match else ""
+        value = value.rstrip("\r\n-").strip()
+
+        parts[name] = {
+            "value": value,
+            "type": "Text",
+            "desc": ""
+        }
+
+    return parts if parts else None
+
+
 def parse_curl_command(curl_str):
     result = {
         "method": "GET",
@@ -64,123 +123,122 @@ def parse_curl_command(curl_str):
         "body_type": "none"
     }
 
-    # Chuẩn hóa curl string: loại bỏ line break và backslash thừa
+    # Chuẩn hóa dòng
     curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
 
     # === METHOD ===
-    method_match = re.search(r"-X\s*['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
+    method_match = re.search(r"-X\s+['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
     if method_match:
         result["method"] = method_match.group(1).upper()
-    elif re.search(r"--data-raw|--data|-d", curl_str, re.IGNORECASE):
+    elif re.search(r"--data-raw|--data|-d|--data", curl_str, re.IGNORECASE):
         result["method"] = "POST"
 
     # === URL ===
-    # Case 1: có curl và URL trong dấu nháy đơn hoặc kép
     url_match = re.search(r"curl\s+['\"](https?://[^'\"]+)['\"]", curl_str)
     if url_match:
         result["url"] = url_match.group(1).strip()
     else:
-        # Case 2: có curl nhưng URL không có dấu nháy
-        fallback1 = re.search(r"curl\s+(https?://[^\s'\"]+)", curl_str)
-        if fallback1:
-            result["url"] = fallback1.group(1).strip()
+        fallback_url = re.search(r"curl\s+(https?://[^\s'\"]+)", curl_str)
+        if fallback_url:
+            result["url"] = fallback_url.group(1).strip()
         else:
-            # Case 3: không có từ "curl" ở đầu (cURL copy từ Chrome/Edge DevTools)
-            fallback2 = re.search(r"(https?://[^\s'\"]+)", curl_str)
-            if fallback2:
-                result["url"] = fallback2.group(1).strip("'\"")
+            any_url = re.search(r"(https?://[^\s'\"]+)", curl_str)
+            if any_url:
+                result["url"] = any_url.group(1).strip("'\"")
             else:
                 raise ValueError("Không tìm thấy URL trong cURL")
 
     # === HEADERS ===
-    header_matches = re.findall(r"-H\s+['\"]([^'\"]+?)['\"]", curl_str)
+    header_matches = re.findall(r"-H\s+['\"]([^'\"]+?)['\"]", curl_str, re.DOTALL) + \
+                     re.findall(r"--header\s+['\"]([^'\"]+?)['\"]", curl_str, re.DOTALL)
     for h in header_matches:
         if ':' in h:
             key, value = h.split(':', 1)
-            key = key.strip()
-            value = value.strip()
-            result["headers"][key] = value
+            result["headers"][key.strip()] = value.strip()
 
-    # Xóa Content-Type để requests tự sinh boundary khi cần
-    result["headers"].pop("Content-Type", None)
-    result["headers"].pop("content-type", None)
+    # === COOKIE (-b) ===
+    cookie_match = re.search(r"-b\s+['\"]([^'\"]+?)['\"]", curl_str)
+    if cookie_match:
+        result["headers"]["Cookie"] = cookie_match.group(1).strip()
 
     # === BODY ===
     body = None
 
-    # Case 1: --data-raw $'content here'
-    ansi_match = re.search(r"--data-raw\s+\$'([\s\S]*?)'\s*(?:\\|$|--|$)", curl_str, re.MULTILINE)
-    if ansi_match:
-        body = ansi_match.group(1)
+    # Case 1: --data-raw $'...' (Chrome)
+    ansi_body = re.search(r"--data-raw\s+\$'([\s\S]*?)'\s*(?:--|$|-H|$)", curl_str)
+    if ansi_body:
+        body = ansi_body.group(1)
 
-    # Case 2: --data-raw "content" hoặc 'content'
+    # Case 2: --data-raw "..." hoặc '...'
     if not body:
-        quote_match = re.search(r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:\\|$|--|$)", curl_str)
-        if quote_match:
-            body = quote_match.group(1)
+        quote_body = re.search(r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:--|$|-H|$)", curl_str)
+        if quote_body:
+            body = quote_body.group(1)
 
-    # Case 3: Fallback lấy sau --data-raw hoặc -d
+    # Case 3: --data (Postman)
     if not body:
-        pos = curl_str.rfind("--data-raw")
-        if pos == -1:
-            pos = curl_str.rfind("-d")
+        pos = curl_str.find("--data")
         if pos != -1:
-            remaining = curl_str[pos:].strip()
-            remaining = re.sub(r"^--data-raw\s*|\s*-d\s*", "", remaining).strip()
-            remaining = remaining.strip("'\"$")
-            cut_pos = remaining.find(" --")
-            if cut_pos != -1:
-                remaining = remaining[:cut_pos]
-            body = remaining.strip()
+            remaining = curl_str[pos + len("--data"):].strip()
+            remaining = re.sub(r"^['\"]", "", remaining).strip()
+            cut = min([remaining.find(x) for x in [" -H ", " --header ", " --"] if remaining.find(x) != -1] or [len(remaining)])
+            body = remaining[:cut].strip("'\"")
 
     if body:
-        # Fix lỗi rn → \r\n khi copy từ Chrome
+        # Unescape
         body = body.replace("rn", "\r\n")
+        body = body.replace("\\r", "\r").replace("\\n", "\n").replace("\\t", "\t") \
+                   .replace("\\'", "'").replace('\\"', '"').replace('\\\\', '\\')
 
-        # Unescape bash
-        body = (body.replace("\\r", "\r")
-                    .replace("\\n", "\n")
-                    .replace("\\t", "\t")
-                    .replace("\\'", "'")
-                    .replace('\\"', '"')
-                    .replace('\\\\', '\\'))
+        stripped = body.strip()
 
-        stripped_body = body.strip()
-
-        if stripped_body.startswith(("{", "[")):
-            try:
-                result["json"] = json.loads(body)
-                result["body_type"] = "json"
-            except json.JSONDecodeError:
-                result["data"] = body
-                result["body_type"] = "raw"
-        elif "Content-Disposition: form-data;" in body:
-            # Truyền cả header Content-Type để lấy boundary chính xác hơn
-            content_type_header = result["headers"].get("Content-Type", "") or result["headers"].get("content-type", "")
-            parsed_form = parse_multipart_body(body, content_type_header)
+        # Multipart
+        if "Content-Disposition: form-data;" in body:
+            ct_header = result["headers"].get("Content-Type", "") or result["headers"].get("content-type", "")
+            parsed_form = parse_multipart_body(body, ct_header)
             if parsed_form:
                 result["formdata"] = parsed_form
-                result["body_type"] = "form-data"  # chú ý: phải đúng "form-data" (có dấu gạch ngang)
+                result["body_type"] = "form-data"
+                result["headers"].pop("Content-Type", None)
+                result["headers"].pop("content-type", None)
             else:
                 result["data"] = body
                 result["body_type"] = "raw"
-        elif "=" in stripped_body and "&" in stripped_body:
+
+        # JSON hoặc Object Literal (từ Postman)
+        elif stripped.startswith(("{", "[")):
+            # Thử parse JSON chuẩn trước
             try:
-                from urllib.parse import parse_qs
-                parsed = parse_qs(body)
-                result["urlencoded"] = {k: v[0] if len(v) == 1 else v for k, v in parsed.items()}
-                result["body_type"] = "urlencoded"
-            except:
-                result["data"] = body
+                result["json"] = json.loads(body)
                 result["body_type"] = "raw"
+            except json.JSONDecodeError:
+                # Nếu lỗi → có thể là Object Literal → tự động thêm dấu nháy quanh key
+                try:
+                    # Regex: thay "key: value" → "key": value
+                    # Chỉ áp dụng cho key là chữ/số/gạch dưới, không có dấu nháy
+                    fixed_body = re.sub(r"(\b\w+?\b)\s*:", r'"\1":', body)
+                    # Thêm xử lý trường hợp có dấu cách thừa hoặc comment (nếu có)
+                    fixed_body = re.sub(r",\s*}", "}", fixed_body)
+                    fixed_body = re.sub(r",\s*]", "]", fixed_body)
+
+                    result["json"] = json.loads(fixed_body)
+                    result["body_type"] = "raw"
+                    # Body trong editor sẽ hiển thị đẹp (có dấu nháy)
+                except:
+                    # Vẫn lỗi → để raw
+                    result["data"] = body
+                    result["body_type"] = "raw"
+
+        # Raw khác
         else:
             result["data"] = body
             result["body_type"] = "raw"
 
-    # Bảo vệ method cuối cùng luôn hợp lệ
+    # Bảo vệ method
     VALID_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
     if result["method"] not in VALID_METHODS:
-        result["method"] = "POST" if (result.get("json") or result.get("data")) else "GET"
+        has_body = result.get("formdata") or result.get("json") or result.get("data")
+        result["method"] = "POST" if has_body else "GET"
 
     return result
 
