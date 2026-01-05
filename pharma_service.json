@@ -1,0 +1,1235 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "Application API",
+        "description": "API documentation",
+        "contact": {},
+        "license": {},
+        "version": "0.0.1"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8602",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/pharma/prescription/update": {
+            "put": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "updatePrescription",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionSaveRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/update": {
+            "put": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "updateCustomer",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DoctorUpdateRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/delete-list": {
+            "put": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "deleteListCustomer",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BaseDeleteProductList"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/push-data-manual": {
+            "post": {
+                "tags": [
+                    "national-pharma-controller"
+                ],
+                "operationId": "pushDataToNationalManual",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BaseMongoPharmaHistory"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/prescription/sending-into-national-pres": {
+            "post": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "sendingPresIntoNationalPres",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionSaveRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/prescription/publish": {
+            "post": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "publishPrescription",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionSearchRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/prescription/get-with-paging": {
+            "post": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "createPriceList",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionSearchRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/prescription/create": {
+            "post": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "createPrescription",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PrescriptionSaveRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/national/connect": {
+            "post": {
+                "tags": [
+                    "national-pharma-controller"
+                ],
+                "operationId": "connectNationalPharma",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NationalPharmaConnectRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/history/get-with-paging": {
+            "post": {
+                "tags": [
+                    "national-pharma-controller"
+                ],
+                "operationId": "getPharmacyHistory",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PharmacyHistoryRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/create": {
+            "post": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "createCustomer",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DoctorCreateRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/medicine/import-excel/save-data": {
+            "post": {
+                "tags": [
+                    "medicine-controller"
+                ],
+                "operationId": "saveDataImportExcel",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "file"
+                                ],
+                                "type": "object",
+                                "properties": {
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/medicine/get-with-paging": {
+            "post": {
+                "tags": [
+                    "medicine-controller"
+                ],
+                "operationId": "getWithPaging",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GetPagingMedicineRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/get-all-with-paging": {
+            "get": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "getAllWithPaging",
+                "parameters": [
+                    {
+                        "name": "pageable",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Pageable"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/by-id/{id}": {
+            "get": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "findCustomerById",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/medicine/get-detail": {
+            "get": {
+                "tags": [
+                    "medicine-controller"
+                ],
+                "operationId": "getDetailById",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/prescription/{id}": {
+            "delete": {
+                "tags": [
+                    "prescription-controller"
+                ],
+                "operationId": "deletePrescription",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/pharma/client/page/doctor/delete/{id}": {
+            "delete": {
+                "tags": [
+                    "doctor-controller"
+                ],
+                "operationId": "deleteCustomer",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "ChanDoan": {
+                "required": [
+                    "ket_luan",
+                    "ma_chan_doan",
+                    "ten_chan_doan"
+                ],
+                "type": "object",
+                "properties": {
+                    "ma_chan_doan": {
+                        "type": "string"
+                    },
+                    "ten_chan_doan": {
+                        "type": "string"
+                    },
+                    "ket_luan": {
+                        "type": "string"
+                    }
+                }
+            },
+            "DotDungThuoc": {
+                "type": "object",
+                "properties": {
+                    "dot": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "soThangThuoc": {
+                        "type": "string"
+                    }
+                }
+            },
+            "InfoMedicineContent": {
+                "type": "object",
+                "properties": {
+                    "thong_tin_don_thuoc": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ThongTinDonThuoc"
+                        }
+                    },
+                    "loi_dan": {
+                        "type": "string"
+                    },
+                    "so_dien_thoai_nguoi_kham_benh": {
+                        "pattern": "^0\\d{9,11}$",
+                        "type": "string"
+                    },
+                    "ngay_tai_kham": {
+                        "type": "string"
+                    },
+                    "ngay_gio_ke_don": {
+                        "type": "string"
+                    },
+                    "signature": {
+                        "type": "string"
+                    }
+                }
+            },
+            "InfoPresPatient": {
+                "required": [
+                    "dia_chi",
+                    "gioi_tinh",
+                    "ho_ten_benh_nhan",
+                    "ngay_sinh_benh_nhan"
+                ],
+                "type": "object",
+                "properties": {
+                    "ho_ten_benh_nhan": {
+                        "type": "string"
+                    },
+                    "ngay_sinh_benh_nhan": {
+                        "type": "string"
+                    },
+                    "ma_dinh_danh_y_te": {
+                        "pattern": "^[a-zA-Z0-9]{10}$",
+                        "type": "string"
+                    },
+                    "ma_dinh_danh_cong_dan": {
+                        "pattern": "^\\d{12}$",
+                        "type": "string"
+                    },
+                    "can_nang": {
+                        "type": "string"
+                    },
+                    "gioi_tinh": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "ma_so_bao_hiem_y_te": {
+                        "pattern": "^[a-zA-Z0-9]{10}$",
+                        "type": "string"
+                    },
+                    "thong_tin_nguoi_giam_ho": {
+                        "type": "string"
+                    },
+                    "dia_chi": {
+                        "type": "string"
+                    },
+                    "chan_doan": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ChanDoan"
+                        }
+                    },
+                    "luu_y": {
+                        "type": "string"
+                    },
+                    "hinh_thuc_dieu_tri": {
+                        "type": "string"
+                    },
+                    "dot_dung_thuoc": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/DotDungThuoc"
+                        }
+                    }
+                }
+            },
+            "PrescriptionSaveRequest": {
+                "required": [
+                    "comId",
+                    "normalizeName",
+                    "prescriptionType",
+                    "type"
+                ],
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "normalizeName": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "doctorId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "prescriptionId": {
+                        "type": "string"
+                    },
+                    "prescriptionType": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "patientContent": {
+                        "$ref": "#/components/schemas/InfoPresPatient"
+                    },
+                    "medicineContent": {
+                        "$ref": "#/components/schemas/InfoMedicineContent"
+                    }
+                }
+            },
+            "ThongTinDonThuoc": {
+                "required": [
+                    "biet_duoc",
+                    "cach_dung",
+                    "don_vi_tinh",
+                    "ma_thuoc",
+                    "so_luong",
+                    "ten_thuoc"
+                ],
+                "type": "object",
+                "properties": {
+                    "ma_thuoc": {
+                        "type": "string"
+                    },
+                    "biet_duoc": {
+                        "type": "string"
+                    },
+                    "ten_thuoc": {
+                        "type": "string"
+                    },
+                    "don_vi_tinh": {
+                        "type": "string"
+                    },
+                    "so_luong": {
+                        "type": "number"
+                    },
+                    "cach_dung": {
+                        "type": "string"
+                    }
+                }
+            },
+            "BaseResultDTO": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "object"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "boolean"
+                    },
+                    "data": {
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "DoctorUpdateRequest": {
+                "required": [
+                    "buyerName",
+                    "comId",
+                    "id",
+                    "maCoSoKhamChuaBenh",
+                    "maLienThongBacSi",
+                    "name",
+                    "password",
+                    "type"
+                ],
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "name": {
+                        "maxLength": 400,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    },
+                    "code2": {
+                        "maxLength": 100,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "maLienThongBacSi": {
+                        "type": "string"
+                    },
+                    "maCoSoKhamChuaBenh": {
+                        "type": "string"
+                    },
+                    "phoneNumber": {
+                        "maxLength": 20,
+                        "minLength": 10,
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "taxCode": {
+                        "type": "string"
+                    },
+                    "idNumber": {
+                        "maxLength": 12,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "maximum": 5,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "password": {
+                        "type": "string"
+                    },
+                    "gender": {
+                        "maximum": 3,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "passportNo": {
+                        "type": "string"
+                    }
+                }
+            },
+            "BaseDeleteProductList": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "groupId": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "warehouseId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "batchId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "ids": {
+                        "maxItems": 10000,
+                        "minItems": 0,
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                }
+            },
+            "BaseMongoPharmaHistory": {
+                "type": "object",
+                "properties": {
+                    "creator": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "createTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updater": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "updateTime": {
+                        "type": "string",
+                        "format": "date-time",
+                        "writeOnly": true
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "documentType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "refId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "content": {
+                        "type": "string"
+                    },
+                    "pharmacyPushStatus": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "normDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "error": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PageableObject": {
+                "type": "object",
+                "properties": {
+                    "offset": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "sort": {
+                        "$ref": "#/components/schemas/SortObject"
+                    },
+                    "pageNumber": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paged": {
+                        "type": "boolean"
+                    },
+                    "unpaged": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "PrescriptionSearchRequest": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "types": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "pageable": {
+                        "$ref": "#/components/schemas/PageableObject"
+                    }
+                }
+            },
+            "SortObject": {
+                "type": "object",
+                "properties": {
+                    "empty": {
+                        "type": "boolean"
+                    },
+                    "unsorted": {
+                        "type": "boolean"
+                    },
+                    "sorted": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "NationalPharmaConnectRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "password": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PharmacyHistoryRequest": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "documentType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "pageable": {
+                        "$ref": "#/components/schemas/PageableObject"
+                    }
+                }
+            },
+            "DoctorCreateRequest": {
+                "required": [
+                    "buyerName",
+                    "comId",
+                    "maCoSoKhamChuaBenh",
+                    "maLienThongBacSi",
+                    "name",
+                    "password",
+                    "type"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "name": {
+                        "maxLength": 400,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    },
+                    "code2": {
+                        "maxLength": 100,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "maLienThongBacSi": {
+                        "type": "string"
+                    },
+                    "maCoSoKhamChuaBenh": {
+                        "type": "string"
+                    },
+                    "phoneNumber": {
+                        "maxLength": 20,
+                        "minLength": 10,
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "taxCode": {
+                        "type": "string"
+                    },
+                    "idNumber": {
+                        "maxLength": 12,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "maximum": 5,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "password": {
+                        "type": "string"
+                    },
+                    "gender": {
+                        "maximum": 3,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "passportNo": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GetPagingMedicineRequest": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "pageable": {
+                        "$ref": "#/components/schemas/PageableObject"
+                    }
+                }
+            },
+            "Pageable": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "minimum": 0,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sort": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

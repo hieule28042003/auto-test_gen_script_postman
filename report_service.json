@@ -1,0 +1,1322 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "Application API",
+        "description": "API documentation",
+        "contact": {},
+        "license": {},
+        "version": "0.0.1"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8386",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/client/report2/statistic-revenue-by-payment-method/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportStatisticRevenueByPaymentMethod",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByPaymentMethodRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-product": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "statisticRevenueByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-product/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfStatisticByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-product/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportExcelStatisticRevenueByProduct",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-payment-method": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "statisticsRevenueByPaymentMethod",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByPaymentMethodRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-payment-method/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "getReportPdfPaymentMethod",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByPaymentMethodRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-hot-sale-product": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "statisticRevenueByHotSaleProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByHotSaleProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-hot-sale-product/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfStatisticRevenueByHotSaleProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByHotSaleProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-hot-sale-product/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportStatisticRevenueByHotSaleProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByHotSaleProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-employee": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "statisticRevenueByEmployee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByEmployeeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-employee/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfStatisticByEmployeeService",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByEmployeeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/statistic-revenue-by-employee/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportExcelStatisticRevenueByEmployee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByEmployeeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/product": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "revenueEmployeeAndProductByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/product/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfRevenueByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/product/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportRevenueEmployeeAndProductByProduct",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/employee": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "revenueEmployeeAndProductByEmployee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/employee/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfRevenueByEmployee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/employee/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportRevenueEmployeeAndProductByEmployee",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/bill": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "revenueEmployeeAndProductByBill",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/bill/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfRevenueByBill",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/revenue-employee-and-product/bill/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportRevenueEmployeeAndProductByBill",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueByEmployeeAndProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/end-the-day": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "endTheDayReport",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseEndDayRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/end-the-day/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportExcelRevenueEmployeeAndProductByBill",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseEndDayRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/end-day/export-pdf": {
+            "post": {
+                "tags": [
+                    "end-day-report-controller"
+                ],
+                "operationId": "exportPdfEndDayReport",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseEndDayRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/detail-statistic-revenue-by-product/export-pdf": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportPdfDetailStatisticByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/detail-statistic-revenue-by-employee/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportStatisticDetailRevenueByEmployee",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByEmployeeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/detail-revenue-by-product": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "getDetailRevenueByProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/detail-revenue-by-product/export-excel": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "exportExcelDetailRevenueByProduct",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByProductRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/detail-revenue-by-employee": {
+            "post": {
+                "tags": [
+                    "report-controller"
+                ],
+                "operationId": "getDetailRevenueByEmployee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RBaseRevenueStatisticsByEmployeeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/report2/download-file/{mongoId}": {
+            "get": {
+                "tags": [
+                    "file-query-controller"
+                ],
+                "operationId": "downloadFile",
+                "parameters": [
+                    {
+                        "name": "mongoId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "RBaseRevenueStatisticsByPaymentMethodRequest": {
+                "type": "object",
+                "properties": {
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "RBaseRevenueStatisticsByProductRequest": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "fromNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "toNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "productIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "customerIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "statusList": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "taxCheckStatus": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "invoicePattern": {
+                        "type": "string"
+                    },
+                    "ppuId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "config": {
+                        "$ref": "#/components/schemas/RBaseRoundScale"
+                    },
+                    "isTypeCombo": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "RBaseRoundScale": {
+                "type": "object",
+                "properties": {
+                    "roundScaleAmount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "roundScaleUnitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "roundScaleQuantity": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "BaseResultDTO": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "object"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "boolean"
+                    },
+                    "data": {
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "RBaseRevenueStatisticsByHotSaleProductRequest": {
+                "type": "object",
+                "properties": {
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "topN": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sortByType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "isTypeCombo": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "RBaseRevenueStatisticsByEmployeeRequest": {
+                "type": "object",
+                "properties": {
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "userIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "billStatus": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "toNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "userId": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "RBaseRevenueByEmployeeAndProductRequest": {
+                "type": "object",
+                "properties": {
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "employeeType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "employeeIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "productIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "statusBill": {
+                        "type": "string",
+                        "enum": [
+                            "TAT_CA",
+                            "DA_HOAN_THANH",
+                            "TRA_HANG"
+                        ]
+                    },
+                    "fromNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "toNormDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "employeeId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paramCheckAllCompany": {
+                        "type": "boolean"
+                    },
+                    "paramCheckAllEmployee": {
+                        "type": "boolean"
+                    },
+                    "paramCheckAllProduct": {
+                        "type": "boolean"
+                    },
+                    "reportType": {
+                        "type": "string"
+                    },
+                    "isTypeCombo": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "RBaseEndDayRequest": {
+                "type": "object",
+                "properties": {
+                    "comIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "employeeIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAllEmployee": {
+                        "type": "boolean"
+                    }
+                }
+            }
+        }
+    }
+}

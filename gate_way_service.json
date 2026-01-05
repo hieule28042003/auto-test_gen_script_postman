@@ -1,0 +1,210 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "OpenAPI definition",
+        "version": "v0"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8888",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/proxy": {
+            "post": {
+                "tags": [
+                    "proxy-api"
+                ],
+                "operationId": "proxyAPICall",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProxyAPIRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "byte"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/": {
+            "get": {
+                "tags": [
+                    "proxy-api"
+                ],
+                "operationId": "welcome",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/securities/routes": {
+            "get": {
+                "tags": [
+                    "route-config-resource"
+                ],
+                "operationId": "getRoutesConfig",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/RouteConfigDTO"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/securities/rate-limiter/excluded": {
+            "get": {
+                "tags": [
+                    "rate-limiter-resource"
+                ],
+                "operationId": "getDefaultRateExcludedApis",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/securities/public-request-patterns": {
+            "get": {
+                "tags": [
+                    "security-config-resource"
+                ],
+                "operationId": "getPublicRequestPatterns",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "ProxyAPIRequest": {
+                "required": [
+                    "method",
+                    "url"
+                ],
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string"
+                    },
+                    "method": {
+                        "pattern": "^(GET|POST|PUT|PATCH|DELETE)$",
+                        "type": "string"
+                    },
+                    "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "string"
+                        }
+                    },
+                    "params": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object"
+                        }
+                    },
+                    "body": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object"
+                        }
+                    }
+                }
+            },
+            "RateLimiter": {
+                "type": "object",
+                "properties": {
+                    "banThreshold": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "windowSeconds": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "banDurationMinutes": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "RouteConfigDTO": {
+                "type": "object",
+                "properties": {
+                    "routeId": {
+                        "type": "string"
+                    },
+                    "uri": {
+                        "type": "string"
+                    },
+                    "predicates": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "rate": {
+                        "$ref": "#/components/schemas/RateLimiter"
+                    }
+                }
+            }
+        }
+    }
+}

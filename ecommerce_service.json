@@ -1,0 +1,3176 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "easyposecommerce API",
+        "description": "easyposecommerce API documentation",
+        "termsOfService": "",
+        "contact": {
+            "name": "",
+            "url": "",
+            "email": ""
+        },
+        "license": {
+            "name": "unlicensed",
+            "url": ""
+        },
+        "version": "0.0.1"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8882",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/e-commerce/update-ecommerce-config": {
+            "put": {
+                "tags": [
+                    "config-management-resource"
+                ],
+                "operationId": "updateInvoiceConfig",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/InvoiceConfig"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/market-account/delete-market-account/{platform}": {
+            "put": {
+                "tags": [
+                    "market-account-resource"
+                ],
+                "operationId": "deleteMarketAccount",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DeleteMarketAccountRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/update": {
+            "put": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "updateInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/delete/{invoiceId}": {
+            "put": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "deleteInvoiceNotPublish",
+                "parameters": [
+                    {
+                        "name": "invoiceId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/webhook/notification/{platform}": {
+            "post": {
+                "tags": [
+                    "webhook-resource"
+                ],
+                "operationId": "webhookEcommercePost",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/webhook/notification/re-call": {
+            "post": {
+                "tags": [
+                    "webhook-resource"
+                ],
+                "operationId": "reCallWebhookEcommerce",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ReCallWebhookRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/shopee/auth/refresh-token": {
+            "post": {
+                "tags": [
+                    "shopee-shop-resource"
+                ],
+                "operationId": "refreshToken",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "shopId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "mainAccountId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/product/sync": {
+            "post": {
+                "tags": [
+                    "product-resource"
+                ],
+                "operationId": "syncProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProductSyncRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/product/pairing": {
+            "post": {
+                "tags": [
+                    "product-resource"
+                ],
+                "operationId": "paringProduct",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/components/schemas/ParingProductRequest"
+                                }
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/product/get-list-product-sync": {
+            "post": {
+                "tags": [
+                    "product-resource"
+                ],
+                "operationId": "getListProductSync",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProductSyncGetListRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/sync/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "syncOrders",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderSyncRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/sync/task/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "orderSyncTask",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderSearchCommon"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/get-raw-data-platform": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "getRawDataPlatform",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderDetailRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/get-orders-from-platform/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "getOrdersFromPlatform",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrdersGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/get-order-detail-from-platform/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "getOrdersFromPlatform_1",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderDetailRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/get-all/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "getAll",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrdersGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/export": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "exportOrders",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrdersGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "format": "byte"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/export/async": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "exportOrdersAsync",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrdersGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/export-bill-detail/async": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "exportDetailDataExcelV2",
+                "parameters": [
+                    {
+                        "name": "X-Device-ID",
+                        "in": "header",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ExportOrderDetailRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/cancel/{platform}": {
+            "post": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "cancelOrder",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancelOrderRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/send-mail": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "sendIssuanceNotice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SendIssuanceNoticeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/send-error-notice": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "getOrdersFromPlatform_2",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NoticeInvoiceErrorRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/publish-list": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "publishListInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PublishListRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/issue": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "issueInvoices",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IssueInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/export-invoices-detail": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "exportInvoiceDetail",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GetAllInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "format": "byte"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/export-invoice": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "exportInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GetAllInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "format": "byte"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/detail": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "getDetailInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/InvoiceDetailRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/create": {
+            "post": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "createInvoices",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateInvoicesRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/create-ecommerce-config": {
+            "post": {
+                "tags": [
+                    "config-management-resource"
+                ],
+                "operationId": "createEcommerceConfig",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/InvoiceConfig"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/auth/save-code/{platform}": {
+            "post": {
+                "tags": [
+                    "authorization-resource"
+                ],
+                "operationId": "saveCode",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SaveCodeRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/ping": {
+            "get": {
+                "tags": [
+                    "user-jwt-controller"
+                ],
+                "operationId": "ping",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/shopee/get-all-product": {
+            "get": {
+                "tags": [
+                    "shopee-shop-resource"
+                ],
+                "operationId": "getAllProducts",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/product/get-product-sync-detail/{id}": {
+            "get": {
+                "tags": [
+                    "product-resource"
+                ],
+                "operationId": "getDetail",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/product/get-list-product-matching": {
+            "get": {
+                "tags": [
+                    "product-resource"
+                ],
+                "operationId": "getListProductMatching",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "shopId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/orders/get-detail/{id}": {
+            "get": {
+                "tags": [
+                    "orders-resource"
+                ],
+                "operationId": "getDetail_1",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "check",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 0
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/market-account/get-url-login/{platform}": {
+            "get": {
+                "tags": [
+                    "market-account-resource"
+                ],
+                "operationId": "getUrlLogin",
+                "parameters": [
+                    {
+                        "name": "platform",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/market-account/get-list-shopId": {
+            "get": {
+                "tags": [
+                    "market-account-resource"
+                ],
+                "operationId": "getAllShopId",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/market-account/get-all-paging": {
+            "get": {
+                "tags": [
+                    "market-account-resource"
+                ],
+                "operationId": "getAllPaging",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "pageable",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Pageable"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/market-account/get-all-group-platform": {
+            "get": {
+                "tags": [
+                    "market-account-resource"
+                ],
+                "operationId": "getAllGroupByPlatform",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/view-pdf": {
+            "get": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "getInvoicePdf",
+                "parameters": [
+                    {
+                        "name": "invoiceId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "ikey",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/get-with-paging": {
+            "get": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "getAllInvoices",
+                "parameters": [
+                    {
+                        "name": "taxCheckStatus",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "fromDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "toDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "no",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "searchByTypeNull",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "shopId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "pageable",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/Pageable"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/invoice/get-status-recent/{comId}": {
+            "get": {
+                "tags": [
+                    "invoice-resource"
+                ],
+                "operationId": "getStatusInvoiceRecent",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/get-ecommerce-configs/{comId}": {
+            "get": {
+                "tags": [
+                    "config-management-resource"
+                ],
+                "operationId": "getCompanyConfig",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/company/get-user-by-company/{comId}": {
+            "get": {
+                "tags": [
+                    "company-resource"
+                ],
+                "operationId": "getUserByCompany",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/auth/refresh-schedule": {
+            "get": {
+                "tags": [
+                    "authorization-resource"
+                ],
+                "operationId": "getAuthorizationDetail",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/auth/get-refresh-token": {
+            "get": {
+                "tags": [
+                    "authorization-resource"
+                ],
+                "operationId": "getRefershToken",
+                "parameters": [
+                    {
+                        "name": "refresh_token",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/auth/get-detail": {
+            "get": {
+                "tags": [
+                    "authorization-resource"
+                ],
+                "operationId": "getAuthorizationDetail_1",
+                "parameters": [
+                    {
+                        "name": "shopId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/e-commerce/auth/get-access-token": {
+            "get": {
+                "tags": [
+                    "authorization-resource"
+                ],
+                "operationId": "getAccessToken",
+                "parameters": [
+                    {
+                        "name": "code",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "AutoCreateInvoice": {
+                "type": "object",
+                "properties": {
+                    "invoiceCreateMethod": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "time": {
+                        "type": "string"
+                    },
+                    "orderDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Customer": {
+                "type": "object",
+                "properties": {
+                    "creator": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "createTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updater": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "updateTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "code2": {
+                        "maxLength": 400,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "address": {
+                        "maxLength": 400,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "phoneNumber": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "taxCode": {
+                        "type": "string"
+                    },
+                    "idNumber": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "type": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "city": {
+                        "maxLength": 50,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "district": {
+                        "maxLength": 100,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "normalizedName": {
+                        "type": "string"
+                    },
+                    "birthday": {
+                        "maxLength": 10,
+                        "minLength": 0,
+                        "type": "string"
+                    },
+                    "gender": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    }
+                }
+            },
+            "InfCustomer": {
+                "type": "object",
+                "properties": {
+                    "custom": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "customer_id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "use_customer_invoice": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "InvoiceConfig": {
+                "required": [
+                    "autoCreateInvoice",
+                    "billStatus",
+                    "customer",
+                    "invoiceMethod",
+                    "invoiceType",
+                    "paymentMethod",
+                    "unitPrice"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comOwnerId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "invoiceType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "vatRate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "unitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "customer": {
+                        "$ref": "#/components/schemas/InfCustomer"
+                    },
+                    "autoCreateInvoice": {
+                        "$ref": "#/components/schemas/AutoCreateInvoice"
+                    },
+                    "billStatus": {
+                        "type": "string"
+                    },
+                    "invoiceMethod": {
+                        "$ref": "#/components/schemas/InvoiceMethod"
+                    },
+                    "paymentMethod": {
+                        "$ref": "#/components/schemas/PaymentMethod"
+                    },
+                    "customerInfo": {
+                        "$ref": "#/components/schemas/Customer"
+                    },
+                    "roundScaleAmount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "roundScaleUnitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "discountType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "applyDiscount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shippingFeeType": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "autoProductSync": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "timeSync": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "autoMatch": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "proactiveMatch": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "genCode": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromCategory": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromBill": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "doNotAsk": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "multiWarehouse": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "defaultWarehouse": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "updateInventory": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "deductInventory": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productName": {
+                        "type": "string"
+                    },
+                    "productNameSourceType": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "InvoiceMethod": {
+                "type": "object",
+                "properties": {
+                    "invoiceMethod": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "invoiceTime": {
+                        "type": "string"
+                    },
+                    "orderDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PaymentMethod": {
+                "type": "object",
+                "properties": {
+                    "paymentMethod": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "otherPaymentMethod": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ResultDTO": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "object"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "boolean"
+                    },
+                    "data": {
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "DeleteMarketAccountRequest": {
+                "required": [
+                    "comId",
+                    "shopId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    }
+                }
+            },
+            "SaveInvoiceProduct": {
+                "required": [
+                    "feature",
+                    "orderCode",
+                    "position",
+                    "productId",
+                    "productName",
+                    "quantity",
+                    "totalAmount",
+                    "totalPreTax",
+                    "unitPrice"
+                ],
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "position": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productName": {
+                        "type": "string"
+                    },
+                    "productId": {
+                        "type": "string"
+                    },
+                    "feature": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "discountAmount": {
+                        "type": "number"
+                    },
+                    "totalPreTax": {
+                        "type": "number"
+                    },
+                    "totalAmount": {
+                        "type": "number"
+                    },
+                    "unitName": {
+                        "type": "string"
+                    },
+                    "vatRate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "vatAmount": {
+                        "type": "number"
+                    }
+                }
+            },
+            "UpdateInvoiceRequest": {
+                "required": [
+                    "arisingDate",
+                    "comId",
+                    "id",
+                    "products",
+                    "shopId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "customerId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "customerName": {
+                        "type": "string"
+                    },
+                    "customerTaxCode": {
+                        "type": "string"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    },
+                    "customerAddress": {
+                        "type": "string"
+                    },
+                    "customerPhone": {
+                        "type": "string"
+                    },
+                    "products": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SaveInvoiceProduct"
+                        }
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    },
+                    "totalPreTax": {
+                        "type": "number"
+                    },
+                    "vatAmount": {
+                        "type": "number"
+                    },
+                    "totalAmount": {
+                        "type": "number"
+                    },
+                    "vatRate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "arisingDate": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "ReCallWebhookRequest": {
+                "type": "object",
+                "properties": {
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "idsTransaction": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                }
+            },
+            "ProductSyncRequest": {
+                "required": [
+                    "productIds"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "productIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "nextPage": {
+                        "type": "string"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "lastSyncTime": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "AttributeVariantRequest": {
+                "type": "object",
+                "properties": {
+                    "attributeId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "attributeName": {
+                        "type": "string"
+                    },
+                    "variantNames": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "ConversionUnits": {
+                "type": "object",
+                "properties": {
+                    "unitId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "unitName": {
+                        "type": "string"
+                    },
+                    "convertRate": {
+                        "type": "number"
+                    }
+                }
+            },
+            "InventoryDetail": {
+                "type": "object",
+                "properties": {
+                    "warehouseId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "warehouseName": {
+                        "type": "string"
+                    },
+                    "inventoryCount": {
+                        "type": "number"
+                    }
+                }
+            },
+            "PairingVariantRequest": {
+                "type": "object",
+                "properties": {
+                    "syncProductId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "modelId": {
+                        "type": "string"
+                    },
+                    "modelSku": {
+                        "type": "string"
+                    },
+                    "modelName": {
+                        "type": "string"
+                    },
+                    "variantNameInfo": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "standardiseTierVariation": {
+                        "type": "string"
+                    },
+                    "priceInfo": {
+                        "type": "string"
+                    },
+                    "image": {
+                        "type": "string"
+                    },
+                    "preOrder": {
+                        "type": "string"
+                    },
+                    "combinedSkus": {
+                        "type": "string"
+                    },
+                    "totalReservedStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalAvailableStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sellerStock": {
+                        "type": "string"
+                    },
+                    "sellableAdvanceStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "inTransitAdvanceStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "inventoryDetails": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InventoryDetail"
+                        }
+                    }
+                }
+            },
+            "ParingProductRequest": {
+                "type": "object",
+                "properties": {
+                    "method": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "syncProductId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productProductUnitId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "inventoryTracking": {
+                        "type": "boolean"
+                    },
+                    "inventoryCount": {
+                        "type": "number"
+                    },
+                    "epName": {
+                        "type": "string"
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "categoryId": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "shopName": {
+                        "type": "string"
+                    },
+                    "productSku": {
+                        "type": "string"
+                    },
+                    "creator": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pairCode": {
+                        "type": "string"
+                    },
+                    "pairName": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "attributeListInfo": {
+                        "type": "string"
+                    },
+                    "priceInfo": {
+                        "type": "string"
+                    },
+                    "image": {
+                        "type": "string"
+                    },
+                    "preOrder": {
+                        "type": "string"
+                    },
+                    "video": {
+                        "type": "string"
+                    },
+                    "brandId": {
+                        "type": "string"
+                    },
+                    "originalBrandName": {
+                        "type": "string"
+                    },
+                    "groupQtd": {
+                        "type": "number"
+                    },
+                    "groupUnit": {
+                        "type": "string"
+                    },
+                    "groupUnitValue": {
+                        "type": "number"
+                    },
+                    "originalGroupPrice": {
+                        "type": "number"
+                    },
+                    "descriptionInfo": {
+                        "type": "string"
+                    },
+                    "totalRevervedStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalAvailableStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sellerStock": {
+                        "type": "string"
+                    },
+                    "sellableAdvanceStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "inTransitAdvanceStock": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "attributes": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AttributeVariantRequest"
+                        }
+                    },
+                    "inventoryDetails": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InventoryDetail"
+                        }
+                    },
+                    "variants": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PairingVariantRequest"
+                        }
+                    },
+                    "conversionUnits": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ConversionUnits"
+                        }
+                    }
+                }
+            },
+            "ProductSyncGetListRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "warehouseId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "creator": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "pairStatus": {
+                        "type": "string"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "OrderSyncRequest": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "orderIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "OrderSearchCommon": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "OrderDetailRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "orderId": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    }
+                }
+            },
+            "OrdersGetAllRequest": {
+                "required": [
+                    "comId",
+                    "pageSize"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sortOrder": {
+                        "maximum": 2,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sortField": {
+                        "type": "string"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "nextPageToken": {
+                        "type": "string"
+                    },
+                    "filterByInvoice": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "ExportOrderDetailRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "filterByInvoice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "CancelOrderRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "order_sn": {
+                        "type": "string"
+                    },
+                    "cancel_reason": {
+                        "type": "string"
+                    },
+                    "item_list": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Item"
+                        }
+                    },
+                    "access_token": {
+                        "type": "string"
+                    },
+                    "shop_id": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Item": {
+                "type": "object",
+                "properties": {
+                    "item_id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "model_id": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "SendIssuanceNoticeRequest": {
+                "required": [
+                    "emails",
+                    "ikey",
+                    "invoiceId"
+                ],
+                "type": "object",
+                "properties": {
+                    "invoiceId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "ikey": {
+                        "type": "string"
+                    },
+                    "emails": {
+                        "type": "string"
+                    }
+                }
+            },
+            "NoticeInvoiceErrorRequest": {
+                "required": [
+                    "billIds",
+                    "comId",
+                    "createDate",
+                    "note",
+                    "paymentMethod",
+                    "province"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "billIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "invoiceIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "province": {
+                        "type": "string"
+                    },
+                    "createDate": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    },
+                    "isEcommerce": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "PublishListRequest": {
+                "type": "object",
+                "properties": {
+                    "taxCheckStatus": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "pattern": {
+                        "type": "string"
+                    },
+                    "customerName": {
+                        "type": "string"
+                    },
+                    "no": {
+                        "type": "string"
+                    },
+                    "listID": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "searchByTypeNull": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "IssueInvoiceRequest": {
+                "required": [
+                    "arisingDate",
+                    "comId",
+                    "getfKey",
+                    "orderCodes",
+                    "products",
+                    "shopId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "customerId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "customerName": {
+                        "type": "string"
+                    },
+                    "customerTaxCode": {
+                        "type": "string"
+                    },
+                    "buyerName": {
+                        "type": "string"
+                    },
+                    "customerAddress": {
+                        "type": "string"
+                    },
+                    "customerPhone": {
+                        "type": "string"
+                    },
+                    "products": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SaveInvoiceProduct"
+                        }
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    },
+                    "totalPreTax": {
+                        "type": "number"
+                    },
+                    "vatAmount": {
+                        "type": "number"
+                    },
+                    "totalAmount": {
+                        "type": "number"
+                    },
+                    "vatRate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "arisingDate": {
+                        "type": "string"
+                    },
+                    "orderCodes": {
+                        "uniqueItems": true,
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "billId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "getfKey": {
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GetAllInvoiceRequest": {
+                "type": "object",
+                "properties": {
+                    "taxCheckStatus": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "no": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "searchByTypeNull": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "InvoiceDetailRequest": {
+                "required": [
+                    "comId",
+                    "id",
+                    "shopId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "CreateInvoicesRequest": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "shopId": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "orderCode": {
+                        "type": "string"
+                    },
+                    "ids": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "billIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "isCheckAll": {
+                        "type": "boolean"
+                    },
+                    "ignoreBillIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                }
+            },
+            "SaveCodeRequest": {
+                "type": "object",
+                "properties": {
+                    "authCode": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "shopId": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "mainAccountId": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "platform": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Pageable": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "minimum": 0,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sort": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,2312 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "Application API",
+        "description": "API documentation",
+        "contact": {},
+        "license": {},
+        "version": "0.0.1"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8088",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/client/page/gas-log/update-gas-config": {
+            "put": {
+                "tags": [
+                    "gas-config-management-resource"
+                ],
+                "operationId": "updateGasConfig",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasConfigRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/mark-multi": {
+            "put": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "markMultiLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogMarkMultiRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/delete-list": {
+            "put": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "deleteListGasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/gas-log-image": {
+            "put": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "gasLogImage",
+                "parameters": [
+                    {
+                        "name": "extId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "hashCode",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "image"
+                                ],
+                                "type": "object",
+                                "properties": {
+                                    "image": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/integration/gas-log/data-audit": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "dataAudit",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogAudit"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/integration/e-gas/create-token": {
+            "post": {
+                "tags": [
+                    "e-gas-resource"
+                ],
+                "operationId": "login",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EGasAuthRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EGasAuthResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/changeAPM": {
+            "post": {
+                "tags": [
+                    "common-resource"
+                ],
+                "operationId": "changeAPM",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/update-status": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "updateStatus",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogUpdateStatusRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/report-pdf": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getPdfGasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogReportRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/report-excel": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getExcelGasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogReportRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/log-report": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "gasLogReport",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogReportRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/get-with-paging": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getWithPaging",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/get-detail-for-bill": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getDetail",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogDetailRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/excel": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getExcelGasLog_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogGetAllRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/config-new-price": {
+            "post": {
+                "tags": [
+                    "gas-config-management-resource"
+                ],
+                "operationId": "configNewPrice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasConfigNewPrice"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/check-for-bill": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "checkForBill",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogDetailRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/z-gas/subscribe": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "zGasSubscribe",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ZGasRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/repair": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "repair",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/pump-multi-gas-log": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "pumpGasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogsIntegrationOther"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/pump-gas-log": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "pumpGasLog_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogIntegrationOther"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/ping-pong": {
+            "post": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "pingPong",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/payload": {
+            "post": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "payload",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PayloadMqttRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/gas-log": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "gasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogIntegration"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/e-gas/pump-gas-log": {
+            "post": {
+                "tags": [
+                    "e-gas-resource"
+                ],
+                "operationId": "pumpGasLog_2",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EGasPumpLog"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EGasResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/deleteKeysGas": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "deleteKeysGas",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/billing": {
+            "post": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "billing",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GasLogTNRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/atc/pump-gas-log": {
+            "post": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "atcPumpGasLog",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ATCGasLogIntegrationRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ATCGasLogResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration-mqtt/subscribe": {
+            "post": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "subscribe",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MqttSubscribeRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration-mqtt/resubscribe": {
+            "post": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "reSubscribe",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "array",
+                                "items": {
+                                    "type": "integer",
+                                    "format": "int32"
+                                }
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/integration/server-time": {
+            "get": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "getServerTime",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/integration/check": {
+            "get": {
+                "tags": [
+                    "mqtt-management-resource"
+                ],
+                "operationId": "check",
+                "parameters": [
+                    {
+                        "name": "extId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "centerUnitid",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/get-status-recent": {
+            "get": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getStatusRecent",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/page/gas-log/get-gas-config": {
+            "get": {
+                "tags": [
+                    "gas-config-management-resource"
+                ],
+                "operationId": "getGasConfig",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration/area-unit/get-for-config-price/{comId}": {
+            "get": {
+                "tags": [
+                    "area-unit-resource"
+                ],
+                "operationId": "getForConfigNewPrice",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/integration-mqtt/reader-gas-regex": {
+            "get": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getReaderGasRegex",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/gas-logs": {
+            "get": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getAllGasLogs",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Zero-based page index (0..N)",
+                        "required": false,
+                        "schema": {
+                            "minimum": 0,
+                            "type": "integer",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "description": "The size of the page to be returned",
+                        "required": false,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer",
+                            "default": 20
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/GasLog"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/gas-logs/{id}": {
+            "get": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "getGasLog",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/admin/gas-logs/search": {
+            "get": {
+                "tags": [
+                    "gas-log-management-resource"
+                ],
+                "operationId": "searchByKeywordAndTypeDesc",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Zero-based page index (0..N)",
+                        "required": false,
+                        "schema": {
+                            "minimum": 0,
+                            "type": "integer",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "description": "The size of the page to be returned",
+                        "required": false,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer",
+                            "default": 20
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "name": "fromDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "toDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "typeDesc",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/p/client/integration/gas-log/delete-records/{year}/{month}": {
+            "delete": {
+                "tags": [
+                    "mqtt-gas-pump-controller"
+                ],
+                "operationId": "deleteRecords",
+                "parameters": [
+                    {
+                        "name": "year",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "month",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "GasConfigAmountThreshold": {
+                "type": "object",
+                "properties": {
+                    "max": {
+                        "type": "number"
+                    },
+                    "min": {
+                        "type": "number"
+                    }
+                }
+            },
+            "GasConfigRequest": {
+                "type": "object",
+                "properties": {
+                    "autoCreateBill": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "timeCreateBill": {
+                        "type": "string"
+                    },
+                    "methodCreateBill": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    },
+                    "customerId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "amount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "quantity": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "unitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "timeThreshold": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "amountThreshold": {
+                        "$ref": "#/components/schemas/GasConfigAmountThreshold"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "ResultDTO": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "object"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "boolean"
+                    },
+                    "data": {
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "GasLogDetailRequest": {
+                "required": [
+                    "comId",
+                    "fromDate",
+                    "toDate"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "areaUnitIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "ppuIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "typeQuantity": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "typeUnitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "typeAmount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "logIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "checkAll": {
+                        "type": "boolean"
+                    },
+                    "logIdsIgnore": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                }
+            },
+            "GasLogMarkMultiRequest": {
+                "type": "object",
+                "properties": {
+                    "searchRequest": {
+                        "$ref": "#/components/schemas/GasLogDetailRequest"
+                    },
+                    "note": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogGetAllRequest": {
+                "required": [
+                    "comId",
+                    "fromDate",
+                    "toDate"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "areaUnitIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "ppuIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "typeQuantity": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "typeUnitPrice": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "typeAmount": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "keyword": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "logIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "checkAll": {
+                        "type": "boolean"
+                    },
+                    "logIdsIgnore": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "pageable": {
+                        "$ref": "#/components/schemas/PageableObject"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "sortDirection": {
+                        "type": "string"
+                    },
+                    "sortProperty": {
+                        "type": "string"
+                    },
+                    "statusBill": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PageableObject": {
+                "type": "object",
+                "properties": {
+                    "offset": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "sort": {
+                        "$ref": "#/components/schemas/SortObject"
+                    },
+                    "paged": {
+                        "type": "boolean"
+                    },
+                    "unpaged": {
+                        "type": "boolean"
+                    },
+                    "pageNumber": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pageSize": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "SortObject": {
+                "type": "object",
+                "properties": {
+                    "empty": {
+                        "type": "boolean"
+                    },
+                    "unsorted": {
+                        "type": "boolean"
+                    },
+                    "sorted": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "GasLogAudit": {
+                "required": [
+                    "centerUnitId",
+                    "fromDate",
+                    "integrationType",
+                    "toDate"
+                ],
+                "type": "object",
+                "properties": {
+                    "integrationType": {
+                        "type": "string"
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "deviceId": {
+                        "type": "string"
+                    },
+                    "extIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "hashCode": {
+                        "type": "string"
+                    }
+                }
+            },
+            "EGasAuthRequest": {
+                "type": "object",
+                "properties": {
+                    "checksum": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "password": {
+                        "type": "string"
+                    },
+                    "checksumPrefix": {
+                        "type": "string"
+                    },
+                    "requestid": {
+                        "type": "string"
+                    },
+                    "requestdate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "EGasAuthResponse": {
+                "type": "object",
+                "properties": {
+                    "responseId": {
+                        "type": "string"
+                    },
+                    "responseDate": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    },
+                    "error": {
+                        "type": "string"
+                    },
+                    "checksum": {
+                        "type": "string"
+                    },
+                    "accessToken": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "expires": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogUpdateStatusRequest": {
+                "required": [
+                    "comId",
+                    "logIds",
+                    "type"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "logIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "maximum": 3,
+                        "minimum": 1,
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "GasLogReportRequest": {
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "productIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    "paramCheckAll": {
+                        "type": "boolean"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasConfigNewPrice": {
+                "required": [
+                    "effectiveDate"
+                ],
+                "type": "object",
+                "properties": {
+                    "effectiveDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ZGasRequest": {
+                "type": "object",
+                "properties": {
+                    "companyId": {
+                        "type": "string"
+                    },
+                    "companyName": {
+                        "type": "string"
+                    },
+                    "stationId": {
+                        "type": "string"
+                    },
+                    "stationName": {
+                        "type": "string"
+                    },
+                    "nozzleId": {
+                        "type": "string"
+                    },
+                    "saleDate": {
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "type": "string"
+                    },
+                    "unitPrice": {
+                        "type": "string"
+                    },
+                    "totalAmount": {
+                        "type": "string"
+                    },
+                    "saleNumber": {
+                        "type": "string"
+                    },
+                    "productId": {
+                        "type": "string"
+                    },
+                    "productName": {
+                        "type": "string"
+                    },
+                    "keyApi": {
+                        "type": "string"
+                    },
+                    "integration": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Detail": {
+                "required": [
+                    "centerUnitId",
+                    "deviceId",
+                    "extId",
+                    "extTimestamp",
+                    "quantity"
+                ],
+                "type": "object",
+                "properties": {
+                    "extId": {
+                        "type": "string"
+                    },
+                    "extTimestamp": {
+                        "type": "string"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "deviceId": {
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "extInfo": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogsIntegrationOther": {
+                "required": [
+                    "integrationType"
+                ],
+                "type": "object",
+                "properties": {
+                    "integrationType": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Detail"
+                        }
+                    }
+                }
+            },
+            "GasLogIntegrationOther": {
+                "required": [
+                    "centerUnitId",
+                    "deviceId",
+                    "extId",
+                    "extTimestamp",
+                    "integrationType",
+                    "quantity"
+                ],
+                "type": "object",
+                "properties": {
+                    "integrationType": {
+                        "type": "string"
+                    },
+                    "extId": {
+                        "type": "string"
+                    },
+                    "extTimestamp": {
+                        "type": "string"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "deviceId": {
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "extInfo": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PayloadMqttRequest": {
+                "type": "object",
+                "properties": {
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "readerUnitId": {
+                        "type": "string"
+                    },
+                    "fromDate": {
+                        "type": "string"
+                    },
+                    "toDate": {
+                        "type": "string"
+                    },
+                    "integration": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogIntegration": {
+                "required": [
+                    "centerUnitId",
+                    "deviceId",
+                    "extId",
+                    "extTimestamp",
+                    "hashCode",
+                    "quantity",
+                    "type"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "type": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "extId": {
+                        "type": "string"
+                    },
+                    "extTimestamp": {
+                        "type": "string"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "deviceId": {
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "extInfo": {
+                        "type": "string"
+                    },
+                    "integration": {
+                        "type": "string"
+                    },
+                    "hashCode": {
+                        "type": "string"
+                    },
+                    "errorMessage": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "type": "string"
+                    }
+                }
+            },
+            "EGasPumpLog": {
+                "type": "object",
+                "properties": {
+                    "checksum": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/EGasPumpLogDetail"
+                        }
+                    },
+                    "checksumPrefix": {
+                        "type": "string"
+                    },
+                    "requestid": {
+                        "type": "string"
+                    },
+                    "requestdate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "EGasPumpLogDetail": {
+                "type": "object",
+                "properties": {
+                    "productname": {
+                        "type": "string"
+                    },
+                    "flag": {
+                        "type": "string"
+                    },
+                    "wscode": {
+                        "type": "string"
+                    },
+                    "txnid": {
+                        "type": "string"
+                    },
+                    "productid": {
+                        "type": "string"
+                    },
+                    "timelog": {
+                        "type": "string"
+                    },
+                    "presetamount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "timestart": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "i": {
+                        "type": "string"
+                    },
+                    "pumpno": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pumptdhid": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "logtime": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "saleprice": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "volume": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "amount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "wshift": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "pos": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "productcode": {
+                        "type": "string"
+                    },
+                    "starttime": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
+            "EGasResponse": {
+                "type": "object",
+                "properties": {
+                    "responseId": {
+                        "type": "string"
+                    },
+                    "responseDate": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    },
+                    "error": {
+                        "type": "string"
+                    },
+                    "checksum": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogTNRefIDRequest": {
+                "type": "object",
+                "properties": {
+                    "MST": {
+                        "type": "string"
+                    },
+                    "CN": {
+                        "type": "string"
+                    },
+                    "CH_Tru": {
+                        "type": "string"
+                    },
+                    "VOI": {
+                        "type": "string"
+                    },
+                    "ch_Tru": {
+                        "type": "string"
+                    },
+                    "mst": {
+                        "type": "string"
+                    },
+                    "cn": {
+                        "type": "string"
+                    },
+                    "voi": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLogTNRequest": {
+                "type": "object",
+                "properties": {
+                    "RefID": {
+                        "$ref": "#/components/schemas/GasLogTNRefIDRequest"
+                    },
+                    "DispensersType": {
+                        "type": "string"
+                    },
+                    "Series": {
+                        "type": "string"
+                    },
+                    "FuelType": {
+                        "type": "string"
+                    },
+                    "TransactionID": {
+                        "type": "string"
+                    },
+                    "BillIssuedDate": {
+                        "type": "string"
+                    },
+                    "Total": {
+                        "type": "string"
+                    },
+                    "Liters": {
+                        "type": "string"
+                    },
+                    "Price": {
+                        "type": "string"
+                    },
+                    "OptionUserDefined": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ATCGasLogIntegrationRequest": {
+                "type": "object",
+                "properties": {
+                    "cmd": {
+                        "type": "string"
+                    },
+                    "account": {
+                        "type": "string"
+                    },
+                    "username": {
+                        "type": "string"
+                    },
+                    "password": {
+                        "type": "string"
+                    },
+                    "time": {
+                        "type": "string"
+                    },
+                    "counter": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "price": {
+                        "type": "number"
+                    },
+                    "liter": {
+                        "type": "number"
+                    },
+                    "money": {
+                        "type": "number"
+                    },
+                    "pumpserial": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "fuel_id": {
+                        "type": "string"
+                    },
+                    "fuel_name": {
+                        "type": "string"
+                    },
+                    "lineserver_id": {
+                        "type": "string"
+                    },
+                    "pump_id": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ATCGasLogResponse": {
+                "type": "object",
+                "properties": {
+                    "ok": {
+                        "type": "boolean"
+                    },
+                    "result": {
+                        "type": "string"
+                    }
+                }
+            },
+            "MqttSubscribeRequest": {
+                "required": [
+                    "message",
+                    "topic"
+                ],
+                "type": "object",
+                "properties": {
+                    "topic": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GasLog": {
+                "type": "object",
+                "properties": {
+                    "creator": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "createTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updater": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "updateTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "type": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "typeDesc": {
+                        "type": "string"
+                    },
+                    "extId": {
+                        "type": "string"
+                    },
+                    "extTimestamp": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "normDate": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "normQuarter": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "centerUnitId": {
+                        "type": "string"
+                    },
+                    "deviceId": {
+                        "type": "string"
+                    },
+                    "quantity": {
+                        "type": "number"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "unitPrice": {
+                        "type": "number"
+                    },
+                    "image": {
+                        "type": "string"
+                    },
+                    "extInfo": {
+                        "type": "string"
+                    },
+                    "refId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "errorMessage": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "logKey": {
+                        "type": "string"
+                    },
+                    "normalizedName": {
+                        "type": "string"
+                    },
+                    "errorCreate": {
+                        "type": "string"
+                    },
+                    "normDateFromExtTime": {
+                        "type": "string",
+                        "format": "date-time",
+                        "writeOnly": true
+                    }
+                }
+            }
+        }
+    }
+}

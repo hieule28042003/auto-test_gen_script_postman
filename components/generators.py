@@ -14,95 +14,93 @@ def generate_pre_request_script(
     save_to_collection=False,
     collection_var_name=None
 ):
-    lines = ["// Pre-request Script - Tự động sinh bởi tool"]
+    lines = ["// Pre-request Script - Chống trùng dữ liệu (chỉ Positive case)"]
+    lines.append("// Tự động sinh bởi tool - Đã sửa lỗi trùng const ts/guid")
+    lines.append("")
 
     body_raw = row.get("body")
     if dynamic_configs and body_raw:
-        lines.append("// Thay thế giá trị động trong request body")
-        lines.append(
-            "let body = pm.request.body ? JSON.parse(pm.request.body.raw) : {};")
+        lines.append("// Parse body")
+        lines.append("let body = {};")
+        lines.append("try {")
+        lines.append("    if (pm.request.body && pm.request.body.raw) {")
+        lines.append("        body = JSON.parse(pm.request.body.raw);")
+        lines.append("    }")
+        lines.append("} catch (e) {")
+        lines.append("    console.log('Body không phải JSON hợp lệ');")
+        lines.append("}")
+        lines.append("")
 
+        # KHAI BÁO guid và ts CHỈ 1 LẦN DUY NHẤT
+        lines.append("// Khai báo guid và timestamp chỉ 1 lần")
+        lines.append("const guid = pm.variables.replaceIn('{{$guid}}');")
+        lines.append("const ts = pm.variables.replaceIn('{{$timestamp}}');")
+        lines.append("")
+
+        # Duyệt tất cả field được cấu hình dynamic
         for field, cfg in dynamic_configs.items():
             action = cfg["action"]
-            js_path = field.replace(".", "']['").replace("[", "'][")
+            js_path = field.replace(".", "['").replace("['[", "['").replace("]'", "']")  # hỗ trợ array
             if not js_path.startswith("["):
                 js_path = f"['{js_path}']"
 
             if action in ["Timestamp", "UUID", "Today", "Random ID", "Random"]:
-                var_name = f"random_{field.replace('.', '_').replace('[', '').replace(']', '')}"
-
                 if action == "Timestamp":
-                    lines.append(f"body{js_path} = Date.now();")
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
                 elif action == "UUID":
-                    lines.append(
-                        f"body{js_path} = pm.variables.replaceIn('{{$guid}}');")
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = guid;")
                 elif action == "Today":
-                    lines.append(
-                        f"body{js_path} = new Date().toISOString().split('T')[0];")
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = new Date().toISOString().split('T')[0];")
                 elif action == "Random ID":
-                    lines.append(
-                        f"const {var_name} = Math.random().toString(36).substring(2, 12);")
-                    lines.append(f"body{js_path} = {var_name};")
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = Math.random().toString(36).substring(2, 12);")
                 elif action == "Random":
                     if cfg["random_type"] == "String (custom ký tự)":
                         length = cfg.get("length", 10)
-                        lines.append(
-                            f"const {var_name} = Array({length}).fill(0).map(() => Math.random().toString(36)[2]).join('');")
-                        lines.append(f"body{js_path} = {var_name};")
+                        lines.append(f"if (body{js_path} !== undefined) {{")
+                        lines.append(f"    const randomStr = Array({length}).fill(0).map(() => Math.random().toString(36)[2]).join('');")
+                        lines.append(f"    body{js_path} = randomStr;")
+                        lines.append(f"}}")
                     elif cfg["random_type"] == "Number (1-1000)":
-                        lines.append(
-                            f"const {var_name} = Math.floor(Math.random() * 1000) + 1;")
-                        lines.append(f"body{js_path} = {var_name};")
+                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = Math.floor(Math.random() * 1000) + 1;")
                     elif cfg["random_type"] == "UUID":
-                        lines.append(
-                            f"const {var_name} = pm.variables.replaceIn('{{$guid}}');")
-                        lines.append(f"body{js_path} = {var_name};")
+                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = guid;")
                     elif cfg["random_type"] == "Timestamp":
-                        lines.append(f"const {var_name} = Date.now();")
-                        lines.append(f"body{js_path} = {var_name};")
+                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
 
-                if cfg.get("save_to_collection", True):
-                    var_name_custom = cfg.get("var_name", var_name)
-                    lines.append(
-                        f"pm.collectionVariables.set('{var_name_custom}', {var_name});")
-                else:
-                    lines.append(
-                        f"pm.environment.set('{var_name}', {var_name});")
+                # Đặc biệt: chống trùng phổ biến (code, email, name...)
+                lower_field = field.lower()
+                if "code" in lower_field or "taxcode" in lower_field:
+                    lines.append(f"if (body{js_path} !== undefined) {{")
+                    lines.append(f"    body{js_path} = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);")
+                    lines.append(f"}}")
+                elif "email" in lower_field:
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = 'test_' + ts + '@auto.com';")
+                elif "name" in lower_field or "buyername" in lower_field or "bankname" in lower_field:
+                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = (body{js_path} || '') + ' Auto ' + ts;")
 
-            elif action == "Lấy từ API khác":
-                lines.append(f"// Lấy từ {cfg['prev_tc']} → {cfg['path']}")
-                lines.append(
-                    f"body{js_path} = pm.environment.get('{cfg['var']}');")
+        lines.append("")
+        lines.append("// Cập nhật body mới")
+        lines.append("pm.request.body.update({")
+        lines.append("    mode: 'raw',")
+        lines.append("    raw: JSON.stringify(body)")
+        lines.append("});")
 
-        lines.append(
-            "pm.request.body.update({ mode: 'raw', raw: JSON.stringify(body) });")
-
+    # Header động (giữ nguyên như cũ)
     if header_configs:
         lines.append("")
         lines.append("// Thay đổi header động")
         for header_key, cfg in header_configs.items():
             action = cfg["action"]
             if action == "Lấy từ API khác":
-                lines.append(
-                    f"// Header {header_key} lấy từ {cfg['prev_tc']} → {cfg['path']}")
-                lines.append(
-                    f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.environment.get('{cfg['var']}') }});")
+                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.environment.get('{cfg['var']}') }});")
             elif action == "Timestamp":
-                lines.append(
-                    f"pm.request.headers.upsert({{ key: '{header_key}', value: Date.now().toString() }});")
+                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: Date.now().toString() }});")
             elif action == "UUID":
-                lines.append(
-                    f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.variables.replaceIn('{{$guid}}') }});")
+                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: guid }});")
 
-    if save_to_collection and collection_var_name:
-        lines.append("")
-        lines.append("// Lưu response vào collection variable")
-        lines.append(
-            f"pm.collectionVariables.set('{collection_var_name}', pm.response.json());")
-
-    if len(lines) == 1:
-        lines.append("// Không có thay đổi động nào")
-
+    if len(lines) <= 3:  # Chỉ có comment đầu
+        lines.append("// Không có cấu hình động nào")
+    
     return "\n".join(lines)
 
 
@@ -232,31 +230,42 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
     return "\n".join(lines)
 
 
-def generate_advanced_testcases_with_ai(request, response, api_key, model="gemini-3-pro-preview"):
-    """Gọi AI sinh 22 testcase – siêu bền vững với JSON bị cắt ngang"""
+def generate_advanced_testcases_with_ai(
+    request_info, 
+    response_info, 
+    api_key, 
+    model="gemini-3-pro-preview",
+    extra_prompt=""
+):
+    """
+    Sinh testcase bằng AI, hỗ trợ extra_prompt từ Swagger để tăng cường chất lượng
+    """
     if not api_key:
         return []
 
+    # Prompt cơ bản
     prompt = f"""
 Bạn là chuyên gia QA API chuyên tạo testcase chất lượng cao.
 
 REQUEST mẫu:
-- Method: {request['method']}
-- URL: {request['url']}
-- Headers: {json.dumps(request['headers'], indent=2, ensure_ascii=False)}
-- Body: {request['body_raw'] if request['body_raw'] else 'None'}
+- Method: {request_info['method']}
+- URL: {request_info['url']}
+- Headers: {json.dumps(request_info['headers'], indent=2, ensure_ascii=False)}
+- Body: {request_info['body_raw'] if request_info['body_raw'] else 'None'}
 
 RESPONSE mẫu (happy path):
-{json.dumps(response['response_json'], indent=4, ensure_ascii=False)}
+{json.dumps(response_info['response_json'], indent=4, ensure_ascii=False)}
 
-Status thành công: {response['status_code']}
+Status thành công: {response_info['status_code']}
 
-Hãy sinh đúng 22 testcase đa dạng:
+{extra_prompt}
+
+Hãy sinh đúng 18-22 testcase đa dạng:
 - Positive cases
 - Negative cases (400, 401, 422, 404, 500...)
-- Validation (required, type, length, format)
-- Boundary, special chars, emoji
-- Security attempts
+- Validation (required, type, length, format, min/max, enum)
+- Boundary, special chars, emoji, null, empty
+- Security attempts (nếu có trường nhạy cảm)
 - Missing optional fields
 
 TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
@@ -271,8 +280,6 @@ TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
     "expected_body": {{...}} hoặc null
   }}
 ]
-
-QUAN TRỌNG: JSON phải hợp lệ 100%, đóng ngoặc đúng, có dấu phẩy đúng chỗ.
 """
 
     try:
@@ -281,7 +288,7 @@ QUAN TRỌNG: JSON phải hợp lệ 100%, đóng ngoặc đúng, có dấu ph�
             payload = {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": {
-                    "temperature": 0.5,
+                    "temperature": 0.7,
                     "maxOutputTokens": 8192
                 }
             }
@@ -291,76 +298,67 @@ QUAN TRỌNG: JSON phải hợp lệ 100%, đóng ngoặc đúng, có dấu ph�
             payload = {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.6,
+                "temperature": 0.7,
                 "max_tokens": 6000
             }
-            headers = {"Authorization": f"Bearer {api_key}",
-                       "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         else:
             url = "https://api.openai.com/v1/chat/completions"
             payload = {
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.6,
+                "temperature": 0.7,
                 "max_tokens": 6000
             }
-            headers = {"Authorization": f"Bearer {api_key}",
-                       "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
         resp = requests.post(url, json=payload, headers=headers, timeout=150)
         if resp.status_code != 200:
             print(f"AI Error: {resp.status_code} - {resp.text}")
             return []
 
-        content = resp.json()["candidates"][0]["content"]["parts"][0]["text"] if "gemini" in model.lower(
-        ) else resp.json()["choices"][0]["message"]["content"]
+        content = resp.json()
+        if "gemini" in model.lower():
+            text = content["candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            text = content["choices"][0]["message"]["content"]
 
-        content = content.strip().strip("```json").strip("```").strip()
+        text = text.strip().strip("```json").strip("```").strip()
 
-        # Tìm vị trí bắt đầu của array [
-        start_idx = content.find('[')
-        if start_idx == -1:
-            print("Không tìm thấy array [")
+        # Extract JSON array
+        start = text.find('[')
+        if start == -1:
             return []
+        json_str = text[start:]
 
-        # Extract từ [ đến hết (hoặc đến khi hợp lệ)
-        json_str = content[start_idx:]
-
-        # Thử parse trực tiếp
         try:
-            testcases = json_lib.loads(json_str)
-            print(f"Parse thành công ngay: {len(testcases)} testcase")
+            testcases = json.loads(json_str)
             return testcases
-        except json_lib.JSONDecodeError as e:
-            print(f"Parse thất bại: {e}. Thử extract từng object...")
-
-        # Fallback: extract từng testcase hoàn chỉnh bằng cách đếm ngoặc
-        testcases = []
-        brace_count = 0
-        obj_start = None
-        for i, char in enumerate(json_str):
-            if char == '{':
-                if brace_count == 0:
-                    obj_start = i
-                brace_count += 1
-            elif char == '}':
-                brace_count -= 1
-                if brace_count == 0 and obj_start is not None:
-                    obj_str = json_str[obj_start:i+1]
-                    try:
-                        tc = json_lib.loads(obj_str)
-                        testcases.append(tc)
-                    except:
-                        pass
-                    obj_start = None
-
-        print(f"Extract được {len(testcases)} testcase từ response bị hỏng")
-        return testcases
+        except:
+            # Fallback extract từng object
+            testcases = []
+            brace_count = 0
+            obj_start = None
+            for i, char in enumerate(json_str):
+                if char == '{':
+                    if brace_count == 0:
+                        obj_start = i
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+                    if brace_count == 0 and obj_start is not None:
+                        obj_str = json_str[obj_start:i+1]
+                        try:
+                            tc = json.loads(obj_str)
+                            testcases.append(tc)
+                        except:
+                            pass
+                        obj_start = None
+            return testcases
 
     except Exception as e:
         print(f"Exception khi gọi AI: {e}")
         return []
-
 
 def generate_postman_collection(
     testcases,
@@ -533,3 +531,133 @@ def generate_postman_collection(
     }
 
     return collection
+
+# hàm gen testcase từ Swagger vào
+def generate_testcases_from_swagger(swagger_data, path, method_lower):
+    """
+    Sinh testcase từ OpenAPI schema cho một endpoint cụ thể
+    Trả về list testcase giống định dạng AI
+    """
+    testcases = []
+
+    if not swagger_data or 'paths' not in swagger_data:
+        return testcases
+
+    paths = swagger_data['paths']
+    if path not in paths:
+        return testcases
+
+    operation = paths[path].get(method_lower)
+    if not operation:
+        return testcases
+
+    # Helper để resolve $ref
+    def resolve_ref(ref):
+        if not ref.startswith("#/"):
+            return {}
+        parts = ref[2:].split("/")
+        current = swagger_data
+        for part in parts:
+            current = current.get(part, {})
+        return current
+
+    # Positive case
+    positive_case = {
+        "name": "Positive - Valid Request",
+        "description": "Gửi request hợp lệ với tất cả field required",
+        "type": "Positive",
+        "expected_status": 200,
+        "modified_request": {"body": {}, "headers": {}},
+        "expected_body": None
+    }
+
+    # Xử lý requestBody
+    request_body = operation.get("requestBody", {})
+    if request_body.get("required") and "content" in request_body:
+        content_types = request_body["content"]
+        if "application/json" in content_types:
+            schema = content_types["application/json"].get("schema", {})
+            if "$ref" in schema:
+                schema = resolve_ref(schema["$ref"])
+            elif "allOf" in schema:
+                # Giản lược: chỉ lấy phần properties đầu tiên
+                schema = schema["allOf"][0].get("properties", {}) if schema["allOf"] else {}
+
+            properties = schema.get("properties", {})
+            required_fields = schema.get("required", [])
+
+            body_example = {}
+            for prop_name, prop_schema in properties.items():
+                if "$ref" in prop_schema:
+                    prop_schema = resolve_ref(prop_schema["$ref"])
+
+                prop_type = prop_schema.get("type", "string")
+                format_ = prop_schema.get("format")
+                example = prop_schema.get("example")
+
+                if example is not None:
+                    value = example
+                elif prop_type == "string":
+                    value = "test_string" if prop_name not in ["email"] else "test@example.com"
+                elif prop_type == "integer" or format_ == "int32" or format_ == "int64":
+                    value = 1
+                elif prop_type == "number":
+                    value = 1.0
+                elif prop_type == "boolean":
+                    value = True
+                elif prop_type == "array":
+                    value = []
+                elif prop_type == "object":
+                    value = {}
+                else:
+                    value = "test"
+
+                body_example[prop_name] = value
+
+            positive_case["modified_request"]["body"] = body_example
+
+            # Negative: missing required fields
+            for field in required_fields:
+                if field in body_example:
+                    missing_case = {
+                        "name": f"Negative - Missing required field: {field}",
+                        "description": f"Thiếu trường bắt buộc {field}",
+                        "type": "Negative",
+                        "expected_status": 400,
+                        "modified_request": {"body": {k: v for k, v in body_example.items() if k != field}},
+                        "expected_body": None
+                    }
+                    testcases.append(missing_case)
+
+            # Negative: invalid type
+            for field, schema in properties.items():
+                prop_type = schema.get("type")
+                if prop_type in ["integer", "number"]:
+                    invalid_case = {
+                        "name": f"Negative - Invalid type for {field}",
+                        "description": f"Gửi chuỗi thay vì số cho {field}",
+                        "type": "Validation",
+                        "expected_status": 400,
+                        "modified_request": {"body": body_example.copy()},
+                        "expected_body": None
+                    }
+                    invalid_case["modified_request"]["body"][field] = "invalid_string"
+                    testcases.append(invalid_case)
+
+            # Boundary nếu có min/max
+            for field, schema in properties.items():
+                if "minimum" in schema or "maximum" in schema:
+                    boundary_case = {
+                        "name": f"Boundary - Out of range for {field}",
+                        "description": f"Giá trị ngoài giới hạn cho {field}",
+                        "type": "Validation",
+                        "expected_status": 400,
+                        "modified_request": {"body": body_example.copy()},
+                        "expected_body": None
+                    }
+                    min_val = schema.get("minimum", 0)
+                    boundary_case["modified_request"]["body"][field] = min_val - 1
+                    testcases.append(boundary_case)
+
+    testcases.insert(0, positive_case)  # Positive luôn ở đầu
+    return testcases

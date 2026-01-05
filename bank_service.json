@@ -1,0 +1,2432 @@
+{
+    "openapi": "3.0.1",
+    "info": {
+        "title": "Application API",
+        "description": "API documentation",
+        "contact": {},
+        "license": {},
+        "version": "0.0.1"
+    },
+    "servers": [
+        {
+            "url": "http://localhost:8603",
+            "description": "Generated server url"
+        }
+    ],
+    "paths": {
+        "/api/payment-integration/payment-gateway/update-payment-gateway/{comId}": {
+            "put": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "updatePaymentGateway",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RequestGatewayConfig"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/payment-gateway/update-payment-gateway-integration": {
+            "put": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "updatePaymentGateway_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdatePaymentIntegration"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/vcb/UpdateStatusTransaction": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "UpdateStatusTransaction",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateStatusTransactionRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UpdateStatusTransactionResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/vcb/UnlinkageVCBAccount": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "unlinkAccountTokenization",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UnlinkAccountTokenizationConnectRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UpdateStatusTransactionResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/vcb/LinkAccountTokenization": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "linkAccountTokenization",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LinkAccountTokenizationRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/LinkAccountTokenizationResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/vcb/AdviceEventPosting": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "adviceEventPosting",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AdviceEventPostingRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AdviceEventPostingResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/tcb-pay-invoice": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "handlePayInvoiceTCB",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TransactionNotificationRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TransactionNotificationResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/tcb-notify-registration-status": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "receiveOnboardingStatus",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OnboardingStatusRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": {
+                                        "type": "object"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/tcb-linkage-cancellation": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "cancelLinkAge",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancellationLinkAge"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CancelLinkAgeResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/pay-invoice": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "payInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PayInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PayInvoiceResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/get-invoice": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "getInvoice",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GetInvoiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GetInvoiceResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/gen-token": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "genToken",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GenTokenRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GenTokenResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank/basic-authen": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-resource"
+                ],
+                "operationId": "genTokenBankHub",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/LoginBankHub"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GenTokenResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank-hkd/pay-invoice": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-hkd-resource"
+                ],
+                "operationId": "payInvoice_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PayInvoiceHkdRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PayInvoiceResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/sds-bank-hkd/gen-token": {
+            "post": {
+                "tags": [
+                    "sds-bank-callback-hkd-resource"
+                ],
+                "operationId": "genToken_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GenTokenRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/GenTokenResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/register-merchant": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "registerMerchant",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommandRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/receive-reconciliation": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "receiveReconciliation",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommandRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/integrate-payment-devices": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "integratePaymentDevices",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IntegratePaymentDeviceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/create-qr": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "createQr",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommandRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/create-qr-batch": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "createQrBatch",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommandRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment/cancel-payment-service": {
+            "post": {
+                "tags": [
+                    "base-payment-resource"
+                ],
+                "operationId": "cancelPaymentService",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CommandRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/payment-gateway/save-payment-gateway": {
+            "post": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "savePaymentGateway",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BasePaymentGateway"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/payment-gateway/confirm-bidv-service": {
+            "post": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "confirmBIDVService",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ConfirmBIDVServiceWrapperRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/payment-gateway/cancel-bidv-service": {
+            "post": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "cancelBIDVService",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CancelServiceRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/refund": {
+            "post": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "refundOrder",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BaseRefundPaymentRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/create": {
+            "post": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "getPayment",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BaseBillPaymentIntegrationRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/cancel": {
+            "post": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "cancelPayment",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/BaseCancelPaymentRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/bao_kim/receive-result": {
+            "post": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "getBKResultPayment",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseBKTransactionSuccessResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/calculate-service-fee": {
+            "post": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "getServiceFee",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/export-excel-transaction": {
+            "post": {
+                "tags": [
+                    "base-payment-transaction-resource"
+                ],
+                "operationId": "getExcelTransaction",
+                "parameters": [
+                    {
+                        "name": "fromDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "toDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "paymentMethod",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "isCountAll",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "format": "byte"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/payment-gateway/get-payment-gateway/{comId}": {
+            "get": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "getPaymentGateway",
+                "parameters": [
+                    {
+                        "name": "comId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/page/transaction": {
+            "get": {
+                "tags": [
+                    "base-payment-transaction-resource"
+                ],
+                "operationId": "searchTransaction",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Zero-based page index (0..N)",
+                        "required": false,
+                        "schema": {
+                            "minimum": 0,
+                            "type": "integer",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "description": "The size of the page to be returned",
+                        "required": false,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer",
+                            "default": 20
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "name": "fromDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "toDate",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "keyword",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "paymentMethod",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "isCountAll",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "comId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/get-list": {
+            "get": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "getListPayment",
+                "parameters": [
+                    {
+                        "name": "object",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/order/payment/check": {
+            "get": {
+                "tags": [
+                    "base-payment-integration-resource"
+                ],
+                "operationId": "checkOrderPayment",
+                "parameters": [
+                    {
+                        "name": "billId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "transactionId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/get-transaction-with-code": {
+            "get": {
+                "tags": [
+                    "base-payment-transaction-resource"
+                ],
+                "operationId": "getListPendingTransaction",
+                "parameters": [
+                    {
+                        "name": "transactionCode",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/get-qr-transation": {
+            "get": {
+                "tags": [
+                    "base-payment-transaction-resource"
+                ],
+                "operationId": "getQrTransaction",
+                "parameters": [
+                    {
+                        "name": "billId",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/get-detail-transaction": {
+            "get": {
+                "tags": [
+                    "base-payment-transaction-resource"
+                ],
+                "operationId": "getListPendingTransaction_1",
+                "parameters": [
+                    {
+                        "name": "billId",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BaseResultDTO"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/payment-integration/get-company-name/{companyId}": {
+            "get": {
+                "tags": [
+                    "payment-gateway-management-resource"
+                ],
+                "operationId": "getCompanyNameAndOwner",
+                "parameters": [
+                    {
+                        "name": "companyId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompanyInfoResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "BasePaymentGatewayDTO": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paymentGateway": {
+                        "type": "string"
+                    },
+                    "paymentGatewayKey": {
+                        "type": "string"
+                    },
+                    "serviceId": {
+                        "type": "string"
+                    },
+                    "serviceCode": {
+                        "type": "string"
+                    },
+                    "ownerAccount": {
+                        "type": "string"
+                    },
+                    "amountMin": {
+                        "type": "number"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "accountNo": {
+                        "type": "string"
+                    },
+                    "accountName": {
+                        "type": "string"
+                    },
+                    "identity": {
+                        "type": "string"
+                    },
+                    "mobile": {
+                        "type": "string"
+                    },
+                    "partnerStoreName": {
+                        "type": "string"
+                    },
+                    "partnerMerchantName": {
+                        "type": "string"
+                    },
+                    "partnerMerchantId": {
+                        "type": "string"
+                    },
+                    "partnerStoreId": {
+                        "type": "string"
+                    },
+                    "partnerTerminalId": {
+                        "type": "string"
+                    },
+                    "expiredTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "qrString": {
+                        "type": "string"
+                    },
+                    "traceId": {
+                        "type": "string"
+                    },
+                    "virtualAccount": {
+                        "type": "string"
+                    },
+                    "address": {
+                        "type": "string"
+                    },
+                    "urlScheme": {
+                        "type": "string"
+                    },
+                    "oneTimeToken": {
+                        "type": "string"
+                    },
+                    "urlWeb": {
+                        "type": "string"
+                    },
+                    "linkDownloadVCBApp": {
+                        "type": "string"
+                    }
+                }
+            },
+            "RequestGatewayConfig": {
+                "type": "object",
+                "properties": {
+                    "paymentGatewayDefault": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paymentGateways": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/BasePaymentGatewayDTO"
+                        }
+                    }
+                }
+            },
+            "BaseResultDTO": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "object"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "boolean"
+                    },
+                    "data": {
+                        "type": "object"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "UpdatePaymentIntegration": {
+                "required": [
+                    "comId",
+                    "status"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "ResultDetail": {
+                "type": "object",
+                "properties": {
+                    "resCode": {
+                        "type": "string"
+                    },
+                    "resMessage": {
+                        "type": "string"
+                    }
+                }
+            },
+            "UpdateStatusTransactionRequest": {
+                "type": "object",
+                "properties": {
+                    "vcbRef": {
+                        "type": "string"
+                    },
+                    "partnerRefOrigin": {
+                        "type": "string"
+                    },
+                    "msgID": {
+                        "type": "string"
+                    },
+                    "requestTime": {
+                        "type": "string"
+                    },
+                    "resultDetail": {
+                        "$ref": "#/components/schemas/ResultDetail"
+                    }
+                }
+            },
+            "UpdateStatusTransactionResponse": {
+                "type": "object",
+                "properties": {
+                    "vcbRef": {
+                        "type": "string"
+                    },
+                    "resCode": {
+                        "type": "string"
+                    },
+                    "resMessage": {
+                        "type": "string"
+                    }
+                }
+            },
+            "UnlinkAccountTokenizationConnectRequest": {
+                "type": "object",
+                "properties": {
+                    "tokenString": {
+                        "type": "string"
+                    },
+                    "vcbRef": {
+                        "type": "string"
+                    },
+                    "msgID": {
+                        "type": "string"
+                    },
+                    "requestTime": {
+                        "type": "string"
+                    }
+                }
+            },
+            "LinkAccountTokenizationRequest": {
+                "type": "object",
+                "properties": {
+                    "tokenString": {
+                        "type": "string"
+                    },
+                    "customerCode": {
+                        "type": "string"
+                    },
+                    "partnerRefOrigin": {
+                        "type": "string"
+                    },
+                    "vcbRef": {
+                        "type": "string"
+                    },
+                    "msgID": {
+                        "type": "string"
+                    },
+                    "requestTime": {
+                        "type": "string"
+                    }
+                }
+            },
+            "LinkAccountTokenizationResponse": {
+                "type": "object",
+                "properties": {
+                    "vcbRef": {
+                        "type": "string"
+                    },
+                    "resCode": {
+                        "type": "string"
+                    },
+                    "resMessage": {
+                        "type": "string"
+                    }
+                }
+            },
+            "AdviceEventPostingRequest": {
+                "type": "object",
+                "properties": {
+                    "transTeller": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "transSequence": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "transAmount": {
+                        "type": "number"
+                    },
+                    "transContent": {
+                        "type": "string"
+                    },
+                    "postingTime": {
+                        "type": "string"
+                    },
+                    "postingType": {
+                        "type": "string"
+                    },
+                    "tokenString": {
+                        "type": "string"
+                    },
+                    "transReferenceNo": {
+                        "type": "string"
+                    },
+                    "msgID": {
+                        "type": "string"
+                    },
+                    "requestTime": {
+                        "type": "string"
+                    }
+                }
+            },
+            "AdviceEventPostingResponse": {
+                "type": "object",
+                "properties": {
+                    "transReferenceNo": {
+                        "type": "string"
+                    },
+                    "resCode": {
+                        "type": "string"
+                    },
+                    "resMessage": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Acct": {
+                "type": "object",
+                "properties": {
+                    "Id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "TP": {
+                        "$ref": "#/components/schemas/Tp"
+                    },
+                    "Prxy": {
+                        "$ref": "#/components/schemas/Prxy"
+                    }
+                }
+            },
+            "Amt": {
+                "type": "object",
+                "properties": {
+                    "Value": {
+                        "type": "number"
+                    },
+                    "Ccy": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Document": {
+                "type": "object",
+                "properties": {
+                    "NtfctnToRcv": {
+                        "$ref": "#/components/schemas/NtfctnToRcv"
+                    }
+                }
+            },
+            "GrpHdr": {
+                "type": "object",
+                "properties": {
+                    "CreDtTm": {
+                        "type": "string"
+                    },
+                    "MsgId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "HeaderRequest": {
+                "type": "object",
+                "properties": {
+                    "messageId": {
+                        "type": "string"
+                    },
+                    "createDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Id": {
+                "type": "object",
+                "properties": {
+                    "Othr": {
+                        "$ref": "#/components/schemas/Othr"
+                    }
+                }
+            },
+            "Itm": {
+                "type": "object",
+                "properties": {
+                    "Id": {
+                        "type": "string"
+                    },
+                    "EndToEndId": {
+                        "type": "string"
+                    },
+                    "Acct": {
+                        "$ref": "#/components/schemas/Acct"
+                    },
+                    "XpctdValDt": {
+                        "type": "string"
+                    },
+                    "RltdAcct": {
+                        "$ref": "#/components/schemas/RltdAcct"
+                    },
+                    "Amt": {
+                        "$ref": "#/components/schemas/Amt"
+                    },
+                    "Purp": {
+                        "$ref": "#/components/schemas/Purp"
+                    }
+                }
+            },
+            "Ntfctn": {
+                "type": "object",
+                "properties": {
+                    "Itm": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Itm"
+                        }
+                    }
+                }
+            },
+            "NtfctnToRcv": {
+                "type": "object",
+                "properties": {
+                    "GrpHdr": {
+                        "$ref": "#/components/schemas/GrpHdr"
+                    },
+                    "Ntfctn": {
+                        "$ref": "#/components/schemas/Ntfctn"
+                    }
+                }
+            },
+            "Othr": {
+                "type": "object",
+                "properties": {
+                    "Id": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Prxy": {
+                "type": "object",
+                "properties": {
+                    "Id": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "Purp": {
+                "type": "object",
+                "properties": {
+                    "Prtry": {
+                        "type": "string"
+                    }
+                }
+            },
+            "RequestData": {
+                "type": "object",
+                "properties": {
+                    "document": {
+                        "$ref": "#/components/schemas/Document"
+                    }
+                }
+            },
+            "RltdAcct": {
+                "type": "object",
+                "properties": {
+                    "Id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "Prxy": {
+                        "$ref": "#/components/schemas/Prxy"
+                    },
+                    "Tp": {
+                        "$ref": "#/components/schemas/Tp"
+                    },
+                    "Nm": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Tp": {
+                "type": "object",
+                "properties": {
+                    "Cd": {
+                        "type": "string"
+                    }
+                }
+            },
+            "TransactionNotificationRequest": {
+                "type": "object",
+                "properties": {
+                    "headerRequest": {
+                        "$ref": "#/components/schemas/HeaderRequest"
+                    },
+                    "requestData": {
+                        "$ref": "#/components/schemas/RequestData"
+                    }
+                }
+            },
+            "HeaderResponse": {
+                "type": "object",
+                "properties": {
+                    "messageId": {
+                        "type": "string"
+                    },
+                    "createDate": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ResponseStatus": {
+                "type": "object",
+                "properties": {
+                    "errorCode": {
+                        "type": "string"
+                    },
+                    "errorMessage": {
+                        "type": "string"
+                    }
+                }
+            },
+            "TransactionNotificationResponse": {
+                "type": "object",
+                "properties": {
+                    "headerResponse": {
+                        "$ref": "#/components/schemas/HeaderResponse"
+                    },
+                    "responseStatus": {
+                        "$ref": "#/components/schemas/ResponseStatus"
+                    }
+                }
+            },
+            "ConfirmData": {
+                "type": "object",
+                "properties": {
+                    "partnerTd": {
+                        "type": "string"
+                    },
+                    "traceId": {
+                        "type": "string"
+                    },
+                    "partnerMerchantId": {
+                        "type": "string"
+                    },
+                    "masterAccount": {
+                        "type": "string"
+                    },
+                    "tcbMerchantId": {
+                        "type": "string"
+                    },
+                    "tcbMerchantName": {
+                        "type": "string"
+                    },
+                    "stores": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Store"
+                        }
+                    }
+                }
+            },
+            "ConfirmStatus": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    }
+                }
+            },
+            "OnboardingStatusRequest": {
+                "type": "object",
+                "properties": {
+                    "headerRequest": {
+                        "$ref": "#/components/schemas/HeaderRequest"
+                    },
+                    "requestDocument": {
+                        "$ref": "#/components/schemas/RequestDocument"
+                    }
+                }
+            },
+            "RequestDocument": {
+                "type": "object",
+                "properties": {
+                    "confirmStatus": {
+                        "$ref": "#/components/schemas/ConfirmStatus"
+                    },
+                    "confirmData": {
+                        "$ref": "#/components/schemas/ConfirmData"
+                    }
+                }
+            },
+            "Store": {
+                "type": "object",
+                "properties": {
+                    "partnerStoreId": {
+                        "type": "string"
+                    },
+                    "tcbStoreId": {
+                        "type": "string"
+                    },
+                    "tcbStoreName": {
+                        "type": "string"
+                    },
+                    "terminals": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Terminal"
+                        }
+                    }
+                }
+            },
+            "Terminal": {
+                "type": "object",
+                "properties": {
+                    "partnerTerminalId": {
+                        "type": "string"
+                    },
+                    "tcbTerminalId": {
+                        "type": "string"
+                    },
+                    "virtualAccountNo": {
+                        "type": "string"
+                    },
+                    "virtualAccountName": {
+                        "type": "string"
+                    },
+                    "qrData": {
+                        "type": "string"
+                    }
+                }
+            },
+            "CancellationLinkAge": {
+                "type": "object",
+                "properties": {
+                    "headerRequest": {
+                        "$ref": "#/components/schemas/HeaderRequest"
+                    },
+                    "requestDocument": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/RequestDocument"
+                        }
+                    }
+                }
+            },
+            "CancelLinkAgeResponse": {
+                "type": "object",
+                "properties": {
+                    "headerResponse": {
+                        "$ref": "#/components/schemas/HeaderResponse"
+                    },
+                    "responseStatus": {
+                        "$ref": "#/components/schemas/ResponseStatus"
+                    },
+                    "responseFail": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ResponseFail"
+                        }
+                    }
+                }
+            },
+            "ResponseFail": {
+                "type": "object",
+                "properties": {
+                    "partnerMerchantId": {
+                        "type": "string"
+                    },
+                    "tcbMerchantId": {
+                        "type": "string"
+                    },
+                    "tcbStoreId": {
+                        "type": "string"
+                    },
+                    "partnerStoreId": {
+                        "type": "string"
+                    },
+                    "tcbTerminalId": {
+                        "type": "string"
+                    },
+                    "partnerTerminalId": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PayInvoiceRequest": {
+                "type": "object",
+                "properties": {
+                    "transId": {
+                        "type": "string"
+                    },
+                    "transDate": {
+                        "type": "string"
+                    },
+                    "billID": {
+                        "type": "string"
+                    },
+                    "amount": {
+                        "type": "string"
+                    },
+                    "serviceID": {
+                        "type": "string"
+                    },
+                    "checkSum": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "merchantId": {
+                        "type": "string"
+                    },
+                    "transBidv": {
+                        "type": "string"
+                    },
+                    "remark": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PayInvoiceResponse": {
+                "type": "object",
+                "properties": {
+                    "result_code": {
+                        "type": "string"
+                    },
+                    "result_desc": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GetInvoiceRequest": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "serviceID": {
+                        "type": "string"
+                    },
+                    "checkSum": {
+                        "type": "string"
+                    }
+                }
+            },
+            "Data": {
+                "type": "object",
+                "properties": {
+                    "billId": {
+                        "type": "string"
+                    },
+                    "amount": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GetInvoiceResponse": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string"
+                    },
+                    "customerName": {
+                        "type": "string"
+                    },
+                    "customerAddr": {
+                        "type": "string"
+                    },
+                    "data": {
+                        "$ref": "#/components/schemas/Data"
+                    },
+                    "result_code": {
+                        "type": "string"
+                    },
+                    "result_desc": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GenTokenRequest": {
+                "type": "object",
+                "properties": {
+                    "serviceID": {
+                        "type": "string"
+                    },
+                    "merchantID": {
+                        "type": "string"
+                    }
+                }
+            },
+            "GenTokenResponse": {
+                "type": "object",
+                "properties": {
+                    "token": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    }
+                }
+            },
+            "LoginBankHub": {
+                "type": "object",
+                "properties": {
+                    "username": {
+                        "type": "string"
+                    },
+                    "password": {
+                        "type": "string"
+                    }
+                }
+            },
+            "PayInvoiceHkdRequest": {
+                "type": "object",
+                "properties": {
+                    "trans_id": {
+                        "type": "string"
+                    },
+                    "trans_bidv": {
+                        "type": "string"
+                    },
+                    "trans_date": {
+                        "type": "string"
+                    },
+                    "bill_id": {
+                        "type": "string"
+                    },
+                    "amount": {
+                        "type": "string"
+                    },
+                    "service_id": {
+                        "type": "string"
+                    },
+                    "merchant_id": {
+                        "type": "string"
+                    },
+                    "remark": {
+                        "type": "string"
+                    },
+                    "checksum": {
+                        "type": "string"
+                    }
+                }
+            },
+            "CommandRequest": {
+                "required": [
+                    "payload",
+                    "paymentMethod"
+                ],
+                "type": "object",
+                "properties": {
+                    "paymentMethod": {
+                        "type": "string",
+                        "enum": [
+                            "TCB",
+                            "BIDV",
+                            "VCB"
+                        ]
+                    },
+                    "payload": {
+                        "$ref": "#/components/schemas/JsonNode"
+                    }
+                }
+            },
+            "JsonNode": {
+                "type": "object"
+            },
+            "IntegratePaymentDeviceRequest": {
+                "required": [
+                    "snDevice"
+                ],
+                "type": "object",
+                "properties": {
+                    "deviceName": {
+                        "type": "string"
+                    },
+                    "snDevice": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
+            "BasePaymentGateway": {
+                "type": "object",
+                "properties": {
+                    "creator": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "createTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updater": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "updateTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "id": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paymentGateway": {
+                        "type": "string"
+                    },
+                    "paymentGatewayKey": {
+                        "type": "string"
+                    },
+                    "amountMin": {
+                        "type": "number"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "accountInfo": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "traceId": {
+                        "type": "string"
+                    },
+                    "expiredTime": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "paymentGatewayKey2": {
+                        "type": "string"
+                    },
+                    "paymentGatewayKey3": {
+                        "type": "string"
+                    },
+                    "staticQr": {
+                        "type": "string"
+                    },
+                    "dataInfo": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ConfirmBIDVServiceWrapperRequest": {
+                "type": "object",
+                "properties": {
+                    "request": {
+                        "$ref": "#/components/schemas/ConfirmBidvServiceRequest"
+                    },
+                    "gatewayConfig": {
+                        "$ref": "#/components/schemas/RequestGatewayConfig"
+                    }
+                }
+            },
+            "ConfirmBidvServiceRequest": {
+                "type": "object",
+                "properties": {
+                    "otp": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "accountNo": {
+                        "type": "string"
+                    },
+                    "accountName": {
+                        "type": "string"
+                    },
+                    "identity": {
+                        "type": "string"
+                    },
+                    "mobile": {
+                        "type": "string"
+                    }
+                }
+            },
+            "CancelServiceRequest": {
+                "required": [
+                    "comId"
+                ],
+                "type": "object",
+                "properties": {
+                    "comId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    }
+                }
+            },
+            "BaseRefundPaymentRequest": {
+                "type": "object",
+                "properties": {
+                    "billId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "transactionId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "billPaymentId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "amount": {
+                        "type": "number"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                }
+            },
+            "BaseBillPaymentIntegrationRequest": {
+                "type": "object",
+                "properties": {
+                    "billId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalAmount": {
+                        "type": "number"
+                    },
+                    "paymentMethod": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                }
+            },
+            "BaseCancelPaymentRequest": {
+                "type": "object",
+                "properties": {
+                    "transactionId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "billId": {
+                        "type": "integer",
+                        "format": "int32"
+                    }
+                }
+            },
+            "BaseBKTransactionSuccessResponse": {
+                "type": "object",
+                "properties": {
+                    "err_code": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    }
+                }
+            },
+            "CompanyInfoResponse": {
+                "type": "object",
+                "properties": {
+                    "partnerMerchantName": {
+                        "type": "string"
+                    },
+                    "partnerStoreName": {
+                        "type": "string"
+                    },
+                    "infoData": {
+                        "type": "string"
+                    },
+                    "companyOwnerId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "companyId": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "partnerMerchantId": {
+                        "type": "string"
+                    },
+                    "partnerStoreId": {
+                        "type": "string"
+                    },
+                    "partnerTerminalId": {
+                        "type": "string"
+                    },
+                    "address": {
+                        "type": "string"
+                    }
+                }
+            }
+        }
+    }
+}
