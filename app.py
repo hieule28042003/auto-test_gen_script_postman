@@ -194,57 +194,68 @@ with tab2:
 
     # --------------------- Paste cURL ---------------------
     curl_input = st.text_area(
-        "Paste cURL command vào đây (nếu muốn import tự động)",
+        "## Paste cURL command vào đây (sau khi paste, ấn ra ngoài để tự động parse)",
         height=150,
         key="curl_input_area",
-        placeholder="curl 'https://api.example.com/...' -H 'Authorization: Bearer ...' ..."
+        placeholder="curl 'https://app.easypos.vn/...' -H 'Authorization: Bearer ...' ..."
     )
 
-    if st.button("Parse cURL & Fill Editor", type="primary", key="parse_fill_btn"):
-        if curl_input.strip():
-            try:
-                parsed = parse_curl_command(curl_input)
+    # TỰ ĐỘNG PARSE KHI CURL_INPUT THAY ĐỔI (không cần nút)
+    if curl_input.strip() and curl_input.strip() != st.session_state.get("last_curl_input", ""):
+        try:
+            parsed = parse_curl_command(curl_input)
 
-                # Tách query params từ URL nếu có
-                base_url = parsed["url"]
-                query_params = {}
-                if "?" in parsed["url"]:
-                    base_url, query_str = parsed["url"].split("?", 1)
-                    from urllib.parse import parse_qs
-                    parsed_qs = parse_qs(query_str)
-                    query_params = {k: v[0] if len(v) == 1 else v for k, v in parsed_qs.items()}
+            # Tách query params từ URL nếu có
+            base_url = parsed["url"]
+            query_params = {}
+            if "?" in parsed["url"]:
+                base_url, query_str = parsed["url"].split("?", 1)
+                from urllib.parse import parse_qs
+                parsed_qs = parse_qs(query_str)
+                query_params = {k: v[0] if len(v) == 1 else v for k, v in parsed_qs.items()}
 
-                st.session_state.editor = {
-                    "method": parsed["method"],
-                    "url": base_url,
-                    "query_params": query_params,
-                    "headers": parsed["headers"].copy(),
-                    "body_type": parsed.get("body_type", "none")
-                }
+            st.session_state.editor = {
+                "method": parsed["method"],
+                "url": base_url,
+                "query_params": query_params,
+                "headers": parsed["headers"].copy(),
+                "body_type": parsed.get("body_type", "none")
+            }
 
-                if parsed.get("formdata"):
-                    st.session_state.editor["body_formdata"] = parsed["formdata"]
-                    st.session_state.editor["body_type"] = "form-data"
-                elif parsed.get("urlencoded"):
-                    st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
-                    st.session_state.editor["body_type"] = "urlencoded"
-                elif parsed.get("json") is not None:
-                    st.session_state.editor["body_raw"] = json.dumps(parsed["json"], ensure_ascii=False, indent=2)
-                    st.session_state.editor["body_type"] = "raw"
-                elif parsed.get("data"):
-                    st.session_state.editor["body_raw"] = parsed["data"]
-                    st.session_state.editor["body_type"] = "raw"
+            if parsed.get("formdata"):
+                st.session_state.editor["body_formdata"] = parsed["formdata"]
+                st.session_state.editor["body_type"] = "form-data"
+            elif parsed.get("urlencoded"):
+                st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
+                st.session_state.editor["body_type"] = "urlencoded"
+            elif parsed.get("json") is not None:
+                st.session_state.editor["body_raw"] = json.dumps(parsed["json"], ensure_ascii=False, indent=2)
+                st.session_state.editor["body_type"] = "raw"
+            elif parsed.get("data"):
+                st.session_state.editor["body_raw"] = parsed["data"]
+                st.session_state.editor["body_type"] = "raw"
 
-                if "editor_version" not in st.session_state:
-                    st.session_state.editor_version = 0
-                st.session_state.editor_version += 1
+            # Tăng version để trigger rerun các widget
+            if "editor_version" not in st.session_state:
+                st.session_state.editor_version = 0
+            st.session_state.editor_version += 1
 
-                st.success("Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Lỗi khi parse cURL: {e}")
-        else:
-            st.warning("Vui lòng paste một lệnh cURL hợp lệ")
+            # Lưu lại curl hiện tại để tránh parse lặp
+            st.session_state.last_curl_input = curl_input.strip()
+
+            st.success("✅ Parse cURL thành công! Dữ liệu đã được điền tự động 🟢")
+            st.rerun()
+
+        except Exception as e:
+            st.error(f"Lỗi khi parse cURL: {e}")
+            # Nếu lỗi, vẫn lưu lại để tránh loop vô tận
+            st.session_state.last_curl_input = curl_input.strip()
+
+    elif not curl_input.strip():
+        # Nếu ô trống → có thể reset (tùy bạn)
+        if st.session_state.get("last_curl_input"):
+            st.session_state.last_curl_input = ""
+            st.info("Ô cURL đã trống → sẵn sàng paste lệnh mới")
 
     # --------------------- Request Editor giống Postman ---------------------
     st.markdown("### Request Editor")
@@ -774,8 +785,8 @@ with tab2:
 
             with st.expander(f"{tc_name} - {tc_desc}", expanded=False):
                 st.write("**Expected Status:**",
-                         f"<span style='color: {'green' if tc.get('expected_status', 200) == 200 else 'red'}; font-weight: bold;'>{tc.get('expected_status', 'Unknown')}</span>",
-                         unsafe_allow_html=True)
+                            f"<span style='color: {'green' if tc.get('expected_status', 200) == 200 else 'red'}; font-weight: bold;'>{tc.get('expected_status', 'Unknown')}</span>",
+                            unsafe_allow_html=True)
 
                 modified_req = tc.get("modified_request", {})
                 if modified_req:
@@ -800,7 +811,7 @@ with tab2:
 
                     # Gen cURL hoàn chỉnh
                     curl_parts = ["curl -X",
-                                  st.session_state.editor["method"].upper()]
+                                    st.session_state.editor["method"].upper()]
                     curl_parts.append(f"'{st.session_state.editor['url']}'")
                     for h_key, h_val in full_headers.items():
                         escaped_val = str(h_val).replace("'", "'\\''")
@@ -871,26 +882,72 @@ with tab2:
                     f"✅ Đã tạo xong Collection với {num_cases} request! Import vào Postman và chạy ngay.")
                 st.balloons()
 
-    # ====================== CẤU HÌNH THỦ CÔNG & SCRIPT CŨ ======================
-    st.subheader("Cấu hình thủ công & Generate Script")
-    body_raw_dummy = st.session_state.editor.get(
-        "json") or st.session_state.editor.get("data") or ""
+    # # ====================== CẤU HÌNH THỦ CÔNG & SCRIPT CŨ ======================
+    # st.subheader("Cấu hình thủ công & Generate Script")
+    # body_raw_dummy = st.session_state.editor.get(
+    #     "json") or st.session_state.editor.get("data") or ""
+    # row_dummy = {"body": body_raw_dummy}
+
+    # render_dynamic_config(row_dummy, body_raw_dummy,
+    #                         "json", "cURL", pd.DataFrame())
+    # render_assertion_ui(row_dummy, st.session_state.get(
+    #     "curl_response_json"), 200, prefix="curl")
+
+    # assertions_current = st.session_state.get("assertions_curl", {})
+    # if assertions_current:
+    #     st.subheader("📜 Postman Scripts (từ assertion thủ công)")
+    #     pre_script = generate_pre_request_script(
+    #         row_dummy, st.session_state.dynamic_configs, st.session_state.header_configs)
+    #     st.markdown("### Pre-request Script")
+    #     st.code(pre_script, language="javascript")
+
+    #     test_script = generate_postman_test(
+    #         assertions_current, st.session_state.get("selected_status_curl", 200))
+    #     st.markdown("### Test Script")
+    #     st.code(test_script, language="javascript")
+    
+    # ====================== CẤU HÌNH THỦ CÔNG & GENERATE SCRIPT ======================
+    st.subheader("🔧 Cấu hình thủ công & Generate Postman Script")
+
+    body_raw_dummy = st.session_state.editor.get("body_raw", "")
     row_dummy = {"body": body_raw_dummy}
 
-    render_dynamic_config(row_dummy, body_raw_dummy,
-                          "json", "cURL", pd.DataFrame())
-    render_assertion_ui(row_dummy, st.session_state.get(
-        "curl_response_json"), 200, prefix="curl")
+    render_dynamic_config(row_dummy, body_raw_dummy, "json", "cURL", pd.DataFrame())
+    render_assertion_ui(row_dummy, st.session_state.get("curl_response_json"), 200, prefix="curl")
 
-    assertions_current = st.session_state.get("assertions_curl", {})
-    if assertions_current:
-        st.subheader("📜 Postman Scripts (từ assertion thủ công)")
-        pre_script = generate_pre_request_script(
-            row_dummy, st.session_state.dynamic_configs, st.session_state.header_configs)
+    # Luôn hiển thị Pre-request Script
+    pre_script = generate_pre_request_script(
+        row_dummy,
+        st.session_state.dynamic_configs,
+        st.session_state.header_configs
+    )
+
+    if "let body =" in pre_script or "pm.request.headers.upsert" in pre_script:
         st.markdown("### Pre-request Script")
         st.code(pre_script, language="javascript")
+        st.download_button(
+            "⬇️ Tải Pre-request Script",
+            pre_script,
+            file_name="pre_request_curl.js",
+            mime="text/javascript"
+        )
+    else:
+        st.info("Chưa có giá trị động nào được cấu hình → Pre-request Script trống")
 
+    # Test Script
+    assertions_current = st.session_state.get("assertions_curl", {})
+    if assertions_current:
         test_script = generate_postman_test(
-            assertions_current, st.session_state.get("selected_status_curl", 200))
+            assertions_current,
+            st.session_state.get("selected_status_curl", 200)
+        )
         st.markdown("### Test Script")
         st.code(test_script, language="javascript")
+        st.download_button(
+            "⬇️ Tải Test Script",
+            test_script,
+            file_name="test_curl.js",
+            mime="text/javascript"
+        )
+    else:
+        st.info("Chưa có assertion nào → Test Script trống")
