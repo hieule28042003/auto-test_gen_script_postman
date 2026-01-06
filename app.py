@@ -59,7 +59,7 @@ st.set_page_config(page_title="API Testcase → Postman Script Generator", layou
 st.title("API Testcase → Postman Script Generator")
 
 # ====================== TỰ ĐỘNG DETECT SERVICE TỪ SWAGGER FILES ======================
-st.markdown("### 📂 Tự động detect service từ Swagger JSON")
+# st.markdown("### 📂 Tự động detect service từ Swagger JSON")
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 json_files = [f for f in os.listdir(current_dir) if f.lower().endswith('.json') and "collection" not in f.lower()]
@@ -380,7 +380,7 @@ with tab2:
     #     st.info("🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
 
     # --------------------- Nút Clear Editor ---------------------
-    if st.button("🗑️ Xóa dữ liệu cũ", type="secondary", key="clear_editor_btn"):
+    if st.button("🗑️ Xóa dữ liệu cũ",  type="primary", key="clear_editor_btn"):
         st.session_state.editor = {
             "method": "GET",
             "url": "",
@@ -469,7 +469,7 @@ with tab2:
             "URL",
             value=st.session_state.editor["url"],
             key=f"url_{st.session_state.editor_version}",
-            placeholder="https://api.example.com/api/users"
+            placeholder="https://app.easypos.vn/api/users"
         )
 
     with col_send:
