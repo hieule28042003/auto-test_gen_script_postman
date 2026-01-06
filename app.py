@@ -65,7 +65,7 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 json_files = [f for f in os.listdir(current_dir) if f.lower().endswith('.json') and "collection" not in f.lower()]
 
 if json_files:
-    st.info(f"🔍 Tìm thấy **{len(json_files)} service Swagger JSON** → Tool sẽ tự động chọn đúng service dựa trên URL bạn paste!")
+    # st.info(f"🔍 Tìm thấy **{len(json_files)} service Swagger JSON** → Tool sẽ tự động chọn đúng service dựa trên URL bạn paste!")
 
     all_swagger = {}
     for file in json_files:
@@ -303,8 +303,8 @@ with tab2:
     st.subheader("Paste cURL hoặc Chỉnh sửa Thủ công")
 
         # === HIỂN THỊ TRẠNG THÁI SWAGGER VÀ SCHEMA ĐẸP ===
-    if st.session_state.get("swagger_data"):
-        st.success(f"🟢 **Đã load Swagger từ file: {st.session_state.swagger_file}** → AI sẽ dùng schema để sinh testcase chính xác hơn!")
+    # if st.session_state.get("swagger_data"):
+    #     st.success(f"🟢 **Đã load Swagger từ file: {st.session_state.swagger_file}** → AI sẽ dùng schema để sinh testcase chính xác hơn!")
         
         # with st.expander("🔍 Xem chi tiết Swagger Schema của endpoint này", expanded=True):
         #     swagger = st.session_state.swagger_data
@@ -374,13 +374,13 @@ with tab2:
         #     if not found:
         #         st.warning("Không tìm thấy operation chính xác cho endpoint này trong Swagger. Có thể do basePath hoặc path template khác nhau.")
         #         st.caption("AI vẫn dùng toàn bộ schema của service để sinh testcase.")
-    elif st.session_state.all_swagger_files:
-        st.info(f"🔍 Đang chờ chạy API để detect... (Có {len(st.session_state.all_swagger_files)} file Swagger sẵn sàng)")
-    else:
-        st.info("🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+    # elif st.session_state.all_swagger_files:
+    #     st.info(f"🔍 Đang chờ chạy API để detect... (Có {len(st.session_state.all_swagger_files)} file Swagger sẵn sàng)")
+    # else:
+    #     st.info("🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
 
     # --------------------- Nút Clear Editor ---------------------
-    if st.button("🗑️ Clear Editor (xóa sạch dữ liệu cũ)", type="secondary", key="clear_editor_btn"):
+    if st.button("🗑️ Xóa dữ liệu cũ", type="secondary", key="clear_editor_btn"):
         st.session_state.editor = {
             "method": "GET",
             "url": "",
@@ -766,23 +766,24 @@ with tab2:
 
     # --------------------- Response ---------------------
     st.markdown("---")
-    if "curl_response" in st.session_state:
+    if "curl_response" in st.session_state and st.session_state.curl_response is not None:
         response = st.session_state.curl_response
         st.markdown("### 📩 Response")
         col_status, col_time = st.columns([2, 3])
         with col_status:
             st.metric("Status Code", response.status_code)
         with col_time:
-            st.caption(f"Time: {response.elapsed.total_seconds():.2f}s")
+            elapsed = response.elapsed.total_seconds()
+            st.caption(f"Time: {elapsed:.2f}s")
 
         st.markdown("### Response Body")
         if "curl_response_json" in st.session_state:
-            if st.session_state.is_json_response:
+            if st.session_state.get("is_json_response", False):
                 st.json(st.session_state.curl_response_json)
             else:
                 st.code(st.session_state.curl_response_json, language=None)
         else:
-            st.info("Chưa có response. Hãy bấm **Send** để thực thi request.")
+            st.info("Response body rỗng hoặc chưa parse được")
     else:
         st.info("Bấm **Send** để xem response.")
 
