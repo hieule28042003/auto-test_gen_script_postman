@@ -409,46 +409,69 @@ def generate_postman_collection(
             "options": {"raw": {"language": "json"}}
         } if body_raw else {"mode": "raw", "raw": ""}
 
-        # === PRE-REQUEST CHỐNG TRÙNG – CHỈ CHO POSITIVE CASE ===
+                # === PRE-REQUEST CHỐNG TRÙNG – CHỈ CHO POSITIVE CASE (ĐÃ SỬA LỖI TRÙNG BIẾN) ===
         pre_request_lines = []
         tc_type = tc.get("type", "").lower()
 
-        if "positive" in tc_type:
+        if "positive" in tc_type and body_raw:
             pre_request_lines = [
-                "// Pre-request Script - Chống trùng dữ liệu (chỉ Positive case)"]
-            has_dynamic = False
-            if body_raw:
-                pre_request_lines += [
-                    "let body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};", ""]
-                for key in body_raw.keys():
-                    lower_key = key.lower()
-                    if any(k in lower_key for k in ["code", "name", "title", "email", "phone", "username"]):
-                        has_dynamic = True
-                        if "code" in lower_key:
-                            pre_request_lines += [
-                                "const guid = pm.variables.replaceIn('{{$guid}}');",
-                                "const ts = pm.variables.replaceIn('{{$timestamp}}');",
-                                f"body['{key}'] = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);",
-                                ""
-                            ]
-                        elif "name" in lower_key or "title" in lower_key:
-                            pre_request_lines += [
-                                "const ts = pm.variables.replaceIn('{{$timestamp}}');",
-                                f"body['{key}'] = (body['{key}'] || '') + ' Auto ' + ts;",
-                                ""
-                            ]
-                        elif "email" in lower_key or "username" in lower_key:
-                            pre_request_lines += [
-                                "const ts = pm.variables.replaceIn('{{$timestamp}}');",
-                                f"body['{key}'] = 'test_' + ts + '@auto.com';",
-                                ""
-                            ]
-                if has_dynamic:
+                "// Pre-request Script - Chống trùng dữ liệu (chỉ Positive case)",
+                "// Tự động sinh - Đã sửa lỗi trùng biến ts/guid",
+                "",
+                "let body = {};",
+                "try {",
+                "    body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};",
+                "} catch (e) {",
+                "    console.log('Body không phải JSON hợp lệ');",
+                "}",
+                "",
+                "// Khai báo guid và ts CHỈ 1 LẦN",
+                "const guid = pm.variables.replaceIn('{{$guid}}');",
+                "const ts = pm.variables.replaceIn('{{$timestamp}}');",
+                ""
+            ]
+
+            has_change = False
+            for key in body_raw.keys():
+                lower_key = key.lower()
+                if "code" in lower_key or "taxcode" in lower_key:
+                    has_change = True
                     pre_request_lines += [
-                        "pm.request.body.update({ mode: 'raw', raw: JSON.stringify(body) });", ""]
+                        f"if (body['{key}'] !== undefined) {{",
+                        f"    body['{key}'] = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);",
+                        f"}}",
+                        ""
+                    ]
+                elif any(k in lower_key for k in ["name", "title", "buyername", "bankname"]):
+                    has_change = True
+                    pre_request_lines += [
+                        f"if (body['{key}'] !== undefined) {{",
+                        f"    body['{key}'] = (body['{key}'] || '') + ' Auto ' + ts;",
+                        f"}}",
+                        ""
+                    ]
+                elif any(k in lower_key for k in ["email", "username"]):
+                    has_change = True
+                    pre_request_lines += [
+                        f"if (body['{key}'] !== undefined) {{",
+                        f"    body['{key}'] = 'test_' + ts + '@auto.com';",
+                        f"}}",
+                        ""
+                    ]
+
+            if has_change:
+                pre_request_lines += [
+                    "// Cập nhật body mới",
+                    "pm.request.body.update({",
+                    "    mode: 'raw',",
+                    "    raw: JSON.stringify(body)",
+                    "});"
+                ]
+            else:
+                pre_request_lines = ["// Không có field cần chống trùng → Pre-request trống"]
+
         else:
-            pre_request_lines = [
-                "// Negative/Validation case - Giữ nguyên body để gây lỗi đúng"]
+            pre_request_lines = ["// Negative/Validation case - Giữ nguyên body để gây lỗi đúng"]
 
         pre_request_script = [{"listen": "prerequest", "script": {
             "exec": pre_request_lines, "type": "text/javascript"}}] if pre_request_lines else []

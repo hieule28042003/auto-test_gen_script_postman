@@ -309,3 +309,19 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
         }
 
     return parts if parts else None
+
+# Hàm resolve $ref trong Swagger/OpenAPI
+def resolve_ref(obj, swagger_data):
+    if isinstance(obj, dict) and "$ref" in obj:
+        ref_path = obj["$ref"]
+        if ref_path.startswith("#/"):
+            parts = ref_path[2:].split("/")
+            current = swagger_data
+            for part in parts:
+                current = current.get(part, {})
+            return current  # Trả về schema thực tế
+    if isinstance(obj, dict):
+        return {k: resolve_ref(v, swagger_data) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [resolve_ref(item, swagger_data) for item in obj]
+    return obj
