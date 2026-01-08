@@ -1,5 +1,8 @@
 # components/generators.py
+from asyncio import subprocess
 import json
+import os
+import tempfile
 import uuid
 import time
 import json as json_lib
@@ -40,43 +43,55 @@ def generate_pre_request_script(
         # Duyệt tất cả field được cấu hình dynamic
         for field, cfg in dynamic_configs.items():
             action = cfg["action"]
-            js_path = field.replace(".", "['").replace("['[", "['").replace("]'", "']")  # hỗ trợ array
+            js_path = field.replace(".", "['").replace(
+                "['[", "['").replace("]'", "']")  # hỗ trợ array
             if not js_path.startswith("["):
                 js_path = f"['{js_path}']"
 
             if action in ["Timestamp", "UUID", "Today", "Random ID", "Random"]:
                 if action == "Timestamp":
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
                 elif action == "UUID":
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = guid;")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = guid;")
                 elif action == "Today":
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = new Date().toISOString().split('T')[0];")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = new Date().toISOString().split('T')[0];")
                 elif action == "Random ID":
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = Math.random().toString(36).substring(2, 12);")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = Math.random().toString(36).substring(2, 12);")
                 elif action == "Random":
                     if cfg["random_type"] == "String (custom ký tự)":
                         length = cfg.get("length", 10)
                         lines.append(f"if (body{js_path} !== undefined) {{")
-                        lines.append(f"    const randomStr = Array({length}).fill(0).map(() => Math.random().toString(36)[2]).join('');")
+                        lines.append(
+                            f"    const randomStr = Array({length}).fill(0).map(() => Math.random().toString(36)[2]).join('');")
                         lines.append(f"    body{js_path} = randomStr;")
                         lines.append(f"}}")
                     elif cfg["random_type"] == "Number (1-1000)":
-                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = Math.floor(Math.random() * 1000) + 1;")
+                        lines.append(
+                            f"if (body{js_path} !== undefined) body{js_path} = Math.floor(Math.random() * 1000) + 1;")
                     elif cfg["random_type"] == "UUID":
-                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = guid;")
+                        lines.append(
+                            f"if (body{js_path} !== undefined) body{js_path} = guid;")
                     elif cfg["random_type"] == "Timestamp":
-                        lines.append(f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
+                        lines.append(
+                            f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
 
                 # Đặc biệt: chống trùng phổ biến (code, email, name...)
                 lower_field = field.lower()
                 if "code" in lower_field or "taxcode" in lower_field:
                     lines.append(f"if (body{js_path} !== undefined) {{")
-                    lines.append(f"    body{js_path} = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);")
+                    lines.append(
+                        f"    body{js_path} = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);")
                     lines.append(f"}}")
                 elif "email" in lower_field:
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = 'test_' + ts + '@auto.com';")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = 'test_' + ts + '@auto.com';")
                 elif "name" in lower_field or "buyername" in lower_field or "bankname" in lower_field:
-                    lines.append(f"if (body{js_path} !== undefined) body{js_path} = (body{js_path} || '') + ' Auto ' + ts;")
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = (body{js_path} || '') + ' Auto ' + ts;")
 
         lines.append("")
         lines.append("// Cập nhật body mới")
@@ -92,15 +107,18 @@ def generate_pre_request_script(
         for header_key, cfg in header_configs.items():
             action = cfg["action"]
             if action == "Lấy từ API khác":
-                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.environment.get('{cfg['var']}') }});")
+                lines.append(
+                    f"pm.request.headers.upsert({{ key: '{header_key}', value: pm.environment.get('{cfg['var']}') }});")
             elif action == "Timestamp":
-                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: Date.now().toString() }});")
+                lines.append(
+                    f"pm.request.headers.upsert({{ key: '{header_key}', value: Date.now().toString() }});")
             elif action == "UUID":
-                lines.append(f"pm.request.headers.upsert({{ key: '{header_key}', value: guid }});")
+                lines.append(
+                    f"pm.request.headers.upsert({{ key: '{header_key}', value: guid }});")
 
     if len(lines) <= 3:  # Chỉ có comment đầu
         lines.append("// Không có cấu hình động nào")
-    
+
     return "\n".join(lines)
 
 
@@ -231,9 +249,9 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
 
 
 def generate_advanced_testcases_with_ai(
-    request_info, 
-    response_info, 
-    api_key, 
+    request_info,
+    response_info,
+    api_key,
     model="gemini-3-pro-preview",
     extra_prompt=""
 ):
@@ -301,7 +319,8 @@ TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
                 "temperature": 0.7,
                 "max_tokens": 6000
             }
-            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
         else:
             url = "https://api.openai.com/v1/chat/completions"
             payload = {
@@ -310,7 +329,8 @@ TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
                 "temperature": 0.7,
                 "max_tokens": 6000
             }
-            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
 
         resp = requests.post(url, json=payload, headers=headers, timeout=150)
         if resp.status_code != 200:
@@ -359,6 +379,7 @@ TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
     except Exception as e:
         print(f"Exception khi gọi AI: {e}")
         return []
+
 
 def generate_postman_collection(
     testcases,
@@ -409,7 +430,7 @@ def generate_postman_collection(
             "options": {"raw": {"language": "json"}}
         } if body_raw else {"mode": "raw", "raw": ""}
 
-                # === PRE-REQUEST CHỐNG TRÙNG – CHỈ CHO POSITIVE CASE (ĐÃ SỬA LỖI TRÙNG BIẾN) ===
+        # === PRE-REQUEST CHỐNG TRÙNG – CHỈ CHO POSITIVE CASE (ĐÃ SỬA LỖI TRÙNG BIẾN) ===
         pre_request_lines = []
         tc_type = tc.get("type", "").lower()
 
@@ -468,10 +489,12 @@ def generate_postman_collection(
                     "});"
                 ]
             else:
-                pre_request_lines = ["// Không có field cần chống trùng → Pre-request trống"]
+                pre_request_lines = [
+                    "// Không có field cần chống trùng → Pre-request trống"]
 
         else:
-            pre_request_lines = ["// Negative/Validation case - Giữ nguyên body để gây lỗi đúng"]
+            pre_request_lines = [
+                "// Negative/Validation case - Giữ nguyên body để gây lỗi đúng"]
 
         pre_request_script = [{"listen": "prerequest", "script": {
             "exec": pre_request_lines, "type": "text/javascript"}}] if pre_request_lines else []
@@ -556,6 +579,8 @@ def generate_postman_collection(
     return collection
 
 # hàm gen testcase từ Swagger vào
+
+
 def generate_testcases_from_swagger(swagger_data, path, method_lower):
     """
     Sinh testcase từ OpenAPI schema cho một endpoint cụ thể
@@ -604,7 +629,8 @@ def generate_testcases_from_swagger(swagger_data, path, method_lower):
                 schema = resolve_ref(schema["$ref"])
             elif "allOf" in schema:
                 # Giản lược: chỉ lấy phần properties đầu tiên
-                schema = schema["allOf"][0].get("properties", {}) if schema["allOf"] else {}
+                schema = schema["allOf"][0].get(
+                    "properties", {}) if schema["allOf"] else {}
 
             properties = schema.get("properties", {})
             required_fields = schema.get("required", [])
@@ -621,7 +647,8 @@ def generate_testcases_from_swagger(swagger_data, path, method_lower):
                 if example is not None:
                     value = example
                 elif prop_type == "string":
-                    value = "test_string" if prop_name not in ["email"] else "test@example.com"
+                    value = "test_string" if prop_name not in [
+                        "email"] else "test@example.com"
                 elif prop_type == "integer" or format_ == "int32" or format_ == "int64":
                     value = 1
                 elif prop_type == "number":
@@ -684,3 +711,44 @@ def generate_testcases_from_swagger(swagger_data, path, method_lower):
 
     testcases.insert(0, positive_case)  # Positive luôn ở đầu
     return testcases
+
+
+def run_postman_collection(collection_json):
+    """
+    Chạy Postman collection sử dụng Newman và trả về report JSON.
+    """
+    try:
+        # Lưu collection vào file tạm
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".json", delete=False) as coll_file:
+            json.dump(collection_json, coll_file, ensure_ascii=False, indent=2)
+            coll_path = coll_file.name
+
+        # File report tạm
+        report_path = tempfile.mktemp(suffix=".json")
+
+        # Chạy Newman
+        cmd = [
+            "newman", "run", coll_path,
+            "--reporters", "json",
+            "--reporter-json-export", report_path
+        ]
+        process = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=300)  # Timeout 5 phút
+
+        if process.returncode != 0:
+            print(f"Newman Error: {process.stderr}")
+            return None
+
+        # Đọc report
+        with open(report_path, "r", encoding="utf-8") as f:
+            report = json.load(f)
+
+        # Xóa file tạm
+        os.unlink(coll_path)
+        os.unlink(report_path)
+
+        return report
+
+    except Exception as e:
+        print(f"Exception khi chạy Newman: {e}")
+        return None
