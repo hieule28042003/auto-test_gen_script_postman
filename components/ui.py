@@ -4,7 +4,7 @@ from components.utils import flatten_json, extract_fields, parse_headers
 
 
 def render_dynamic_config(row, body_raw, body_type, selected_tc, df):
-    st.subheader("🔧 Cấu hình giá trị động cho Request Body")
+    st.subheader("Cấu hình giá trị động cho Request Body")
     st.info(
         "Chọn các trường bạn muốn thay đổi giá trị trước khi gửi request (pre-request)")
 

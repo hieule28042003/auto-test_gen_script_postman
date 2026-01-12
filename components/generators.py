@@ -752,3 +752,78 @@ def run_postman_collection(collection_json):
     except Exception as e:
         print(f"Exception khi chạy Newman: {e}")
         return None
+
+
+def build_expected_from_newman(newman_report):
+    """
+    Tạo expected_status + expected_body từ Newman result
+    Trả về dict: { testcase_name : {status, body} }
+    """
+    result = {}
+
+    executions = newman_report["run"]["executions"]
+
+    for exe in executions:
+        name = exe["item"]["name"]
+
+        res = exe.get("response")
+        if not res:
+            continue
+
+        status = res["code"]
+
+        try:
+            body = json.loads(res["stream"])
+        except:
+            body = None
+
+        result[name] = {
+            "status": status,
+            "body": body
+        }
+
+    return result
+
+
+def normalize_expected(obj):
+    DYNAMIC = [
+        "id", "uuid", "guid", "token", "key", "trace", "requestid",
+        "time", "date", "timestamp",
+        "created", "updated", "modified", "inserted", "last",
+        "at", "by", "version", "_version"
+    ]
+
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if any(d in k.lower() for d in DYNAMIC):
+                out[k] = "<exists>"
+            else:
+                out[k] = normalize_expected(v)
+        return out
+
+    if isinstance(obj, list):
+        return [normalize_expected(obj[0])] if obj else []
+
+    return obj
+
+
+def self_heal_testcases_from_newman(testcases, newman_report):
+    """
+    Override expected_status + expected_body bằng kết quả Newman
+    """
+    actual_map = build_expected_from_newman(newman_report)
+
+    for tc in testcases:
+        name = tc["name"]
+
+        if name in actual_map:
+            real = actual_map[name]
+
+            # override status
+            tc["expected_status"] = real["status"]
+
+            # override body (và loại dynamic field)
+            tc["expected_body"] = normalize_expected(real["body"])
+
+    return testcases

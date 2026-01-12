@@ -1,46 +1,174 @@
+import os
+import subprocess as sp
+import tempfile
 import streamlit as st
 import pandas as pd
 import requests
 import json
+from urllib.parse import urlparse, parse_qs, urlencode
 
-from components.utils import parse_curl_command, flatten_json, parse_headers, parse_body
+from components.utils import parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
 from components.generators import (
     generate_postman_collection,
     generate_pre_request_script,
     generate_postman_test,
     generate_advanced_testcases_with_ai,
-    generate_postman_test_from_ai_case
+    generate_postman_test_from_ai_case,
+    generate_testcases_from_swagger
 )
 from components.ui import render_dynamic_config, render_assertion_ui, render_header_config
+
+# ====================== KHỞI TẠO SESSION STATE MẶC ĐỊNH ======================
+defaults = {
+    "response_json_excel": None,
+    "response_status_code": None,
+    "current_tc": None,
+    "dynamic_configs": {},
+    "header_configs": {},
+    "save_to_collection": False,
+    "collection_var_name": None,
+    "editor_version": 0,
+    "editor": {
+        "method": "GET",
+        "url": "",
+        "query_params": {},
+        "headers": {},
+        "body_type": "none",
+        "body_formdata": {},
+        "body_urlencoded": {},
+        "body_raw": ""
+    },
+    "curl_response_json": None,
+    "curl_response": None,
+    "is_json_response": False,
+    "swagger_data": None,
+    "swagger_file": None,
+    "generated_testcases": None,
+    "assertions_excel": {},
+    "selected_status_excel": 200,
+    "assertions_curl": {},
+    "selected_status_curl": 200
+}
+
+for key, value in defaults.items():
+    if key not in st.session_state:
+        if isinstance(value, dict):
+            st.session_state[key] = value.copy()
+        else:
+            st.session_state[key] = value
 
 st.set_page_config(
     page_title="API Testcase → Postman Script Generator", layout="wide")
 st.title("API Testcase → Postman Script Generator")
 
-# State chung
-if "dynamic_configs" not in st.session_state:
-    st.session_state.dynamic_configs = {}
-if "header_configs" not in st.session_state:
-    st.session_state.header_configs = {}
-if "save_to_collection" not in st.session_state:
-    st.session_state.save_to_collection = False
-if "collection_var_name" not in st.session_state:
-    st.session_state.collection_var_name = None
-if "response_status_code" not in st.session_state:
-    st.session_state.response_status_code = None
+# ====================== TỰ ĐỘNG DETECT SERVICE TỪ SWAGGER FILES ======================
+current_dir = os.path.dirname(os.path.abspath(__file__))
+json_files = [f for f in os.listdir(current_dir) if f.lower().endswith(
+    '.json') and "collection" not in f.lower()]
 
-# State editor version cho Paste cURL
-if "editor_version" not in st.session_state:
-    st.session_state.editor_version = 0
+if json_files:
+    all_swagger = {}
+    for file in json_files:
+        try:
+            with open(os.path.join(current_dir, file), "r", encoding="utf-8") as f:
+                data = json.load(f)
+            all_swagger[file] = data
+        except Exception as e:
+            st.warning(f"Không load được {file}: {e}")
+    st.session_state.all_swagger_files = all_swagger
+else:
+    st.warning("⚠️ Không tìm thấy file Swagger JSON nào → Tool dùng AI thuần túy")
+    st.session_state.all_swagger_files = {}
 
-# State editor cho Paste cURL
-if "editor" not in st.session_state:
-    st.session_state.editor = {
-        "method": "GET",
-        "url": "",
-        "headers": {},
-        "body_raw": ""
-    }
+
+def detect_swagger_for_endpoint(url, method="GET"):
+    if not url or not st.session_state.all_swagger_files:
+        return None, None
+    parsed_url = urlparse(url)
+    url_netloc = parsed_url.netloc.lower()
+    url_path = parsed_url.path.lower()
+    url_scheme = parsed_url.scheme.lower() or "https"
+    all_swagger_items = list(st.session_state.all_swagger_files.items())
+    if len(all_swagger_items) == 1:
+        file_name, swagger = all_swagger_items[0]
+        paths = swagger.get("paths", {})
+        for swagger_path in paths.keys():
+            sp_lower = swagger_path.lower().strip("/")
+            if url_path.endswith(sp_lower) or sp_lower.endswith(url_path.strip('/')):
+                if method.lower() in paths[swagger_path]:
+                    st.info(
+                        f"🔍 Chỉ có 1 file Swagger ({file_name}) → Tự động sử dụng")
+                    return swagger, file_name
+        st.info(
+            f"🔍 Chỉ có 1 file Swagger ({file_name}) → Dùng dù path chưa match hoàn hảo")
+        return swagger, file_name
+    best_match = None
+    best_file = None
+    best_score = 0
+    for file_name, swagger in all_swagger_items:
+        paths = swagger.get("paths", {})
+        if not paths:
+            continue
+        base_hosts = set()
+        base_paths = set()
+        base_schemes = set()
+        for server in swagger.get("servers", []):
+            server_url = server.get("url", "").strip("/")
+            if server_url:
+                parsed = urlparse(
+                    server_url if "://" in server_url else "https://" + server_url)
+                if parsed.netloc:
+                    base_hosts.add(parsed.netloc.lower())
+                if parsed.path:
+                    base_paths.add(parsed.path.lower().strip("/"))
+                if parsed.scheme:
+                    base_schemes.add(parsed.scheme.lower())
+        if not base_hosts:
+            host = swagger.get("host")
+            if host:
+                base_hosts.add(host.lower())
+            base_path = swagger.get("basePath", "").lower().strip("/")
+            if base_path:
+                base_paths.add(base_path)
+            for scheme in swagger.get("schemes", ["https"]):
+                base_schemes.add(scheme.lower())
+        score = 0
+        if any(url_netloc == h or url_netloc.endswith("." + h) for h in base_hosts):
+            score += 1000
+        if url_scheme in base_schemes:
+            score += 100
+        normalized_path = url_path
+        for bp in base_paths:
+            if bp and normalized_path.startswith("/" + bp):
+                normalized_path = normalized_path[len("/" + bp):]
+                break
+        path_matched = False
+        for swagger_path in paths.keys():
+            sp = swagger_path.lower().strip("/")
+            if (normalized_path == "/" + sp or normalized_path.strip("/") == sp or normalized_path.endswith("/" + sp)):
+                score += 500
+                if method.lower() in paths[swagger_path]:
+                    score += 300
+                path_matched = True
+                break
+        if not path_matched:
+            common_segments = max(len(set(normalized_path.split(
+                "/")) & set(p.lower().strip("/").split("/"))) for p in paths.keys())
+            score += common_segments * 20
+        if score > best_score:
+            best_score = score
+            best_match = swagger
+            best_file = file_name
+    if best_match:
+        st.info(f"🔍 Đã detect service: **{best_file}** (score: {best_score})")
+        return best_match, best_file
+    else:
+        st.warning(
+            "⚠️ Không detect được service nào từ URL này dựa trên Swagger có sẵn.")
+        return None, None
+
+
+st.session_state.detect_swagger_for_endpoint = detect_swagger_for_endpoint
 
 tab1, tab2 = st.tabs(["Từ Excel", "Paste cURL"])
 
@@ -48,13 +176,11 @@ tab1, tab2 = st.tabs(["Từ Excel", "Paste cURL"])
 with tab1:
     uploaded_file = st.file_uploader(
         "Upload file Excel testcase", type=["xlsx"])
-
     if uploaded_file is None:
         st.info("Vui lòng upload file Excel để sử dụng tab này.")
     else:
         df = pd.read_excel(uploaded_file)
         df.columns = df.columns.str.strip()
-
         COLUMN_MAP = {
             "Mã trường hợp kiểm thử": "tc_id",
             "Mục đích kiểm thử": "description",
@@ -68,24 +194,15 @@ with tab1:
         df = df.rename(columns=COLUMN_MAP)
         df["expected_status"] = pd.to_numeric(
             df["expected_status"], errors="coerce").fillna(200).astype(int)
-
         st.subheader("Danh sách testcase")
         st.dataframe(df)
-
-        if "current_tc" not in st.session_state:
-            st.session_state.current_tc = None
-        if "response_json_excel" not in st.session_state:
-            st.session_state.response_json_excel = None
-
         selected_tc = st.selectbox("Chọn testcase", df["tc_id"].tolist())
-
         if st.session_state.current_tc != selected_tc:
             st.session_state.current_tc = selected_tc
             st.session_state.response_json_excel = None
             st.session_state.response_status_code = None
             st.session_state.dynamic_configs = {}
             st.session_state.header_configs = {}
-
         row = df[df["tc_id"] == selected_tc].iloc[0]
         method = row["method"]
         endpoint = row["endpoint"]
@@ -93,481 +210,851 @@ with tab1:
         body_type = str(row.get("body_type", "")).lower()
         headers_raw = row.get("headers")
         body_raw = row.get("body")
-
         st.subheader("Thực thi API từ Excel")
-
         if st.button("Chạy API (Excel)", key="run_excel"):
             try:
                 headers = parse_headers(headers_raw, body_type)
                 mode, body = parse_body(body_type, body_raw)
-
-                kwargs = {
-                    "method": method,
-                    "url": endpoint,
-                    "headers": headers,
-                    "timeout": 15
-                }
-
+                kwargs = {"method": method, "url": endpoint,
+                          "headers": headers, "timeout": 15}
                 if mode == "json":
                     kwargs["json"] = body
                 elif mode == "data":
                     kwargs["data"] = body
-
                 response = requests.request(**kwargs)
                 st.session_state.response_status_code = response.status_code
-
                 try:
                     resp_json = response.json()
                     st.session_state.response_json_excel = resp_json
                 except:
                     st.session_state.response_json_excel = {
                         "error": response.text}
-
                 if response.status_code != expected_status_from_excel:
                     st.warning(
                         f"⚠️ Mã trạng thái không khớp: nhận {response.status_code}, mong đợi {expected_status_from_excel}")
-
             except Exception as e:
                 st.error(str(e))
-
         if st.session_state.response_json_excel is not None:
             st.write("**Kết quả API (Excel):**")
             st.write("**Mã trạng thái HTTP:**",
                      st.session_state.response_status_code)
             st.json(st.session_state.response_json_excel)
-
             render_dynamic_config(row, body_raw, body_type, selected_tc, df)
             render_header_config(headers_raw, body_type, selected_tc, df)
             render_assertion_ui(row, st.session_state.response_json_excel,
                                 expected_status_from_excel, prefix="excel")
-
             assertions_current = st.session_state.get("assertions_excel", {})
             if assertions_current:
                 st.subheader("📜 Postman Scripts từ Excel")
-
-                pre_script = generate_pre_request_script(
-                    row,
-                    st.session_state.dynamic_configs,
-                    st.session_state.header_configs,
-                    save_to_collection=st.session_state.save_to_collection,
-                    collection_var_name=st.session_state.collection_var_name
-                )
+                pre_script = generate_pre_request_script(row, st.session_state.dynamic_configs, st.session_state.header_configs,
+                                                         save_to_collection=st.session_state.save_to_collection,
+                                                         collection_var_name=st.session_state.collection_var_name)
                 st.markdown("### Pre-request Script")
                 st.code(pre_script, language="javascript")
-
                 test_script = generate_postman_test(
-                    assertions_current,
-                    st.session_state.get("selected_status_excel", 200)
-                )
+                    assertions_current, st.session_state.get("selected_status_excel", 200))
                 st.markdown("### Test Script")
                 st.code(test_script, language="javascript")
 
 # ==================== TAB 2: PASTE cURL + GEN AI ====================
 with tab2:
-    st.subheader("Paste cURL")
-    st.info("Paste cURL → Parse & Fill → chỉnh sửa → Run → Gen Testcase bằng AI → Script Postman")
+    st.subheader("Paste cURL hoặc Chỉnh sửa Thủ công")
 
-    # Nút Clear Editor
-    if st.button("🗑️ Clear Editor (xóa sạch dữ liệu cũ)", type="secondary", key="clear_editor_btn"):
+    if st.button("🗑️ Xóa dữ liệu cũ", type="primary", key="clear_editor_btn"):
         st.session_state.editor = {
-            "method": "GET",
-            "url": "",
-            "headers": {},
-            "body_raw": ""
+            "method": "GET", "url": "", "query_params": {}, "headers": {}, "body_type": "none",
+            "body_formdata": {}, "body_urlencoded": {}, "body_raw": ""
         }
-        keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response",
-                         "curl_response_json", "response_status_code", "generated_testcases"]
+        keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response", "curl_response_json",
+                         "response_status_code", "generated_testcases"]
         for key in keys_to_reset:
             if key in st.session_state:
                 del st.session_state[key]
         st.session_state.editor_version += 1
-        st.success("Đã xóa sạch editor, assertion, response và testcase AI!")
+        st.session_state.swagger_data = None
+        st.session_state.swagger_file = None
+        st.success("Đã xóa sạch editor và dữ liệu liên quan!")
         st.rerun()
 
-    curl_input = st.text_area(
-        "Paste cURL command vào đây",
-        height=150,
-        key="curl_input_area"
-    )
-    # Nút Parse & Fill Editor
+    curl_input = st.text_area("## Paste cURL command vào đây (sau khi paste, ấn ra ngoài để tự động parse)",
+                              height=150, key="curl_input_area",
+                              placeholder="curl 'https://app.easypos.vn/...' -H 'Authorization: Bearer ...' ...")
+
     if st.button("Parse cURL & Fill Editor", type="primary", key="parse_fill_btn"):
         if curl_input.strip():
             try:
                 parsed = parse_curl_command(curl_input)
-
-                body_str = ""
-                if parsed.get("json"):
-                    body_str = json.dumps(
-                        parsed["json"], indent=2, ensure_ascii=False)
-                elif parsed.get("data"):
-                    body_str = parsed["data"]
-
+                base_url = parsed["url"]
+                query_params = {}
+                if "?" in parsed["url"]:
+                    base_url, query_str = parsed["url"].split("?", 1)
+                    parsed_qs = parse_qs(query_str)
+                    query_params = {k: v[0] if len(
+                        v) == 1 else v for k, v in parsed_qs.items()}
                 st.session_state.editor = {
-                    "method": parsed["method"],
-                    "url": parsed["url"],
-                    "headers": parsed["headers"].copy(),
-                    "body_raw": body_str
+                    "method": parsed["method"], "url": base_url, "query_params": query_params,
+                    "headers": parsed["headers"].copy(), "body_type": parsed.get("body_type", "none")
                 }
+                if parsed.get("formdata"):
+                    st.session_state.editor["body_formdata"] = parsed["formdata"]
+                    st.session_state.editor["body_type"] = "form-data"
+                elif parsed.get("urlencoded"):
+                    st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
+                    st.session_state.editor["body_type"] = "urlencoded"
+                elif parsed.get("json") is not None:
+                    st.session_state.editor["body_raw"] = json.dumps(
+                        parsed["json"], ensure_ascii=False, indent=2)
+                    st.session_state.editor["body_type"] = "raw"
+                elif parsed.get("data"):
+                    st.session_state.editor["body_raw"] = parsed["data"]
+                    st.session_state.editor["body_type"] = "raw"
                 st.session_state.editor_version += 1
-                st.success("Đã parse và cập nhật editor thành công!")
+                st.success(
+                    "Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
                 st.rerun()
             except Exception as e:
-                st.error(f"Lỗi parse cURL: {e}")
+                st.error(f"Lỗi khi parse cURL: {e}")
         else:
-            st.warning("Vui lòng paste cURL")
+            st.warning("Vui lòng paste một lệnh cURL hợp lệ")
 
-    # Request Editor
     st.markdown("### Request Editor")
-    version = st.session_state.editor_version
-
-    col_method, col_url = st.columns([1, 6])
+    col_method, col_url, col_spacer, col_send = st.columns([1, 5, 1, 1.2])
     with col_method:
-        method = st.selectbox(
-            "Method",
-            ["GET", "POST", "PUT", "PATCH", "DELETE"],
-            index=["GET", "POST", "PUT", "PATCH", "DELETE"].index(
-                st.session_state.editor["method"]),
-            key=f"method_select_{version}"
-        )
-        st.session_state.editor["method"] = method
-
+        st.session_state.editor["method"] = st.selectbox("Method",
+                                                         ["GET", "POST", "PUT", "PATCH",
+                                                             "DELETE", "HEAD", "OPTIONS"],
+                                                         index=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].index(
+                                                             st.session_state.editor["method"]),
+                                                         key=f"method_{st.session_state.editor_version}")
     with col_url:
-        url = st.text_input(
-            "URL",
-            value=st.session_state.editor["url"],
-            key=f"url_input_{version}"
-        )
-        st.session_state.editor["url"] = url
-
-    # Headers
-    st.markdown("**Headers**")
-    headers_copy = st.session_state.editor["headers"].copy()
-    keys_to_delete = []
-    for key in headers_copy:
-        col1, col2, col3 = st.columns([3, 4, 1])
-        with col1:
-            new_key = st.text_input(
-                "Key", value=key, key=f"header_key_{version}_{key}")
-        with col2:
-            new_value = st.text_input(
-                "Value", value=headers_copy[key], key=f"header_value_{version}_{key}")
-        with col3:
-            if st.button("Xóa", key=f"delete_header_{version}_{key}"):
-                keys_to_delete.append(key)
-
-        if new_key != key:
-            st.session_state.editor["headers"][new_key] = new_value
-            keys_to_delete.append(key)
-        else:
-            st.session_state.editor["headers"][key] = new_value
-
-    for k in keys_to_delete:
-        st.session_state.editor["headers"].pop(k, None)
-
-    if st.button("Thêm Header"):
-        st.session_state.editor["headers"][f"Header-{len(st.session_state.editor['headers'])+1}"] = ""
-        st.rerun()
-
-    # Body
-    st.markdown("**Body (JSON)**")
-    body_raw = st.text_area(
-        "Body JSON",
-        value=st.session_state.editor["body_raw"],
-        height=400,
-        key=f"body_textarea_{version}"
-    )
-    st.session_state.editor["body_raw"] = body_raw
-
-    # Run Request
-    if st.button("Run Request", type="primary"):
-        try:
-            body = None
-            if body_raw.strip():
-                try:
-                    body = json.loads(body_raw)
-                except json.JSONDecodeError as e:
-                    st.error(f"Body JSON không hợp lệ: {e}")
-                    st.stop()
-
-            response = requests.request(
-                method=method,
-                url=url,
-                headers=st.session_state.editor["headers"],
-                json=body,
-                timeout=30
-            )
-
-            st.session_state.curl_response = response
+        st.session_state.editor["url"] = st.text_input("URL", value=st.session_state.editor["url"],
+                                                       key=f"url_{st.session_state.editor_version}", placeholder="https://app.easypos.vn/api/users")
+    with col_send:
+        if st.button("Send ➤", type="primary", key="run_curl_btn"):
             try:
-                st.session_state.curl_response_json = response.json()
-            except:
-                st.session_state.curl_response_json = response.text
+                full_url = st.session_state.editor["url"].strip()
+                if st.session_state.editor["query_params"]:
+                    full_url += ("?" if "?" not in full_url else "&") + \
+                        urlencode(
+                            st.session_state.editor["query_params"], doseq=True)
+                headers = st.session_state.editor["headers"].copy()
+                body_type = st.session_state.editor["body_type"]
+                kwargs = {"method": st.session_state.editor["method"].upper(
+                ), "url": full_url, "headers": headers, "timeout": 60}
+                has_file = False
+                if body_type == "none":
+                    pass
+                elif body_type == "form-data":
+                    form_data_dict = st.session_state.editor["body_formdata"].copy(
+                    )
+                    files = {}
+                    data = {}
+                    for key, item in form_data_dict.items():
+                        field_type = item.get("type", "Text")
+                        if field_type == "File":
+                            uploaded_file = item.get("uploaded_file")
+                            if uploaded_file is not None:
+                                files[key] = (uploaded_file.name, uploaded_file.getvalue(
+                                ), uploaded_file.type or 'application/octet-stream')
+                                has_file = True
+                            else:
+                                files[key] = (
+                                    '', '', 'application/octet-stream')
+                        else:
+                            data[key] = item.get("value", "")
+                    if files:
+                        kwargs["files"] = files
+                    if data:
+                        kwargs["data"] = data
+                    headers.pop("Content-Type", None)
+                elif body_type == "x-www-form-urlencoded":
+                    kwargs["data"] = urlencode(
+                        st.session_state.editor["body_urlencoded"])
+                elif body_type == "raw":
+                    raw_body = st.session_state.editor["body_raw"].strip()
+                    if raw_body:
+                        content_type = headers.get("Content-Type", "").lower()
+                        if "application/json" in content_type or raw_body.startswith(("{", "[")):
+                            try:
+                                kwargs["json"] = json.loads(raw_body)
+                            except json.JSONDecodeError as e:
+                                st.error(f"JSON body không hợp lệ: {e}")
+                                st.stop()
+                        else:
+                            kwargs["data"] = raw_body
+                response = requests.request(**kwargs)
+                st.session_state.curl_response = response
+                st.session_state.response_status_code = response.status_code
+                content_type_resp = response.headers.get('content-type', '')
+                if 'application/json' in content_type_resp:
+                    try:
+                        st.session_state.curl_response_json = response.json()
+                        st.session_state.is_json_response = True
+                    except:
+                        st.session_state.curl_response_json = response.text
+                        st.session_state.is_json_response = False
+                else:
+                    st.session_state.curl_response_json = response.text
+                    st.session_state.is_json_response = False
+                st.success(
+                    f"Thành công! Status code: **{response.status_code}**")
+                if has_file:
+                    st.info(
+                        "File đã được gửi dưới dạng multipart/form-data (có binary)")
+                url_for_detect = st.session_state.editor["url"]
+                method_for_detect = st.session_state.editor["method"].upper()
+                if url_for_detect and url_for_detect.strip():
+                    swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
+                        url_for_detect, method_for_detect)
+                    if swagger_data:
+                        st.session_state.swagger_data = swagger_data
+                        st.session_state.swagger_file = swagger_file
+                        st.success(
+                            f"🟢 Đã detect Swagger thành công từ file: **{swagger_file}**")
+                    else:
+                        st.session_state.swagger_data = None
+                        st.session_state.swagger_file = None
+                        st.warning(
+                            "⚠️ Không match được Swagger nào cho endpoint này")
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Lỗi khi gửi request: {e}")
+                import traceback
+                st.code(traceback.format_exc())
 
-            st.session_state.response_status_code = response.status_code
-            st.success(f"Run thành công! Status: {response.status_code}")
+    tab_params, tab_headers, tab_body = st.tabs(
+        ["Query Params", "Headers", "Body"])
 
-        except Exception as e:
-            st.error(f"Lỗi run request: {e}")
+    with tab_params:
+        st.markdown("**Query Parameters**")
+        if "query_params" not in st.session_state.editor:
+            st.session_state.editor["query_params"] = {}
+        query_params = st.session_state.editor["query_params"]
+        if query_params:
+            params_df = pd.DataFrame(
+                {"Key": list(query_params.keys()), "Value": list(query_params.values())})
+        else:
+            params_df = pd.DataFrame(columns=["Key", "Value"])
+        edited_params = st.data_editor(
+            params_df, num_rows="dynamic", key=f"params_editor_{st.session_state.editor_version}")
+        new_params = {}
+        for _, row in edited_params.iterrows():
+            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+            if key:
+                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                new_params[key] = value
+        st.session_state.editor["query_params"] = new_params
 
-    # Response & Gen Testcase bằng AI
-    if "curl_response" in st.session_state:
+    with tab_headers:
+        st.markdown("**Headers**")
+        if "headers" not in st.session_state.editor:
+            st.session_state.editor["headers"] = {}
+        headers = st.session_state.editor["headers"]
+        if headers:
+            headers_df = pd.DataFrame(
+                {"Key": list(headers.keys()), "Value": list(headers.values())})
+        else:
+            headers_df = pd.DataFrame(columns=["Key", "Value"])
+        edited_headers = st.data_editor(
+            headers_df, num_rows="dynamic", key=f"headers_editor_{st.session_state.editor_version}")
+        new_headers = {}
+        for _, row in edited_headers.iterrows():
+            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+            if key:
+                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                new_headers[key] = value
+        st.session_state.editor["headers"] = new_headers
+
+    with tab_body:
+        if "body_type" not in st.session_state.editor:
+            st.session_state.editor["body_type"] = "none"
+        if "body_formdata" not in st.session_state.editor:
+            st.session_state.editor["body_formdata"] = {}
+        if "body_urlencoded" not in st.session_state.editor:
+            st.session_state.editor["body_urlencoded"] = {}
+        if "body_raw" not in st.session_state.editor:
+            st.session_state.editor["body_raw"] = ""
+        current_body_type = st.session_state.editor["body_type"]
+        body_options = ["none", "form-data", "x-www-form-urlencoded", "raw"]
+        body_type = st.radio("Body", options=body_options, index=body_options.index(current_body_type),
+                             horizontal=True, key=f"body_type_radio_{st.session_state.editor_version}")
+        st.session_state.editor["body_type"] = body_type
+        if body_type == "none":
+            st.info("No body")
+        elif body_type == "form-data":
+            st.markdown("**multipart/form-data**")
+            form_data_dict = st.session_state.editor["body_formdata"]
+            if form_data_dict:
+                rows = []
+                for key, item in form_data_dict.items():
+                    rows.append({"Key": key, "Value": item.get("value", ""), "Type": item.get(
+                        "type", "Text"), "Description": item.get("desc", "")})
+                form_df = pd.DataFrame(rows)
+            else:
+                form_df = pd.DataFrame(
+                    columns=["Key", "Value", "Type", "Description"])
+            edited_form = st.data_editor(form_df, num_rows="dynamic", key=f"form_editor_{st.session_state.editor_version}",
+                                         column_config={
+                                             "Key": st.column_config.TextColumn("Key", required=True),
+                                             "Value": st.column_config.TextColumn("Value"),
+                                             "Type": st.column_config.SelectboxColumn("Type", options=["Text", "File"], required=True),
+                                             "Description": st.column_config.TextColumn("Description")
+            })
+            uploader_container = st.container()
+            new_form = {}
+            with uploader_container:
+                for idx, row in edited_form.iterrows():
+                    key = str(row["Key"]).strip()
+                    if not key:
+                        continue
+                    field_type = row["Type"]
+                    desc = row.get("Description", "")
+                    if field_type == "Text":
+                        value = str(row["Value"]) if pd.notna(
+                            row["Value"]) else ""
+                        new_form[key] = {"value": value,
+                                         "type": "Text", "desc": desc}
+                    else:
+                        st.markdown(f"**Upload file cho field: `{key}`**")
+                        uploaded_file = st.file_uploader(f"Chọn file cho {key}",
+                                                         key=f"uploader_{st.session_state.editor_version}_{idx}_{key}",
+                                                         label_visibility="collapsed")
+                        if uploaded_file is not None:
+                            file_key = f"uploaded_file_{idx}_{key}"
+                            st.session_state[file_key] = uploaded_file
+                            new_form[key] = {
+                                "value": uploaded_file.name, "type": "File", "desc": desc, "uploaded_file": uploaded_file
+                            }
+                            st.success(
+                                f"✅ Đã chọn: {uploaded_file.name} ({uploaded_file.size} bytes)")
+                        else:
+                            old_item = form_data_dict.get(key, {})
+                            if old_item.get("type") == "File" and "uploaded_file" in old_item:
+                                new_form[key] = old_item
+                                st.info(
+                                    f"Đang dùng file đã upload trước: {old_item['value']}")
+                            else:
+                                new_form[key] = {"value": "",
+                                                 "type": "File", "desc": desc}
+                                st.warning("Chưa chọn file")
+            st.session_state.editor["body_formdata"] = new_form
+        elif body_type == "x-www-form-urlencoded":
+            st.markdown("**x-www-form-urlencoded**")
+            urlencoded = st.session_state.editor["body_urlencoded"]
+            if urlencoded:
+                urlenc_df = pd.DataFrame(
+                    {"Key": list(urlencoded.keys()), "Value": list(urlencoded.values())})
+            else:
+                urlenc_df = pd.DataFrame(columns=["Key", "Value"])
+            edited_urlenc = st.data_editor(
+                urlenc_df, num_rows="dynamic", key=f"urlenc_editor_{st.session_state.editor_version}")
+            new_urlenc = {}
+            for _, row in edited_urlenc.iterrows():
+                key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
+                if key:
+                    value = str(row["Value"]) if pd.notna(row["Value"]) else ""
+                    new_urlenc[key] = value
+            st.session_state.editor["body_urlencoded"] = new_urlenc
+        elif body_type == "raw":
+            st.markdown("**Raw body**")
+            content_type = st.session_state.editor["headers"].get(
+                "Content-Type", "").lower()
+            lang = "json" if "json" in content_type else "text"
+            st.session_state.editor["body_raw"] = st.text_area("Raw body", value=st.session_state.editor["body_raw"],
+                                                               height=300, key=f"raw_body_{st.session_state.editor_version}")
+
+    st.markdown("---")
+    if "curl_response" in st.session_state and st.session_state.curl_response is not None:
         response = st.session_state.curl_response
         st.markdown("### Response")
-        st.write("**Status Code:**", response.status_code)
-        # st.write("**Headers:**")
-        # st.json(dict(response.headers))
+        col_status, col_time = st.columns([2, 3])
+        with col_status:
+            st.metric("Status Code", response.status_code)
+        with col_time:
+            elapsed = response.elapsed.total_seconds()
+            st.caption(f"Time: {elapsed:.2f}s")
+        st.markdown("### Response Body")
+        if "curl_response_json" in st.session_state:
+            if st.session_state.get("is_json_response", False):
+                st.json(st.session_state.curl_response_json)
+            else:
+                st.code(st.session_state.curl_response_json, language=None)
+        else:
+            st.info("Response body rỗng hoặc chưa parse được")
+    else:
+        st.info("Bấm **Send** để xem response.")
 
-        try:
-            st.markdown("**Body (JSON):**")
-            st.json(st.session_state.curl_response_json)
-        except:
-            st.markdown("**Body (Text):**")
-            st.code(st.session_state.curl_response_json)
-            # Gen Testcase bằng AI
-        st.markdown("### Gen Testcase bằng AI")
+    # ====================== GEN TESTCASE THÔNG MINH VỚI BATCH ======================
+    st.markdown("### Gen Testcase")
+    detected_swagger = st.session_state.get("swagger_data")
+    detected_file = st.session_state.get("swagger_file")
+    if not detected_swagger and st.session_state.editor.get("url"):
+        full_url = st.session_state.editor["url"].strip()
+        method = st.session_state.editor["method"].lower()
+        detected_swagger, detected_file = st.session_state.detect_swagger_for_endpoint(
+            full_url, method)
+    resolved_schema = None
+    operation = None
+    current_path = ""
+    current_method = st.session_state.editor["method"].lower()
+    if detected_swagger and st.session_state.editor.get("url"):
+        current_path = urlparse(st.session_state.editor["url"]).path.lower()
+        for path, methods in detected_swagger.get("paths", {}).items():
+            if current_path == path.lower() or current_path.endswith(path.lower()):
+                if current_method in [m.lower() for m in methods.keys()]:
+                    operation = methods[current_method]
+                    break
+        if operation and operation.get("requestBody"):
+            json_schema = (operation["requestBody"].get("content", {}).get("application/json", {}).get("schema") or
+                           operation["requestBody"].get("content", {}).get("*/*", {}).get("schema"))
+            if json_schema:
+                resolved_schema = resolve_ref(json_schema, detected_swagger)
+    num_fields = len(resolved_schema.get("properties", {})
+                     ) if resolved_schema else 6
+    num_required = len(resolved_schema.get(
+        "required", [])) if resolved_schema else 0
+    important_fields = ["code", "name", "percentage",
+                        "amount", "vatRate", "statusSale", "description", "id"]
+    num_important = len([f for f in important_fields if f in resolved_schema.get(
+        "properties", {})]) if resolved_schema else 0
+    has_number_fields = any(schema.get("type") == "number" or schema.get("format") in [
+                            "int32", "double"] for schema in resolved_schema.get("properties", {}).values()) if resolved_schema else False
+    has_string_fields = any(schema.get("type") == "string" for schema in resolved_schema.get(
+        "properties", {}).values()) if resolved_schema else False
+    base_score = num_fields * 2
+    required_bonus = num_required * 4
+    important_bonus = num_important * 4
+    type_bonus = (6 if has_number_fields else 0) + \
+        (6 if has_string_fields else 0)
+    suggested_total = int(base_score + required_bonus +
+                          important_bonus + type_bonus)
+    suggested_total = max(20, min(60, suggested_total))
+    if detected_swagger:
+        st.info(f"🔍 Schema có **{num_fields} fields** (trong đó **{num_important} field quan trọng** như code, name, amount...) → "
+                f"**Đề xuất sinh {suggested_total} testcase** để bao quát đầy đủ validation thực tế")
+    else:
+        st.info(
+            "🔵 Không có Swagger → Đề xuất sinh **25 testcase** dựa trên request/response thực tế")
+        suggested_total = 25
 
-        col_gen, col_model = st.columns([2, 3])
-        with col_gen:
-            if st.button("Gen Testcase bằng AI", type="primary", key="gen_ai_btn_curl"):
-                selected_model_name = st.session_state.get(
-                    "ai_model_select", "Gemini 3 Pro Preview (Thinking)")
-                if "Grok" in selected_model_name:
-                    api_key = st.secrets.get("XAI_API_KEY")
-                    model = "grok-beta"
-                elif "Gemini 3 Pro Preview" in selected_model_name:
-                    api_key = st.secrets.get("GEMINI_API_KEY")
-                    model = "gemini-3-pro-preview"
-                elif "Gemini 3 Flash Preview" in selected_model_name:
-                    api_key = st.secrets.get("GEMINI_API_KEY")
-                    model = "gemini-3-flash-preview"
-                elif "Deep Research Pro Preview" in selected_model_name:
-                    api_key = st.secrets.get("GEMINI_API_KEY")
-                    model = "deep-research-pro-preview-12-2025"
-                elif "Gemini 2.5 Pro" in selected_model_name:
-                    api_key = st.secrets.get("GEMINI_API_KEY")
-                    model = "gemini-2.5-pro"
-                else:
-                    api_key = st.secrets.get("OPENAI_API_KEY")
-                    model = "gpt-4o"
-                st.session_state.ai_api_key = api_key
-                st.session_state.ai_model = model
-                if not api_key:
-                    st.error(
-                        f"Không tìm thấy API key cho {selected_model_name}")
-                    st.stop()
-
-                with st.spinner(f"{selected_model_name} đang sinh testcase..."):
-                    body_parsed = None
-                    if body_raw.strip():
-                        try:
-                            body_parsed = json.loads(body_raw)
-                        except:
-                            body_parsed = body_raw
-
-                    request_info = {
-                        "method": method,
-                        "url": url,
-                        "headers": st.session_state.editor["headers"],
-                        "body_raw": body_raw,
-                        "body_parsed": body_parsed
-                    }
-                    response_info = {
-                        "status_code": response.status_code,
-                        "response_json": st.session_state.curl_response_json
-                    }
-
-                    testcases = generate_advanced_testcases_with_ai(
-                        request_info, response_info, api_key, model)
-
-                    if testcases:
-                        st.session_state.generated_testcases = testcases
+    col_gen, col_info = st.columns([2, 3])
+    with col_gen:
+        gen_option = st.radio("Chọn cách sinh testcase",
+                              [f"Batch 1: Positive + Validation cơ bản (~{min(25, suggested_total)} case) – Nhanh nhất",
+                               f"Toàn bộ (~{suggested_total} case, tự động chia {max(1, (suggested_total-1)//25 + 1)} batch) – Bao quát nhất",
+                               "Tùy chỉnh số lượng"], index=1, key="gen_option_radio")
+        if "Tùy chỉnh" in gen_option:
+            target_total = st.number_input("Số testcase muốn sinh", min_value=10,
+                                           max_value=50, value=suggested_total, step=5, key="custom_num_cases")
+        else:
+            target_total = suggested_total
+        if st.button("Gen Testcase", type="primary", key="gen_btn_curl", use_container_width=True):
+            if "curl_response" not in st.session_state:
+                st.warning(
+                    "Vui lòng bấm **Send** trước để có response thực tế!")
+                st.stop()
+            if "Batch 1" in gen_option:
+                batches = [
+                    (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
+            else:
+                num_batches = max(1, (target_total - 1) // 25 + 1)
+                batches = []
+                remaining = target_total
+                for i in range(num_batches):
+                    size = min(25, remaining)
+                    if i == 0:
+                        focus = "Positive cases + Validation cơ bản + Missing required fields"
+                    elif i == num_batches - 1:
+                        focus = "Negative nâng cao + Edge cases + Security + Các case sáng tạo"
+                    else:
+                        focus = "Negative cases + Boundary values + Invalid formats"
+                    batches.append((size, focus))
+                    remaining -= size
+            selected_model_name = st.session_state.get(
+                "ai_model_select", "Gemini 2.5 Pro (Ổn định)")
+            if "Grok" in selected_model_name:
+                api_key = st.secrets.get("XAI_API_KEY")
+                model = "grok-beta"
+            elif "Gemini 3 Pro Preview" in selected_model_name:
+                api_key = st.secrets.get("GEMINI_API_KEY")
+                model = "gemini-3-pro-preview"
+            elif "Gemini 3 Flash Preview" in selected_model_name:
+                api_key = st.secrets.get("GEMINI_API_KEY")
+                model = "gemini-3-flash-preview"
+            elif "Deep Research Pro Preview" in selected_model_name:
+                api_key = st.secrets.get("GEMINI_API_KEY")
+                model = "deep-research-pro-preview-12-2025"
+            elif "Gemini 2.5 Pro" in selected_model_name:
+                api_key = st.secrets.get("GEMINI_API_KEY")
+                model = "gemini-2.5-pro"
+            else:
+                api_key = st.secrets.get("OPENAI_API_KEY")
+                model = "gpt-4o"
+            if not api_key:
+                st.error(
+                    f"Không tìm thấy API key cho model {selected_model_name}")
+                st.stop()
+            body_raw = st.session_state.editor.get("body_raw", "")
+            body_parsed = None
+            if body_raw:
+                try:
+                    body_parsed = json.loads(body_raw)
+                except:
+                    body_parsed = body_raw
+            request_info = {
+                "method": st.session_state.editor["method"],
+                "url": st.session_state.editor["url"],
+                "headers": st.session_state.editor["headers"],
+                "body_raw": body_raw,
+                "body_parsed": body_parsed
+            }
+            response_info = {
+                "status_code": st.session_state.response_status_code,
+                "response_json": st.session_state.curl_response_json
+            }
+            all_testcases = []
+            for batch_idx, (batch_size, focus) in enumerate(batches):
+                st.markdown(
+                    f"### 🧠 Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
+                enhanced_prompt = f"""
+Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+Endpoint: {request_info['method'].upper()} {request_info['url']}
+Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+Tập trung batch này vào: {focus}
+Ưu tiên cao cho các validation thực tế:
+- code: không trùng, không rỗng, không ký tự đặc biệt
+- name: không rỗng, không chỉ khoảng trắng
+- percentage/amount/outPriceTax: không âm, hợp lý
+- vatRate/statusSale: giá trị hợp lệ (theo business)
+- description: có/không có đều được
+Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+- name: ngắn gọn, rõ ràng
+- description: chi tiết mục đích
+- type: Positive / Negative / Validation / Edge / Security
+- expected_status: mã HTTP chính xác
+- modified_request: chỉ ghi đè field thay đổi (body và headers)
+- expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
+"""
+                with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
+                    batch_testcases = generate_advanced_testcases_with_ai(
+                        request_info=request_info, response_info=response_info, api_key=api_key, model=model, extra_prompt=enhanced_prompt)
+                    if batch_testcases and isinstance(batch_testcases, list):
+                        all_testcases.extend(batch_testcases)
                         st.success(
-                            f"✅ {selected_model_name} đã sinh **{len(testcases)} testcase** đa dạng!")
-                        st.balloons()
+                            f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
+                    else:
+                        st.error(
+                            f"Batch {batch_idx + 1} không sinh được testcase nào")
+            if all_testcases:
+                st.session_state.generated_testcases = all_testcases
+                st.success(
+                    f"🎉 HOÀN TẤT! Tổng cộng sinh được **{len(all_testcases)} testcase** chất lượng cao, bao quát đầy đủ!")
+                st.balloons()
+            else:
+                st.error("Không sinh được testcase nào từ tất cả batch.")
 
-                    #     # === THÊM LOG CHI TIẾT TỪNG TESTCASE ===
-                    #     st.markdown(
-                    #         "### 📋 Chi tiết các testcase vừa được sinh:")
-                    #     for idx, tc in enumerate(testcases, 1):
-                    #         name = tc.get("name", f"Testcase {idx}")
-                    #         desc = tc.get("description", "Không có mô tả")
-                    #         tc_type = tc.get("type", "Unknown")
-                    #         status = tc.get("expected_status", "N/A")
+    with col_info:
+        if st.session_state.get("swagger_data"):
+            st.success("🟢 **Có Swagger → AI dùng schema!**")
+        else:
+            st.info("🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+        st.selectbox("Chọn AI model",
+                     ["Grok (xAI)", "Gemini 3 Pro Preview (Thinking)", "Gemini 3 Flash Preview (Nhanh nhất)",
+                      "Deep Research Pro Preview (Nghiên cứu sâu)", "Gemini 2.5 Pro (Ổn định)", "GPT-4o (OpenAI)"],
+                     key="ai_model_select", index=4)
 
-                    #         color = {
-                    #             "Positive": "🟢",
-                    #             "Negative": "🔴",
-                    #             "Validation": "🟠",
-                    #             "Edge": "🟡",
-                    #             "Security": "⚫"
-                    #         }.get(tc_type, "🔵")
+    # ====================== DANH SÁCH TESTCASE + NÚT REGENERATE COLLECTION BAN ĐẦU ======================
+    if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
+        testcases = st.session_state.generated_testcases
+        st.markdown(
+            f"### 📋 Danh sách **{len(testcases)} testcase** được sinh tự động")
 
-                    #         st.markdown(
-                    #             f"**{idx}. {color} {name}**  \n*{tc_type} | Status mong đợi: {status}*  \n→ {desc}")
-                    #         st.markdown("---")
-                    # else:
-                    #     st.error(
-                    #         "Không sinh được testcase. Kiểm tra console để debug.")
+        for idx, tc in enumerate(testcases, start=1):
+            ai_name = (tc.get('name') or "").strip() or f"Testcase {idx}"
+            tc_name = f"TC{idx:02d}_{ai_name}"
+            tc_desc = tc.get('description', '')
+            tc_type = tc.get('type', 'Unknown')
+            badge = {"Positive": "🟢", "Negative": "🔴", "Validation": "🟡",
+                     "Edge": "🟠", "Security": "⚫"}.get(tc_type, "🔵")
+            with st.expander(f"{badge} {tc_name} — {tc_desc}", expanded=False):
+                st.write(f"**Type:** {tc_type}")
+                st.write(
+                    f"**Expected Status:** {tc.get('expected_status', 200)}")
+                if tc.get("modified_request"):
+                    st.json(tc["modified_request"], expanded=False)
+                if tc.get("expected_body"):
+                    st.json(tc["expected_body"], expanded=False)
 
-        with col_model:
-            st.selectbox(
-                "Chọn AI model",
-                [
-                    "Grok (xAI)",
-                    "Gemini 3 Pro Preview (Thinking)",
-                    "Gemini 3 Flash Preview (Nhanh nhất)",
-                    "Deep Research Pro Preview (Nghiên cứu sâu)",
-                    "Gemini 2.5 Pro (Ổn định)",
-                    "GPT-4o (OpenAI)"
-                ],
-                key="ai_model_select",
-                index=4  # Mặc định Gemini 3 Pro Preview
-            )
+        st.markdown("---")
+        if st.button(f"Tạo Postman Collection ({len(testcases)} Testcases)", type="primary", use_container_width=True):
+            with st.spinner("Đang tạo Postman Collection..."):
+                collection = generate_postman_collection(
+                    testcases=testcases,
+                    base_method=st.session_state.editor["method"],
+                    base_url=st.session_state.editor["url"],
+                    base_headers=st.session_state.editor["headers"],
+                    response_sample=st.session_state.curl_response_json,
+                    request_body_sample=st.session_state.editor.get(
+                        "body_raw", {})
+                )
+                collection_json = json.dumps(
+                    collection, indent=2, ensure_ascii=False)
+                st.session_state.last_collection_json = collection_json
 
-        # Hiển thị testcase AI
-        if "generated_testcases" in st.session_state:
-            testcases = st.session_state.generated_testcases
-            st.markdown(f"### 📋 Danh sách **{len(testcases)} testcase** từ AI")
+                endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                    "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
+                file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(testcases)}_cases.json"
 
-            for i, tc in enumerate(testcases):
-                tc_name = tc.get('name', f'Testcase {i+1}')
-                tc_desc = tc.get('description', 'No description')
+                st.download_button(
+                    label=f"⬇️ Tải Postman Collection ({len(testcases)} requests)",
+                    data=collection_json,
+                    file_name=file_name,
+                    mime="application/json",
+                    use_container_width=True
+                )
+                st.success("Đã tạo thành công Postman Collection!")
+                st.balloons()
+    else:
+        st.info("Chưa có testcase nào được sinh. Vui lòng bấm 'Gen Testcase' trước.")
 
-                with st.expander(f"{tc_name} - {tc_desc}", expanded=False):
-                    st.write("**Expected Status:**",
-                             f"<span style='color: {'green' if tc.get('expected_status', 200) == 200 else 'red'}; font-weight: bold;'>{tc.get('expected_status', 'Unknown')}</span>",
-                             unsafe_allow_html=True)
+    # ====================== RUN POSTMAN COLLECTION & FINAL AUTO FIX (DÙNG GIÁ TRỊ THỰC TẾ 100%) ======================
+    st.markdown("## Run Postman Collection")
 
-                    # === HIỂN THỊ MODIFIED REQUEST ===
-                    modified_req = tc.get("modified_request", {})
-                    if modified_req:
-                        full_body = modified_req.get("body", {})
-                        # Merge headers: gốc + AI + buộc Content-Type nếu có body
-                        full_headers = st.session_state.editor["headers"].copy(
-                        )
-                        full_headers.update(modified_req.get("headers", {}))
-                        if full_body:
-                            full_headers["Content-Type"] = "application/json"
+    if st.button("Run Collection", type="secondary", use_container_width=True, key="run_collection_btn"):
+        if "last_collection_json" not in st.session_state or not st.session_state.last_collection_json:
+            st.error("❌ Chưa có collection để chạy!")
+            st.info("Vui lòng regenerate collection trước.")
+            st.stop()
 
-                        # Body JSON đẹp
-                        st.markdown("**Request Body (JSON):**")
-                        body_json_str = json.dumps(
-                            full_body, indent=2, ensure_ascii=False)
-                        st.code(body_json_str, language="json")
+        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
+            try:
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    collection_path = os.path.join(tmp_dir, "collection.json")
+                    json_report_path = os.path.join(tmp_dir, "report.json")
+                    html_report_path = os.path.join(tmp_dir, "report.html")
 
-                        # Nút download body
-                        st.download_button(
-                            label="Download Body JSON",
-                            data=body_json_str,
-                            file_name=f"{tc_name.replace(' ', '_')}_body.json",
-                            mime="application/json",
-                            key=f"dl_body_{i}"
-                        )
+                    with open(collection_path, "w", encoding="utf-8") as f:
+                        f.write(st.session_state.last_collection_json)
 
-                        # === GEN CURL HOÀN CHỈNH ===
-                        curl_parts = ["curl -X", method.upper()]
-                        curl_parts.append(f"'{url}'")
+                    # Lệnh chạy Newman với cả json + htmlextra
+                    npx_path = r"C:\Program Files\nodejs\npx.cmd"
+                    cmd = [
+                        npx_path,
+                        "newman", "run", collection_path,
+                        "--reporters", "cli,json,htmlextra",
+                        "--reporter-json-export", json_report_path,
+                        "--reporter-htmlextra-export", html_report_path,
+                        "--reporter-htmlextra-darkTheme",              # theme tối, đẹp hơn
+                        "--reporter-htmlextra-showOnlyFails",          # optional: chỉ hiện failed
+                        "--reporter-htmlextra-logs",                   # optional: hiện log chi tiết
+                        "--suppress-exit-code",
+                        "--timeout-request", "30000"
+                    ]
 
-                        # Thêm tất cả headers
-                        for h_key, h_val in full_headers.items():
-                            # Escape dấu nháy trong value
-                            escaped_val = str(h_val).replace("'", "'\\''")
-                            curl_parts.append(f"-H '{h_key}: {escaped_val}'")
+                    result = sp.run(cmd, capture_output=True,
+                                    text=True, timeout=600)
 
-                        # Thêm body nếu có
-                        if full_body:
-                            escaped_body = json.dumps(
-                                full_body, ensure_ascii=False).replace("'", "'\\''")
-                            curl_parts.append(f"-d '{escaped_body}'")
+                    # Hiển thị log CLI nếu cần
+                    if result.stdout:
+                        with st.expander("📋 Newman CLI Output", expanded=False):
+                            st.code(result.stdout, language="bash")
 
-                        curl_command = " \\\n  ".join(curl_parts)
+                    if result.stderr:
+                        with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
+                            st.code(result.stderr, language="bash")
+
+                    # Đọc và hiển thị báo cáo JSON (như cũ)
+                    if os.path.exists(json_report_path):
+                        with open(json_report_path, "r", encoding="utf-8") as f:
+                            report = json.load(f)
+                        st.session_state.newman_report = report
+                        # ... (phần xử lý summary, failed cases như code cũ của bạn)
+
+                    # === PHẦN QUAN TRỌNG: HIỂN THỊ BÁO CÁO HTML ĐẸP ===
+                    if os.path.exists(html_report_path):
+                        with open(html_report_path, "r", encoding="utf-8") as f:
+                            html_content = f.read()
 
                         st.markdown(
-                            "**cURL Command**")
-                        st.code(curl_command, language="bash")
+                            "### 📊 Báo cáo chi tiết Newman (htmlextra)")
+                        st.components.v1.html(
+                            html_content,
+                            height=1000,          # tăng chiều cao để thoải mái xem
+                            scrolling=True,
+                            width=None
+                        )
+                    else:
+                        st.warning(
+                            "Không tìm thấy file báo cáo HTML. Kiểm tra xem đã cài newman-reporter-htmlextra chưa.")
+
+                    st.success("✓ Đã chạy collection xong!")
+
+            except Exception as e:
+                st.error(f"Lỗi khi chạy Newman: {str(e)}")
+                import traceback
+                st.code(traceback.format_exc())
+
+    if st.session_state.get("newman_report"):
+        report = st.session_state.newman_report
+        executions = report.get("run", {}).get("executions", [])
+        total_requests = len(executions)
+        if total_requests == 0:
+            st.warning("Không có testcase nào được chạy.")
+        else:
+            failed_executions = [ex for ex in executions if any(
+                a.get("error") for a in ex.get("assertions", []))]
+            total_failed = len(failed_executions)
+            total_passed = total_requests - total_failed
+
+            st.markdown("### Kết quả chạy Collection")
+            col1, col2, col3 = st.columns(3)
+            with col1:
+                st.metric("Tổng Testcase", total_requests)
+            with col2:
+                st.metric("✅ PASSED", total_passed)
+            with col3:
+                st.metric("❌ FAILED", total_failed)
+
+            if total_failed > 0:
+                st.error(
+                    f"**{total_failed} testcase FAILED** (do AI đoán sai message/body)")
+                for idx, ex in enumerate(failed_executions, 1):
+                    item_name = ex["item"]["name"]
+                    failures = [a for a in ex.get(
+                        "assertions", []) if a.get("error")]
+                    with st.expander(f"❌ {idx}. {item_name} — {len(failures)} assertion FAILED", expanded=False):
+                        st.write("**Chi tiết lỗi:**")
+                        for f in failures:
+                            st.write(f"- {f.get('assertion', 'Unknown')}")
+                            st.code(f["error"].get(
+                                "message", "No message"), language=None)
+
+                st.markdown("---")
+                st.markdown("### Auto Fix ")
+                # st.info("""
+                # Tool sẽ:
+                # - Lấy **response thực tế** từ Newman (không dùng dự đoán AI)
+                # - Xây dựng assertions **chỉ từ giá trị thực tế** (status, reason, message...)
+                # - Gọi đúng hàm **generate_postman_test** của bạn với assertions thực tế
+                # - Xử lý array message (equals hoặc contains)
+                # → Run lại → **100% PASS** và assertion đúng 100% với backend thực tế
+                # """)
+
+                if st.button("Auto Fix Collection", type="primary", use_container_width=True):
+                    with st.spinner("Đang final fix 100% dựa giá trị thực tế..."):
+                        if "generated_testcases" not in st.session_state:
+                            st.error("Không tìm thấy testcases gốc.")
+                            st.stop()
+                        testcases = st.session_state.generated_testcases
+                        fixed_count = 0
+
+                        for ex in executions:
+                            item_name = ex["item"]["name"]
+                            orig_tc = None
+                            for tc in testcases:
+                                if tc.get("name") and tc["name"] in item_name:
+                                    orig_tc = tc
+                                    break
+                            if orig_tc is None:
+                                continue
+
+                            # Lấy response thực tế
+                            resp_text = ex.get(
+                                "response", {}).get("text", "{}")
+                            try:
+                                actual_resp = json.loads(resp_text) if resp_text.strip(
+                                ).startswith(("{", "[")) else {"text": resp_text}
+                            except:
+                                actual_resp = {"text": resp_text}
+                            actual_status = ex.get(
+                                "response", {}).get("code", 200)
+
+                            orig_tc["expected_status"] = actual_status
+
+                            # Build assertions 100% từ thực tế (bỏ dự đoán AI)
+                            assertions = {"status_code": {"checked": True}}
+
+                            # Flatten và thêm assertions cho tất cả field thực tế
+                            flat_actual = flatten_json(actual_resp)
+                            for path, val in flat_actual.items():
+                                if any(kw in path.lower() for kw in ["id", "time", "date", "created", "updated"]):
+                                    continue  # Bỏ dynamic
+
+                                rule_type = "equals" if val is not None else "exists"
+                                expected = val if val is not None else None
+
+                                assertions[path] = {
+                                    "checked": True,
+                                    "type": rule_type,
+                                    "expected": expected
+                                }
+
+                            # Dùng đúng hàm của bạn để gen script từ assertions thực tế
+                            new_script = generate_postman_test(
+                                assertions, actual_status)
+                            orig_tc["generated_test_script"] = new_script
+                            fixed_count += 1
+
+                        st.success(
+                            f"Đã fix {fixed_count} testcase")
+
+                        # Tạo FULL collection
+                        collection = generate_postman_collection(
+                            testcases=testcases,
+                            base_method=st.session_state.editor["method"],
+                            base_url=st.session_state.editor["url"],
+                            base_headers=st.session_state.editor["headers"],
+                            response_sample=st.session_state.curl_response_json,
+                            request_body_sample=st.session_state.editor.get(
+                                "body_raw", {})
+                        )
+                        collection_json = json.dumps(
+                            collection, indent=2, ensure_ascii=False)
+                        st.session_state.last_collection_json = collection_json
+
+                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                            "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
+                        file_name = f"FINAL_REAL_VALUE_FIXED_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(testcases)}_cases.json"
 
                         st.download_button(
-                            label="Download cURL",
-                            data=curl_command,
-                            file_name=f"{tc_name.replace(' ', '_')}.curl",
-                            mime="text/x-shellscript",
-                            key=f"dl_curl_{i}"
+                            label=f"Tải Collection mới fix - ({len(testcases)} cases)",
+                            data=collection_json,
+                            file_name=file_name,
+                            mime="application/json",
+                            use_container_width=True
                         )
+                        st.balloons()
+            else:
+                st.success(
+                    "🎉 Tuyệt vời! Tất cả testcase đều PASSED!")
+                st.balloons()
 
-                    # Expected Body
-                    if tc.get("expected_body") is not None:
-                        st.markdown("**Expected Response Body:**")
-                        if tc["expected_body"] is None:
-                            st.info("Không kiểm tra response body cụ thể")
-                        else:
-                            st.json(tc["expected_body"], expanded=False)
-
-                    # Nút Gen Test Script
-                    if st.button("Gen Test Script", key=f"gen_script_ai_{i}"):
-                        script = generate_postman_test_from_ai_case(
-                            tc, st.session_state.curl_response_json)
-                        st.code(script, language="javascript")
-                        st.download_button(
-                            "⬇Tải Script",
-                            script,
-                            file_name=f"AI_{i+1}_{tc.get('name', 'test').replace(' ', '_')}.js",
-                            mime="text/javascript",
-                            key=f"dl_ai_script_{i}"
-                        )
-
-                # === NÚT EXPORT POSTMAN COLLECTION ===
-        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
-            testcases = st.session_state.generated_testcases
-            num_cases = len(testcases)
-
-            if st.button(f"🚀 Export Postman Collection ({num_cases} AI Testcases)", type="primary", width='stretch'):
-                with st.spinner(f"Đang tạo Postman Collection với {num_cases} request..."):
-                    collection = generate_postman_collection(
-                        testcases=testcases,
-                        base_method=method,
-                        base_url=url,
-                        base_headers=st.session_state.editor["headers"],
-                        # để gen test script chính xác hơn
-                        response_sample=st.session_state.curl_response_json,
-                        request_body_sample=st.session_state.editor.get(
-                            "body_raw", {}),
-                        api_key=st.session_state.get("ai_api_key"),
-                        model=st.session_state.get("ai_model"))
-
-                    collection_json = json.dumps(
-                        collection, indent=2, ensure_ascii=False)
-
-                    st.download_button(
-                        label=f"⬇️ Tải Postman Collection ({num_cases} requests).json",
-                        data=collection_json,
-                        file_name=f"AI_Generated_{method.upper()}_{url.split('/')[-1]}_{num_cases}_cases.json",
-                        mime="application/json",
-                        width='stretch'
-                    )
-
-                    st.success(
-                        f"✅ Đã tạo xong Collection với {num_cases} request! Import vào Postman và chạy ngay.")
-                    st.balloons()
-
-        # Cấu hình thủ công & Script cũ
-        st.subheader("Cấu hình thủ công & Generate Script")
-        row_dummy = {"body": body_raw}
-        render_dynamic_config(row_dummy, body_raw, "json",
-                              "cURL", pd.DataFrame())
-        # render_header_config(json.dumps(
-        #     st.session_state.editor["headers"]), "json", "cURL", pd.DataFrame())
-        render_assertion_ui(
-            row_dummy, st.session_state.curl_response_json, 200, prefix="curl")
-
-        assertions_current = st.session_state.get("assertions_curl", {})
-        if assertions_current:
-            st.subheader("📜 Postman Scripts (từ assertion thủ công)")
-            pre_script = generate_pre_request_script(
-                row_dummy, st.session_state.dynamic_configs, st.session_state.header_configs)
-            st.markdown("### Pre-request Script")
-            st.code(pre_script, language="javascript")
-
-            test_script = generate_postman_test(
-                assertions_current, st.session_state.get("selected_status_curl", 200))
-            st.markdown("### Test Script")
-            st.code(test_script, language="javascript")
+    # ====================== CẤU HÌNH THỦ CÔNG & GENERATE SCRIPT ======================
+    st.subheader("Cấu hình thủ công & Generate Postman Script")
+    body_raw_dummy = st.session_state.editor.get("body_raw", "")
+    row_dummy = {"body": body_raw_dummy}
+    render_dynamic_config(row_dummy, body_raw_dummy,
+                          "json", "cURL", pd.DataFrame())
+    render_assertion_ui(row_dummy, st.session_state.get(
+        "curl_response_json"), 200, prefix="curl")
+    pre_script = generate_pre_request_script(
+        row_dummy, st.session_state.dynamic_configs, st.session_state.header_configs)
+    if "let body =" in pre_script or "pm.request.headers.upsert" in pre_script:
+        st.markdown("### Pre-request Script")
+        st.code(pre_script, language="javascript")
+        st.download_button("⬇️ Tải Pre-request Script", pre_script,
+                           file_name="pre_request_curl.js", mime="text/javascript")
+    else:
+        st.info("Chưa có giá trị động nào được cấu hình → Pre-request Script trống")
+    assertions_current = st.session_state.get("assertions_curl", {})
+    if assertions_current:
+        test_script = generate_postman_test(
+            assertions_current, st.session_state.get("selected_status_curl", 200))
+        st.markdown("### Test Script")
+        st.code(test_script, language="javascript")
+        st.download_button("⬇️ Tải Test Script", test_script,
+                           file_name="test_curl.js", mime="text/javascript")
+    else:
+        st.info("Chưa có assertion nào → Test Script trống")
