@@ -54,10 +54,11 @@ defaults = {
     "selected_status_excel": 200,
     "assertions_curl": {},
     "selected_status_curl": 200,
-    "last_collection_json": None,           # Thêm để tránh KeyError
-    "last_fixed_collection_json": None,     # Thêm để an toàn
+    "last_collection_json": None,
+    "last_fixed_collection_json": None,
     "newman_report": None,
-    "html_report_content": None
+    "html_report_content": None,
+    "actual_responses_temp_path": None  # Mới: lưu đường dẫn file actual tạm
 }
 
 for key, value in defaults.items():
@@ -343,44 +344,31 @@ with tab2:
         if st.button("Send ➤", type="primary", key="run_curl_btn"):
             try:
                 url_input = st.session_state.editor["url"].strip()
-
                 if not url_input:
                     st.error(
                         "❌ Vui lòng nhập URL trước khi gửi request! (Ví dụ: https://api.example.com/users)")
                     st.stop()
-
-                # Tự động thêm https:// nếu người dùng quên scheme
                 if not url_input.lower().startswith(('http://', 'https://')):
                     url_input = 'https://' + url_input.lstrip('/')
                     st.info(
                         f"Đã tự động thêm https:// → URL cuối: **{url_input}**")
-
                 full_url = url_input
-
-                # Thêm query params nếu có
                 if st.session_state.editor.get("query_params"):
                     full_url += ("?" if "?" not in full_url else "&") + \
                         urlencode(
                             st.session_state.editor["query_params"], doseq=True)
-
-                # Hiển thị URL cuối cùng để người dùng xác nhận
                 st.info(f"Đang gửi request tới: **{full_url}**")
-
                 headers = st.session_state.editor["headers"].copy()
                 body_type = st.session_state.editor["body_type"]
-
                 kwargs = {
                     "method": st.session_state.editor["method"].upper(),
                     "url": full_url,
                     "headers": headers,
                     "timeout": 60
                 }
-
                 has_file = False
-
                 if body_type == "none":
                     pass
-
                 elif body_type == "form-data":
                     form_data_dict = st.session_state.editor["body_formdata"].copy(
                     )
@@ -404,11 +392,9 @@ with tab2:
                     if data:
                         kwargs["data"] = data
                     headers.pop("Content-Type", None)
-
                 elif body_type == "x-www-form-urlencoded":
                     kwargs["data"] = urlencode(
                         st.session_state.editor["body_urlencoded"])
-
                 elif body_type == "raw":
                     raw_body = st.session_state.editor["body_raw"].strip()
                     if raw_body:
@@ -421,13 +407,9 @@ with tab2:
                                 st.stop()
                         else:
                             kwargs["data"] = raw_body
-
-                # Gửi request
                 response = requests.request(**kwargs)
-
                 st.session_state.curl_response = response
                 st.session_state.response_status_code = response.status_code
-
                 content_type_resp = response.headers.get('content-type', '')
                 if 'application/json' in content_type_resp:
                     try:
@@ -439,14 +421,11 @@ with tab2:
                 else:
                     st.session_state.curl_response_json = response.text
                     st.session_state.is_json_response = False
-
                 st.success(
                     f"Thành công! Status code: **{response.status_code}**")
                 if has_file:
                     st.info(
                         "File đã được gửi dưới dạng multipart/form-data (có binary)")
-
-                # Detect Swagger (phần còn lại giữ nguyên)
                 url_for_detect = st.session_state.editor["url"]
                 method_for_detect = st.session_state.editor["method"].upper()
                 if url_for_detect and url_for_detect.strip():
@@ -463,7 +442,6 @@ with tab2:
                         st.warning(
                             "⚠️ Không match được Swagger nào cho endpoint này")
                     st.rerun()
-
             except requests.exceptions.MissingSchema:
                 st.error(
                     "URL không hợp lệ (thiếu http/https). Vui lòng kiểm tra và nhập URL đầy đủ!")
@@ -817,7 +795,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                       "Deep Research Pro Preview (Nghiên cứu sâu)", "Gemini 2.5 Pro (Ổn định)", "GPT-4o (OpenAI)"],
                      key="ai_model_select", index=4)
 
-    # ====================== DANH SÁCH TESTCASE + NÚT REGENERATE COLLECTION BAN ĐẦU ======================
+    # ====================== DANH SÁCH TESTCASE + NÚT TẠO COLLECTION BAN ĐẦU ======================
     if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
         testcases = st.session_state.generated_testcases
         st.markdown(
@@ -854,13 +832,13 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 collection_json = json.dumps(
                     collection, indent=2, ensure_ascii=False)
                 st.session_state.last_collection_json = collection_json
-                # ── Thêm phần xuất expected responses JSON ──
+
+                # Xuất expected responses từ AI
                 expected_responses = {
                     "collection_name": collection["info"]["name"],
                     "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "items": []
                 }
-
                 for idx, tc in enumerate(testcases, start=1):
                     item = {
                         "testcase_id": f"TC{idx:02d}",
@@ -868,15 +846,11 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         "description": tc.get("description", ""),
                         "type": tc.get("type", "Unknown"),
                         "expected_status": tc.get("expected_status", 200),
-                        # ← Đây là response mong muốn từ AI
                         "expected_response_body": tc.get("expected_body")
                     }
                     expected_responses["items"].append(item)
-
                 expected_json = json.dumps(
                     expected_responses, indent=2, ensure_ascii=False)
-
-                # Lưu file và cung cấp download
                 expected_filename = f"expected_responses_{collection['info']['name']}.json"
                 st.download_button(
                     label=f"⬇️ Tải Expected Responses JSON ({len(testcases)} items)",
@@ -885,7 +859,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     mime="application/json",
                     use_container_width=True
                 )
-                st.success("Đã chuẩn bị file Expected Responses JSON!")
+
                 endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
                     "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
                 file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(testcases)}_cases.json"
@@ -925,10 +899,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     with open(collection_path, "w", encoding="utf-8") as f:
                         f.write(collection_content)
 
-                    # Đường dẫn npx/newman - chỉnh lại nếu cần
-                    # Hoặc r"C:\Users\Admin\AppData\Roaming\npm\npx.cmd"
-                    npx_path = r"C:\Program Files\nodejs\npx.cmd"
-
+                    npx_path = r"C:\Program Files\nodejs\npx.cmd"  # Chỉnh lại nếu cần
                     cmd = [
                         npx_path,
                         "newman", "run", collection_path,
@@ -938,8 +909,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         "--reporter-json-include-request-body",
                         "--reporter-htmlextra-export", html_report_path,
                         "--reporter-htmlextra-logs",
-                        "--reporter-htmlextra-show-request-body",   # Thêm để chắc chắn hiển thị body
-                        # Thêm để chắc chắn hiển thị response
+                        "--reporter-htmlextra-show-request-body",
                         "--reporter-htmlextra-show-response-body",
                         "--suppress-exit-code",
                         "--timeout-request", "30000"
@@ -956,13 +926,11 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
                             st.code(result.stderr, language="bash")
 
-                    # Load JSON report (nếu cần dùng sau)
                     if os.path.exists(json_report_path):
                         with open(json_report_path, "r", encoding="utf-8") as f:
                             report = json.load(f)
                         st.session_state.newman_report = report
 
-                    # Load và hiển thị HTML
                     if os.path.exists(html_report_path):
                         with open(html_report_path, "r", encoding="utf-8") as f:
                             html_content = f.read()
@@ -973,97 +941,68 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         st.components.v1.html(
                             html_content, height=1000, scrolling=True)
 
-                        # ── Phần trích xuất response thực tế với DEBUG chi tiết ──
-                        with st.spinner("Đang phân tích HTML để trích response thực tế..."):
-                            from bs4 import BeautifulSoup
-
+                        # Tự động parse và lưu file actual tạm
+                        with st.spinner("Tự động trích xuất và lưu actual responses tạm..."):
                             soup = BeautifulSoup(html_content, 'html.parser')
-
-                            # Debug: Đếm thẻ card-body và code prettyPrint
-                            all_card_bodies = soup.find_all(
-                                'div', class_='card-body')
-                            st.write(
-                                f"🔍 Tìm thấy **{len(all_card_bodies)}** thẻ `<div class='card-body'>`")
-
                             code_tags = soup.find_all(
                                 'code', class_='prettyPrint')
-                            st.write(
-                                f"🔍 Tìm thấy **{len(code_tags)}** thẻ `<code class='prettyPrint'>` (nơi chứa response body)")
 
-                            if not code_tags:
-                                st.error(
-                                    "❌ KHÔNG TÌM THẤY THẺ CODE PRETTYPRINT NÀO → Newman không export body vào HTML!")
-                                st.info("""
-                                    **Cách khắc phục**:
-                                    1. Cập nhật newman-reporter-htmlextra mới nhất: `npm install -g newman-reporter-htmlextra`
-                                    2. Thêm flag `--reporter-htmlextra-show-response-body` (đã thêm ở trên)
-                                    3. Kiểm tra report.html thủ công (mở file trong tmp_dir) xem có body thật không
-                                    4. Nếu vẫn không, dùng JSON report thay vì HTML (dễ hơn)
-                                """)
+                            actual_responses = {
+                                "collection_name": "Unknown",
+                                "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                "items": []
+                            }
+
+                            title_tag = soup.find('title') or soup.find(
+                                'h1') or soup.find('h2')
+                            if title_tag:
+                                actual_responses["collection_name"] = title_tag.get_text(
+                                    strip=True)
+
+                            request_index = 0
+                            for code_tag in code_tags:
+                                body_text = code_tag.get_text(
+                                    strip=False).strip()
+                                try:
+                                    body_json = json.loads(body_text)
+                                except json.JSONDecodeError:
+                                    body_json = {"raw_text": body_text}
+
+                                parent = code_tag.find_parent(
+                                    'div', class_='card-body')
+                                request_name = "Response Body"
+                                if parent:
+                                    title = parent.find(
+                                        'h5', class_='card-title')
+                                    if title:
+                                        request_name = title.get_text(
+                                            strip=True)
+
+                                actual_responses["items"].append({
+                                    "request_name": request_name,
+                                    "index": request_index,
+                                    "response_body": body_json
+                                })
+                                request_index += 1
+
+                            if actual_responses["items"]:
+                                temp_dir = tempfile.gettempdir()
+                                temp_filename = f"actual_responses_temp_{int(time.time())}.json"
+                                temp_path = os.path.join(
+                                    temp_dir, temp_filename)
+
+                                with open(temp_path, "w", encoding="utf-8") as f:
+                                    json.dump(actual_responses, f,
+                                              indent=2, ensure_ascii=False)
+
+                                st.session_state.actual_responses_temp_path = temp_path
+                                st.success(
+                                    f"Đã tự động lưu actual responses tạm: **{temp_filename}** ({len(actual_responses['items'])} items)")
+
                             else:
-                                actual_responses = {
-                                    "collection_name": "Unknown",
-                                    "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                    "items": []
-                                }
+                                st.warning(
+                                    "Không trích xuất được response từ HTML.")
 
-                                # Lấy tên collection
-                                title_tag = soup.find('title') or soup.find(
-                                    'h1') or soup.find('h2')
-                                if title_tag:
-                                    actual_responses["collection_name"] = title_tag.get_text(
-                                        strip=True)
-                                    st.write(
-                                        f"Tên collection: {actual_responses['collection_name']}")
-
-                                request_index = 0
-                                for i, code_tag in enumerate(code_tags):
-                                    body_text = code_tag.get_text(
-                                        strip=False).strip()
-                                    st.write(
-                                        f"Debug body {i+1} (first 100 chars): {body_text[:100]}...")
-
-                                    try:
-                                        body_json = json.loads(body_text)
-                                    except json.JSONDecodeError as e:
-                                        st.warning(
-                                            f"Body {i+1} không parse được JSON: {e}")
-                                        body_json = {"raw_text": body_text}
-
-                                    # Tìm tên request (cải thiện: tìm header gần nhất)
-                                    parent_section = code_tag.find_parent(
-                                        'div', class_='card-body')
-                                    if parent_section:
-                                        title_tag = parent_section.find(
-                                            'h5', class_='card-title')
-                                        request_name = title_tag.get_text(
-                                            strip=True) if title_tag else f"Request {request_index + 1}"
-                                    else:
-                                        request_name = f"Request {request_index + 1}"
-
-                                    actual_responses["items"].append({
-                                        "request_name": request_name,
-                                        "index": request_index,
-                                        "response_body": body_json
-                                    })
-                                    request_index += 1
-
-                                if actual_responses["items"]:
-                                    actual_json_str = json.dumps(
-                                        actual_responses, indent=2, ensure_ascii=False)
-                                    filename = f"actual_responses_{actual_responses['collection_name'].replace(' ', '_')}_{int(time.time())}.json"
-                                    st.download_button(
-                                        label=f"⬇️ Tải Actual Responses từ report.html ({len(actual_responses['items'])} requests)",
-                                        data=actual_json_str,
-                                        file_name=filename,
-                                        mime="application/json",
-                                        use_container_width=True
-                                    )
-                                    st.success(
-                                        f"✅ Trích xuất thành công **{len(actual_responses['items'])}** response thực tế!")
-                                else:
-                                    st.warning(
-                                        "Tìm thấy code tag nhưng không extract được item nào → kiểm tra debug trên.")
                     else:
                         st.warning("Không tạo được báo cáo HTML.")
 
@@ -1073,10 +1012,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 st.error(f"Lỗi khi chạy Newman: {str(e)}")
                 import traceback
                 st.code(traceback.format_exc())
+
     # ====================== TẠO COLLECTION SELF-HEALED ======================
-    if st.session_state.get("newman_report"):
-        st.markdown(
-            "### Tạo Collection Self-Healing (Bền vững với dynamic fields)")
+    if st.session_state.get("actual_responses_temp_path"):
+        st.markdown("### Tạo Collection Self-Healing (Dùng actual từ file tạm)")
 
         fix_key = f"fix_collection_btn_{st.session_state.get('editor_version', 0)}"
 
@@ -1085,26 +1024,40 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 st.error("Chưa có testcase gốc nào! Vui lòng sinh testcase trước.")
                 st.stop()
 
-            if "html_report_content" not in st.session_state or not st.session_state.html_report_content:
+            temp_path = st.session_state.get("actual_responses_temp_path")
+            if not temp_path or not os.path.exists(temp_path):
                 st.error(
-                    "Không tìm thấy báo cáo HTML. Hãy chạy collection lại trước.")
+                    "Không tìm thấy file actual tạm. Hãy chạy collection lại.")
                 st.stop()
 
-            with st.spinner("Đang trích xuất và self-heal..."):
+            with st.spinner("Đang self-heal bằng actual từ file tạm..."):
                 try:
-                    from components.newman_html_parser import extract_responses_from_htmlextra
-                    report = st.session_state.newman_report
-                    actual_map = extract_responses_from_newman_json(report)
+                    with open(temp_path, "r", encoding="utf-8") as f:
+                        actual_data = json.load(f)
 
+                    actual_responses_list = []
+                    for item in actual_data.get("items", []):
+                        if "Response Body" in item.get("request_name", ""):
+                            body = item.get("response_body", {})
+                            status = 200 if "SUCCESS" in str(body) else 400
+                            actual_responses_list.append(
+                                {"status": status, "body": body})
+
+                    if not actual_responses_list:
+                        st.error("File tạm không có response body nào.")
+                        st.stop()
+
+                    st.info(
+                        f"Đọc từ file tạm: **{len(actual_responses_list)}** actual responses")
+
+                    # Heal theo thứ tự
                     fixed_testcases = []
                     healed_count = 0
 
-                    for tc in st.session_state.generated_testcases:
+                    for idx, tc in enumerate(st.session_state.generated_testcases):
                         tc_copy = tc.copy()
-                        name = tc_copy.get("name", "").strip()
-
-                        if name in actual_map:
-                            real = actual_map[name]
+                        if idx < len(actual_responses_list):
+                            real = actual_responses_list[idx]
                             tc_copy["expected_status"] = real["status"]
                             tc_copy["expected_body"] = real["body"]
                             tc_copy["_healed"] = True
@@ -1115,9 +1068,9 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         fixed_testcases.append(tc_copy)
 
                     st.success(
-                        f"Đã self-heal thành công **{healed_count}/{len(fixed_testcases)}** testcase!")
+                        f"Đã self-heal **{healed_count}/{len(fixed_testcases)}** testcase!")
 
-                    fixed_collection = generate_postman_collection(
+                    healed_collection = generate_postman_collection(
                         testcases=fixed_testcases,
                         base_method=st.session_state.editor["method"],
                         base_url=st.session_state.editor["url"],
@@ -1128,12 +1081,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     )
 
                     collection_json = json.dumps(
-                        fixed_collection, indent=2, ensure_ascii=False)
+                        healed_collection, indent=2, ensure_ascii=False)
                     st.session_state.last_fixed_collection_json = collection_json
 
-                    endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
-                        "/").split("/")[-1] or "api"
-                    file_name = f"SELF_HEALED_{st.session_state.editor['method']}_{endpoint_name}_{len(fixed_testcases)}_cases.json"
+                    file_name = f"SELF_HEALED_{st.session_state.editor['method']}_warehouse_create_{len(fixed_testcases)}_healed.json"
 
                     st.download_button(
                         label=f"⬇️ Tải Collection Self-Healed ({len(fixed_testcases)} requests)",
@@ -1142,10 +1093,11 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         mime="application/json",
                         use_container_width=True
                     )
+
                     st.balloons()
 
                 except Exception as e:
-                    st.error(f"Lỗi khi heal: {str(e)}")
+                    st.error(f"Lỗi khi self-heal: {str(e)}")
                     import traceback
                     st.code(traceback.format_exc())
 

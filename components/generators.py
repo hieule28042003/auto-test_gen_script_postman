@@ -1,4 +1,5 @@
 # components/generators.py
+import json as json_lib  # Đổi tên để tránh conflict với json module
 from asyncio import subprocess
 import json
 import os
@@ -190,10 +191,20 @@ def generate_postman_test(assertions, selected_status):
     return "\n".join(lines)
 
 
-def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
+def generate_postman_test_from_ai_case(ai_testcase, actual_response_json=None):
+    """
+    Generate Postman test script từ AI testcase.
+    - Ưu tiên dùng actual_response_json (response thực tế từ run) nếu có
+    - Fallback về expected_body từ AI nếu chưa có actual
+    - Giữ nguyên logic flatten, dynamic field detection, và assertion kiểu cũ
+    """
     lines = ["const res = pm.response.json();", ""]
 
+    # Status code: ưu tiên actual nếu có, fallback về expected từ AI
     expected_status = ai_testcase.get("expected_status", 200)
+    if actual_response_json and "status" in actual_response_json:
+        expected_status = actual_response_json["status"]  # Heal status thực tế
+
     lines += [
         f'pm.test("Status code = {expected_status}", function () {{',
         f'    pm.response.to.have.status({expected_status});',
@@ -201,17 +212,30 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
         ''
     ]
 
-    expected_body = ai_testcase.get("expected_body")
+    # Body: ưu tiên actual nếu có, fallback về expected từ AI
+    expected_body = None
+    if actual_response_json and "body" in actual_response_json:
+        expected_body = actual_response_json["body"]  # Heal body thực tế
+        lines.append(
+            '// Assertion dùng actual response từ run Newman (self-healed)')
+    else:
+        expected_body = ai_testcase.get("expected_body")
+        lines.append('// Assertion dùng expected body từ AI (chưa heal)')
+
     if not expected_body or expected_body == {}:
         return "\n".join(lines)
 
+    # Flatten JSON để tạo assertion chi tiết
     flat = flatten_json(expected_body)
 
-    DYNAMIC_KEYWORDS = ["id", "uuid", "guid", "token", "key", "trace", "requestid",
-                        "time", "date", "timestamp", "created", "updated", "modified",
-                        "inserted", "last", "at", "by", "version", "_version"]
+    DYNAMIC_KEYWORDS = [
+        "id", "uuid", "guid", "token", "key", "trace", "requestid",
+        "time", "date", "timestamp", "created", "updated", "modified",
+        "inserted", "last", "at", "by", "version", "_version"
+    ]
 
     for path, val in flat.items():
+        # Tạo JS path an toàn với optional chaining
         parts = path.split(".")
         js_parts = []
         for j, part in enumerate(parts):
@@ -219,7 +243,7 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
                 js_parts.append(part)
             else:
                 js_parts.append(f"?.{part}" if j > 0 else part)
-        js_path = "pm.response.json()" + \
+        js_path = "res" + \
             ("." if js_parts and not js_parts[0].startswith(
                 "[") else "") + "".join(js_parts)
 
@@ -227,23 +251,36 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json):
 
         if is_dynamic:
             if val is None:
-                lines += [f'pm.test("{path} tồn tại (có thể null)", function () {{',
-                          f'    pm.expect(res).to.have.nested.property("{path}");',
-                          '});', '']
+                lines += [
+                    f'pm.test("{path} tồn tại (có thể null)", function () {{',
+                    f'    pm.expect({js_path}).to.exist;',  # Chỉ check tồn tại
+                    '});', ''
+                ]
             elif isinstance(val, (bool, str, int, float)):
-                lines += [f'pm.test("{path} có kiểu đúng", function () {{',
-                          f'    pm.expect({js_path}).to.be.a("{type(val).__name__}");',
-                          '});', '']
+                lines += [
+                    f'pm.test("{path} có kiểu đúng", function () {{',
+                    f'    pm.expect({js_path}).to.be.a("{type(val).__name__}");',
+                    '});', ''
+                ]
             else:
-                lines += [f'pm.test("{path} tồn tại", function () {{',
-                          f'    pm.expect({js_path}).to.exist;',
-                          '});', '']
+                lines += [
+                    f'pm.test("{path} tồn tại", function () {{',
+                    f'    pm.expect({js_path}).to.exist;',
+                    '});', ''
+                ]
         else:
-            val_js = "null" if val is None else ("true" if val is True else "false" if val is False else str(
-                val) if isinstance(val, (int, float)) else json_lib.dumps(val, ensure_ascii=False))
-            lines += [f'pm.test("{path} đúng giá trị", function () {{',
-                      f'    pm.expect({js_path}).to.eql({val_js});',
-                      '});', '']
+            # Giá trị tĩnh: so sánh chính xác
+            val_js = "null" if val is None else \
+                     "true" if val is True else \
+                     "false" if val is False else \
+                     str(val) if isinstance(val, (int, float)) else \
+                     json_lib.dumps(val, ensure_ascii=False)
+
+            lines += [
+                f'pm.test("{path} đúng giá trị", function () {{',
+                f'    pm.expect({js_path}).to.eql({val_js});',
+                '});', ''
+            ]
 
     return "\n".join(lines)
 
@@ -806,24 +843,3 @@ def normalize_expected(obj):
         return [normalize_expected(obj[0])] if obj else []
 
     return obj
-
-
-def self_heal_testcases_from_newman(testcases, newman_report):
-    """
-    Override expected_status + expected_body bằng kết quả Newman
-    """
-    actual_map = build_expected_from_newman(newman_report)
-
-    for tc in testcases:
-        name = tc["name"]
-
-        if name in actual_map:
-            real = actual_map[name]
-
-            # override status
-            tc["expected_status"] = real["status"]
-
-            # override body (và loại dynamic field)
-            tc["expected_body"] = normalize_expected(real["body"])
-
-    return testcases
