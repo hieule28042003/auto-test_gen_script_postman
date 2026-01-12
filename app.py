@@ -348,15 +348,18 @@ with tab2:
                     st.error(
                         "❌ Vui lòng nhập URL trước khi gửi request! (Ví dụ: https://api.example.com/users)")
                     st.stop()
+                # Tự động thêm https:// nếu người dùng quên scheme
                 if not url_input.lower().startswith(('http://', 'https://')):
                     url_input = 'https://' + url_input.lstrip('/')
                     st.info(
                         f"Đã tự động thêm https:// → URL cuối: **{url_input}**")
                 full_url = url_input
+                # Thêm query params nếu có
                 if st.session_state.editor.get("query_params"):
                     full_url += ("?" if "?" not in full_url else "&") + \
                         urlencode(
                             st.session_state.editor["query_params"], doseq=True)
+                # Hiển thị URL cuối cùng để người dùng xác nhận
                 st.info(f"Đang gửi request tới: **{full_url}**")
                 headers = st.session_state.editor["headers"].copy()
                 body_type = st.session_state.editor["body_type"]
@@ -407,6 +410,7 @@ with tab2:
                                 st.stop()
                         else:
                             kwargs["data"] = raw_body
+                # Gửi request
                 response = requests.request(**kwargs)
                 st.session_state.curl_response = response
                 st.session_state.response_status_code = response.status_code
@@ -426,6 +430,7 @@ with tab2:
                 if has_file:
                     st.info(
                         "File đã được gửi dưới dạng multipart/form-data (có binary)")
+                # Detect Swagger (phần còn lại giữ nguyên)
                 url_for_detect = st.session_state.editor["url"]
                 method_for_detect = st.session_state.editor["method"].upper()
                 if url_for_detect and url_for_detect.strip():
@@ -1039,7 +1044,19 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     for item in actual_data.get("items", []):
                         if "Response Body" in item.get("request_name", ""):
                             body = item.get("response_body", {})
-                            status = 200 if "SUCCESS" in str(body) else 400
+                            # Suy luận status từ body để xử lý 401, 500, 502
+                            msg_code = (body.get("message", [{}])[
+                                        0] or {}).get("code", "")
+                            if "UNAUTHORIZED" in msg_code.upper() or "TOKEN" in msg_code.upper():
+                                status = 401
+                            elif "INTERNAL" in msg_code.upper() or "SERVER_ERROR" in msg_code.upper():
+                                status = 500
+                            elif "BAD_GATEWAY" in msg_code.upper() or "502" in str(body):
+                                status = 502
+                            elif "SUCCESS" in msg_code:
+                                status = 200
+                            else:
+                                status = 400  # fallback
                             actual_responses_list.append(
                                 {"status": status, "body": body})
 
