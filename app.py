@@ -2,6 +2,7 @@ import os
 import subprocess as sp
 import tempfile
 import time
+from bs4 import BeautifulSoup
 import streamlit as st
 import pandas as pd
 import requests
@@ -341,18 +342,45 @@ with tab2:
     with col_send:
         if st.button("Send ➤", type="primary", key="run_curl_btn"):
             try:
-                full_url = st.session_state.editor["url"].strip()
-                if st.session_state.editor["query_params"]:
+                url_input = st.session_state.editor["url"].strip()
+
+                if not url_input:
+                    st.error(
+                        "❌ Vui lòng nhập URL trước khi gửi request! (Ví dụ: https://api.example.com/users)")
+                    st.stop()
+
+                # Tự động thêm https:// nếu người dùng quên scheme
+                if not url_input.lower().startswith(('http://', 'https://')):
+                    url_input = 'https://' + url_input.lstrip('/')
+                    st.info(
+                        f"Đã tự động thêm https:// → URL cuối: **{url_input}**")
+
+                full_url = url_input
+
+                # Thêm query params nếu có
+                if st.session_state.editor.get("query_params"):
                     full_url += ("?" if "?" not in full_url else "&") + \
                         urlencode(
                             st.session_state.editor["query_params"], doseq=True)
+
+                # Hiển thị URL cuối cùng để người dùng xác nhận
+                st.info(f"Đang gửi request tới: **{full_url}**")
+
                 headers = st.session_state.editor["headers"].copy()
                 body_type = st.session_state.editor["body_type"]
-                kwargs = {"method": st.session_state.editor["method"].upper(
-                ), "url": full_url, "headers": headers, "timeout": 60}
+
+                kwargs = {
+                    "method": st.session_state.editor["method"].upper(),
+                    "url": full_url,
+                    "headers": headers,
+                    "timeout": 60
+                }
+
                 has_file = False
+
                 if body_type == "none":
                     pass
+
                 elif body_type == "form-data":
                     form_data_dict = st.session_state.editor["body_formdata"].copy(
                     )
@@ -363,8 +391,8 @@ with tab2:
                         if field_type == "File":
                             uploaded_file = item.get("uploaded_file")
                             if uploaded_file is not None:
-                                files[key] = (uploaded_file.name, uploaded_file.getvalue(
-                                ), uploaded_file.type or 'application/octet-stream')
+                                files[key] = (uploaded_file.name, uploaded_file.getvalue(),
+                                              uploaded_file.type or 'application/octet-stream')
                                 has_file = True
                             else:
                                 files[key] = (
@@ -376,9 +404,11 @@ with tab2:
                     if data:
                         kwargs["data"] = data
                     headers.pop("Content-Type", None)
+
                 elif body_type == "x-www-form-urlencoded":
                     kwargs["data"] = urlencode(
                         st.session_state.editor["body_urlencoded"])
+
                 elif body_type == "raw":
                     raw_body = st.session_state.editor["body_raw"].strip()
                     if raw_body:
@@ -391,9 +421,13 @@ with tab2:
                                 st.stop()
                         else:
                             kwargs["data"] = raw_body
+
+                # Gửi request
                 response = requests.request(**kwargs)
+
                 st.session_state.curl_response = response
                 st.session_state.response_status_code = response.status_code
+
                 content_type_resp = response.headers.get('content-type', '')
                 if 'application/json' in content_type_resp:
                     try:
@@ -405,11 +439,14 @@ with tab2:
                 else:
                     st.session_state.curl_response_json = response.text
                     st.session_state.is_json_response = False
+
                 st.success(
                     f"Thành công! Status code: **{response.status_code}**")
                 if has_file:
                     st.info(
                         "File đã được gửi dưới dạng multipart/form-data (có binary)")
+
+                # Detect Swagger (phần còn lại giữ nguyên)
                 url_for_detect = st.session_state.editor["url"]
                 method_for_detect = st.session_state.editor["method"].upper()
                 if url_for_detect and url_for_detect.strip():
@@ -426,10 +463,16 @@ with tab2:
                         st.warning(
                             "⚠️ Không match được Swagger nào cho endpoint này")
                     st.rerun()
+
+            except requests.exceptions.MissingSchema:
+                st.error(
+                    "URL không hợp lệ (thiếu http/https). Vui lòng kiểm tra và nhập URL đầy đủ!")
+            except requests.exceptions.RequestException as req_err:
+                st.error(f"Lỗi kết nối hoặc request: {str(req_err)}")
             except Exception as e:
-                st.error(f"Lỗi khi gửi request: {e}")
+                st.error(f"Lỗi không xác định khi gửi request: {str(e)}")
                 import traceback
-                st.code(traceback.format_exc())
+                st.code(traceback.format_exc(), language="python")
 
     tab_params, tab_headers, tab_body = st.tabs(
         ["Query Params", "Headers", "Body"])
@@ -811,7 +854,38 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 collection_json = json.dumps(
                     collection, indent=2, ensure_ascii=False)
                 st.session_state.last_collection_json = collection_json
+                # ── Thêm phần xuất expected responses JSON ──
+                expected_responses = {
+                    "collection_name": collection["info"]["name"],
+                    "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "items": []
+                }
 
+                for idx, tc in enumerate(testcases, start=1):
+                    item = {
+                        "testcase_id": f"TC{idx:02d}",
+                        "name": tc.get("name", f"Testcase {idx}"),
+                        "description": tc.get("description", ""),
+                        "type": tc.get("type", "Unknown"),
+                        "expected_status": tc.get("expected_status", 200),
+                        # ← Đây là response mong muốn từ AI
+                        "expected_response_body": tc.get("expected_body")
+                    }
+                    expected_responses["items"].append(item)
+
+                expected_json = json.dumps(
+                    expected_responses, indent=2, ensure_ascii=False)
+
+                # Lưu file và cung cấp download
+                expected_filename = f"expected_responses_{collection['info']['name']}.json"
+                st.download_button(
+                    label=f"⬇️ Tải Expected Responses JSON ({len(testcases)} items)",
+                    data=expected_json,
+                    file_name=expected_filename,
+                    mime="application/json",
+                    use_container_width=True
+                )
+                st.success("Đã chuẩn bị file Expected Responses JSON!")
                 endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
                     "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
                 file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(testcases)}_cases.json"
@@ -851,8 +925,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     with open(collection_path, "w", encoding="utf-8") as f:
                         f.write(collection_content)
 
-                    # Thay đổi đường dẫn npx/newman tùy theo máy của bạn
-                    npx_path = r"C:\Program Files\nodejs\npx.cmd"  # chỉnh lại nếu cần
+                    # Đường dẫn npx/newman - chỉnh lại nếu cần
+                    # Hoặc r"C:\Users\Admin\AppData\Roaming\npm\npx.cmd"
+                    npx_path = r"C:\Program Files\nodejs\npx.cmd"
+
                     cmd = [
                         npx_path,
                         "newman", "run", collection_path,
@@ -862,6 +938,9 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         "--reporter-json-include-request-body",
                         "--reporter-htmlextra-export", html_report_path,
                         "--reporter-htmlextra-logs",
+                        "--reporter-htmlextra-show-request-body",   # Thêm để chắc chắn hiển thị body
+                        # Thêm để chắc chắn hiển thị response
+                        "--reporter-htmlextra-show-response-body",
                         "--suppress-exit-code",
                         "--timeout-request", "30000"
                     ]
@@ -877,22 +956,114 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                         with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
                             st.code(result.stderr, language="bash")
 
+                    # Load JSON report (nếu cần dùng sau)
                     if os.path.exists(json_report_path):
                         with open(json_report_path, "r", encoding="utf-8") as f:
                             report = json.load(f)
                         st.session_state.newman_report = report
 
+                    # Load và hiển thị HTML
                     if os.path.exists(html_report_path):
                         with open(html_report_path, "r", encoding="utf-8") as f:
                             html_content = f.read()
                         st.session_state.html_report_content = html_content
+
                         st.markdown(
                             "### 📊 Báo cáo chi tiết Newman (htmlextra)")
                         st.components.v1.html(
-                            html_content,
-                            height=1000,
-                            scrolling=True
-                        )
+                            html_content, height=1000, scrolling=True)
+
+                        # ── Phần trích xuất response thực tế với DEBUG chi tiết ──
+                        with st.spinner("Đang phân tích HTML để trích response thực tế..."):
+                            from bs4 import BeautifulSoup
+
+                            soup = BeautifulSoup(html_content, 'html.parser')
+
+                            # Debug: Đếm thẻ card-body và code prettyPrint
+                            all_card_bodies = soup.find_all(
+                                'div', class_='card-body')
+                            st.write(
+                                f"🔍 Tìm thấy **{len(all_card_bodies)}** thẻ `<div class='card-body'>`")
+
+                            code_tags = soup.find_all(
+                                'code', class_='prettyPrint')
+                            st.write(
+                                f"🔍 Tìm thấy **{len(code_tags)}** thẻ `<code class='prettyPrint'>` (nơi chứa response body)")
+
+                            if not code_tags:
+                                st.error(
+                                    "❌ KHÔNG TÌM THẤY THẺ CODE PRETTYPRINT NÀO → Newman không export body vào HTML!")
+                                st.info("""
+                                    **Cách khắc phục**:
+                                    1. Cập nhật newman-reporter-htmlextra mới nhất: `npm install -g newman-reporter-htmlextra`
+                                    2. Thêm flag `--reporter-htmlextra-show-response-body` (đã thêm ở trên)
+                                    3. Kiểm tra report.html thủ công (mở file trong tmp_dir) xem có body thật không
+                                    4. Nếu vẫn không, dùng JSON report thay vì HTML (dễ hơn)
+                                """)
+                            else:
+                                actual_responses = {
+                                    "collection_name": "Unknown",
+                                    "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                    "items": []
+                                }
+
+                                # Lấy tên collection
+                                title_tag = soup.find('title') or soup.find(
+                                    'h1') or soup.find('h2')
+                                if title_tag:
+                                    actual_responses["collection_name"] = title_tag.get_text(
+                                        strip=True)
+                                    st.write(
+                                        f"Tên collection: {actual_responses['collection_name']}")
+
+                                request_index = 0
+                                for i, code_tag in enumerate(code_tags):
+                                    body_text = code_tag.get_text(
+                                        strip=False).strip()
+                                    st.write(
+                                        f"Debug body {i+1} (first 100 chars): {body_text[:100]}...")
+
+                                    try:
+                                        body_json = json.loads(body_text)
+                                    except json.JSONDecodeError as e:
+                                        st.warning(
+                                            f"Body {i+1} không parse được JSON: {e}")
+                                        body_json = {"raw_text": body_text}
+
+                                    # Tìm tên request (cải thiện: tìm header gần nhất)
+                                    parent_section = code_tag.find_parent(
+                                        'div', class_='card-body')
+                                    if parent_section:
+                                        title_tag = parent_section.find(
+                                            'h5', class_='card-title')
+                                        request_name = title_tag.get_text(
+                                            strip=True) if title_tag else f"Request {request_index + 1}"
+                                    else:
+                                        request_name = f"Request {request_index + 1}"
+
+                                    actual_responses["items"].append({
+                                        "request_name": request_name,
+                                        "index": request_index,
+                                        "response_body": body_json
+                                    })
+                                    request_index += 1
+
+                                if actual_responses["items"]:
+                                    actual_json_str = json.dumps(
+                                        actual_responses, indent=2, ensure_ascii=False)
+                                    filename = f"actual_responses_{actual_responses['collection_name'].replace(' ', '_')}_{int(time.time())}.json"
+                                    st.download_button(
+                                        label=f"⬇️ Tải Actual Responses từ report.html ({len(actual_responses['items'])} requests)",
+                                        data=actual_json_str,
+                                        file_name=filename,
+                                        mime="application/json",
+                                        use_container_width=True
+                                    )
+                                    st.success(
+                                        f"✅ Trích xuất thành công **{len(actual_responses['items'])}** response thực tế!")
+                                else:
+                                    st.warning(
+                                        "Tìm thấy code tag nhưng không extract được item nào → kiểm tra debug trên.")
                     else:
                         st.warning("Không tạo được báo cáo HTML.")
 
@@ -902,7 +1073,6 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 st.error(f"Lỗi khi chạy Newman: {str(e)}")
                 import traceback
                 st.code(traceback.format_exc())
-
     # ====================== TẠO COLLECTION SELF-HEALED ======================
     if st.session_state.get("newman_report"):
         st.markdown(
