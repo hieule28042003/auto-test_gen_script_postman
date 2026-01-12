@@ -679,8 +679,19 @@ with tab2:
                                f"Toàn bộ (~{suggested_total} case, tự động chia {max(1, (suggested_total-1)//25 + 1)} batch) – Bao quát nhất",
                                "Tùy chỉnh số lượng"], index=1, key="gen_option_radio")
         if "Tùy chỉnh" in gen_option:
-            target_total = st.number_input("Số testcase muốn sinh", min_value=10,
-                                           max_value=50, value=suggested_total, step=5, key="custom_num_cases")
+            target_total = st.number_input("Số testcase muốn sinh",
+                                           min_value=10,
+                                           max_value=100,  # Tăng lên
+                                           value=min(suggested_total, 100),
+                                           step=5,
+                                           key="custom_num_cases")
+
+            # Nếu cẫn max
+            # target_total = st.number_input("Số testcase muốn sinh",
+            #                    min_value=10,
+            #                    value=suggested_total,  # Không cần max_value
+            #                    step=5,
+            #                    key="custom_num_cases")
         else:
             target_total = suggested_total
         if st.button("Gen Testcase", type="primary", key="gen_btn_curl", use_container_width=True):
@@ -1024,7 +1035,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
 
         fix_key = f"fix_collection_btn_{st.session_state.get('editor_version', 0)}"
 
-        if st.button("Tạo & Tải Collection Đã Self-Heal", type="primary", use_container_width=True, key=fix_key):
+        if st.button("Tạo & Tải Collection Đã Sửa", type="primary", use_container_width=True, key=fix_key):
             if "generated_testcases" not in st.session_state or not st.session_state.generated_testcases:
                 st.error("Chưa có testcase gốc nào! Vui lòng sinh testcase trước.")
                 st.stop()
@@ -1035,7 +1046,7 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     "Không tìm thấy file actual tạm. Hãy chạy collection lại.")
                 st.stop()
 
-            with st.spinner("Đang self-heal bằng actual từ file tạm..."):
+            with st.spinner("Đang sửa bằng actual từ file tạm..."):
                 try:
                     with open(temp_path, "r", encoding="utf-8") as f:
                         actual_data = json.load(f)
