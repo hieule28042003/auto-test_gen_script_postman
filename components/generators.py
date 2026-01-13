@@ -4,6 +4,7 @@ from asyncio import subprocess
 import json
 import os
 import tempfile
+from turtle import st
 import uuid
 import time
 import json as json_lib
@@ -16,11 +17,23 @@ def generate_pre_request_script(
     dynamic_configs,
     header_configs=None,
     save_to_collection=False,
-    collection_var_name=None
+    collection_var_name=None,
+    # Thêm tham số mới để biết type testcase (Positive/Negative/...)
+    testcase=None
 ):
-    lines = ["// Pre-request Script - Chống trùng dữ liệu (chỉ Positive case)"]
+    lines = ["// Pre-request Script - Chống trùng dữ liệu & random negative cases"]
     lines.append("// Tự động sinh bởi tool - Đã sửa lỗi trùng const ts/guid")
     lines.append("")
+
+    # Kiểm tra nếu là negative/edge/security case (dựa trên testcase nếu có)
+    is_negative = False
+    if testcase:
+        tc_type = testcase.get("type", "").lower()
+        tc_name = testcase.get("name", "").lower()
+        if any(x in tc_type for x in ["negative", "edge", "security", "invalid", "duplicate", "missing"]):
+            is_negative = True
+        elif any(x in tc_name for x in ["negative", "edge", "invalid", "duplicate", "unauthorized", "missing"]):
+            is_negative = True
 
     body_raw = row.get("body")
     if dynamic_configs and body_raw:
@@ -39,6 +52,9 @@ def generate_pre_request_script(
         lines.append("// Khai báo guid và timestamp chỉ 1 lần")
         lines.append("const guid = pm.variables.replaceIn('{{$guid}}');")
         lines.append("const ts = pm.variables.replaceIn('{{$timestamp}}');")
+        # Mới: random ngắn gọn
+        lines.append(
+            "const randomSuffix = '_' + Math.random().toString(36).substring(2, 8);")
         lines.append("")
 
         # Duyệt tất cả field được cấu hình dynamic
@@ -80,17 +96,33 @@ def generate_pre_request_script(
                         lines.append(
                             f"if (body{js_path} !== undefined) body{js_path} = Date.now();")
 
-                # Đặc biệt: chống trùng phổ biến (code, email, name...)
-                lower_field = field.lower()
-                if "code" in lower_field or "taxcode" in lower_field:
+            # Đặc biệt: chống trùng phổ biến (code, email, name...)
+            lower_field = field.lower()
+            if "code" in lower_field or "taxcode" in lower_field:
+                if is_negative:
+                    # Negative: random để mỗi lần khác nhau (tránh trùng lặp khi rerun)
+                    lines.append(f"if (body{js_path} !== undefined) {{")
+                    lines.append(
+                        f"    body{js_path} = ('DUPLICATE_' + randomSuffix).toUpperCase();")
+                    lines.append(f"}}")
+                else:
                     lines.append(f"if (body{js_path} !== undefined) {{")
                     lines.append(
                         f"    body{js_path} = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);")
                     lines.append(f"}}")
-                elif "email" in lower_field:
+            elif "email" in lower_field:
+                if is_negative:
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = 'invalid_' + randomSuffix + '@test.com';")
+                else:
                     lines.append(
                         f"if (body{js_path} !== undefined) body{js_path} = 'test_' + ts + '@auto.com';")
-                elif "name" in lower_field or "buyername" in lower_field or "bankname" in lower_field:
+            elif "name" in lower_field or "buyername" in lower_field or "bankname" in lower_field:
+                if is_negative:
+                    # Negative: random để tránh trùng khi rerun
+                    lines.append(
+                        f"if (body{js_path} !== undefined) body{js_path} = (body{js_path} || 'DuplicateName') + randomSuffix;")
+                else:
                     lines.append(
                         f"if (body{js_path} !== undefined) body{js_path} = (body{js_path} || '') + ' Auto ' + ts;")
 
@@ -451,6 +483,21 @@ def generate_postman_collection(
 
         modified_req = tc.get("modified_request") or {}
         body_raw = modified_req.get("body", {}) or {}
+
+        # === FIX: Nếu body_raw là string JSON → parse thành dict ===
+        if isinstance(body_raw, str):
+            try:
+                # Parse JSON string thành dict
+                body_raw = json_lib.loads(body_raw)
+            except json_lib.JSONDecodeError as e:
+                print(
+                    f"Warning: Không parse được body JSON: {body_raw} - Lỗi: {e}")
+                body_raw = {}  # Fallback về dict rỗng để tránh crash
+
+        # Đảm bảo luôn là dict
+        if not isinstance(body_raw, dict):
+            body_raw = {}
+        # === Hết fix ===
         headers_update = modified_req.get("headers", {}) or {}
 
         headers = base_headers.copy()
@@ -467,13 +514,18 @@ def generate_postman_collection(
             "options": {"raw": {"language": "json"}}
         } if body_raw else {"mode": "raw", "raw": ""}
 
-        # === PRE-REQUEST CHỐNG TRÙNG – CHỈ CHO POSITIVE CASE (ĐÃ SỬA LỖI TRÙNG BIẾN) ===
-        pre_request_lines = []
+        # === PRE-REQUEST SCRIPT – CHỐNG TRÙNG & RANDOM CHO NEGATIVE ===
         tc_type = tc.get("type", "").lower()
+        tc_name_lower = tc_name.lower()
+        is_negative = any(x in tc_type for x in ["negative", "edge", "validation", "security", "invalid"]) or \
+            any(x in tc_name_lower for x in [
+                "negative", "edge", "invalid", "duplicate", "unauthorized", "missing"])
 
-        if "positive" in tc_type and body_raw:
+        pre_request_lines = []
+
+        if body_raw:
             pre_request_lines = [
-                "// Pre-request Script - Chống trùng dữ liệu (chỉ Positive case)",
+                "// Pre-request Script - Dynamic & chống trùng / random negative",
                 "// Tự động sinh - Đã sửa lỗi trùng biến ts/guid",
                 "",
                 "let body = {};",
@@ -483,39 +535,73 @@ def generate_postman_collection(
                 "    console.log('Body không phải JSON hợp lệ');",
                 "}",
                 "",
-                "// Khai báo guid và ts CHỈ 1 LẦN",
+                "// Khai báo chung",
                 "const guid = pm.variables.replaceIn('{{$guid}}');",
                 "const ts = pm.variables.replaceIn('{{$timestamp}}');",
+                "const randomSuffix = '_' + Math.random().toString(36).substring(2, 8);",
                 ""
             ]
 
             has_change = False
-            for key in body_raw.keys():
-                lower_key = key.lower()
-                if "code" in lower_key or "taxcode" in lower_key:
-                    has_change = True
-                    pre_request_lines += [
-                        f"if (body['{key}'] !== undefined) {{",
-                        f"    body['{key}'] = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);",
-                        f"}}",
-                        ""
-                    ]
-                elif any(k in lower_key for k in ["name", "title", "buyername", "bankname"]):
-                    has_change = True
-                    pre_request_lines += [
-                        f"if (body['{key}'] !== undefined) {{",
-                        f"    body['{key}'] = (body['{key}'] || '') + ' Auto ' + ts;",
-                        f"}}",
-                        ""
-                    ]
-                elif any(k in lower_key for k in ["email", "username"]):
-                    has_change = True
-                    pre_request_lines += [
-                        f"if (body['{key}'] !== undefined) {{",
-                        f"    body['{key}'] = 'test_' + ts + '@auto.com';",
-                        f"}}",
-                        ""
-                    ]
+
+            # Logic cho positive (giữ nguyên cũ)
+            if not is_negative:
+                for key in body_raw.keys():
+                    lower_key = key.lower()
+                    if "code" in lower_key or "taxcode" in lower_key:
+                        has_change = True
+                        pre_request_lines += [
+                            f"if (body['{key}'] !== undefined) {{",
+                            f"    body['{key}'] = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);",
+                            f"}}",
+                            ""
+                        ]
+                    elif any(k in lower_key for k in ["name", "title", "buyername", "bankname"]):
+                        has_change = True
+                        pre_request_lines += [
+                            f"if (body['{key}'] !== undefined) {{",
+                            f"    body['{key}'] = (body['{key}'] || '') + ' Auto ' + ts;",
+                            f"}}",
+                            ""
+                        ]
+                    elif any(k in lower_key for k in ["email", "username"]):
+                        has_change = True
+                        pre_request_lines += [
+                            f"if (body['{key}'] !== undefined) {{",
+                            f"    body['{key}'] = 'test_' + ts + '@auto.com';",
+                            f"}}",
+                            ""
+                        ]
+
+            # Logic cho negative/duplicate/invalid (mới, nhưng chỉ random nếu cần tránh trùng)
+            else:
+                pre_request_lines += [
+                    "// Negative/Edge case: Giữ nguyên body để gây lỗi đúng (không random chính field gây lỗi)",
+                    "// → Chỉ random nếu testcase là duplicate để tránh 'chỉ fail lần 1'"
+                ]
+
+                for key in body_raw.keys():
+                    lower_key = key.lower()
+                    if "duplicate" in tc_name_lower and ("name" in lower_key or "code" in lower_key):
+                        has_change = True
+                        pre_request_lines += [
+                            f"if (body['{key}'] !== undefined) {{",
+                            f"    body['{key}'] = (body['{key}'] || 'TestDuplicate') + randomSuffix;",
+                            f"    console.log('Duplicate negative random {key}: ' + body['{key}']);",
+                            f"}}",
+                            ""
+                        ]
+                    elif "unauthorized" in tc_name_lower and "authorization" in lower_key.lower():
+                        has_change = True
+                        pre_request_lines += [
+                            "// Random invalid token cho unauthorized",
+                            f"pm.request.headers.upsert({{ key: '{key}', value: 'Bearer invalid_' + Date.now() }});"
+                        ]
+
+                    # Bỏ random missing comId vì có thể làm lệch error (như bạn gặp)
+                    # Nếu cần, thêm if "missing" in tc_name_lower:
+                    # if "comid" in lower_key:
+                    #     pre_request_lines += [f"delete body['{key}']; // Force missing comId"]
 
             if has_change:
                 pre_request_lines += [
@@ -526,12 +612,14 @@ def generate_postman_collection(
                     "});"
                 ]
             else:
-                pre_request_lines = [
-                    "// Không có field cần chống trùng → Pre-request trống"]
+                pre_request_lines += [
+                    "// Không cần thay đổi body cho case này"
+                ]
 
         else:
             pre_request_lines = [
-                "// Negative/Validation case - Giữ nguyên body để gây lỗi đúng"]
+                "// Không có body → Pre-request trống"
+            ]
 
         pre_request_script = [{"listen": "prerequest", "script": {
             "exec": pre_request_lines, "type": "text/javascript"}}] if pre_request_lines else []

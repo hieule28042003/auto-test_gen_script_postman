@@ -181,7 +181,7 @@ def detect_swagger_for_endpoint(url, method="GET"):
 
 st.session_state.detect_swagger_for_endpoint = detect_swagger_for_endpoint
 
-tab1, tab2 = st.tabs(["Từ Excel", "Paste cURL"])
+tab1, tab2, tab3 = st.tabs(["Từ Excel", "Paste cURL", "Run & Heal Collection"])
 
 # ==================== TAB 1: TỪ EXCEL ====================
 with tab1:
@@ -815,11 +815,21 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
     if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
         testcases = st.session_state.generated_testcases
         st.markdown(
-            f"### 📋 Danh sách **{len(testcases)} testcase** được sinh tự động")
+            f"### 📋 Danh sách **{len(testcases)} testcase** được sinh tự động (tổng từ tất cả batch)")
 
         for idx, tc in enumerate(testcases, start=1):
             ai_name = (tc.get('name') or "").strip() or f"Testcase {idx}"
-            tc_name = f"TC{idx:02d}_{ai_name}"
+
+            # FIX: Loại bỏ phần "TCxx_" cũ (nếu AI sinh tên có TC01_, TC02_ ở mỗi batch)
+            cleaned_name = ai_name
+            if ai_name.lower().startswith("tc") and "_" in ai_name:
+                parts = ai_name.split("_", 1)
+                if len(parts) > 1 and parts[0].lower().startswith("tc") and parts[0][2:].isdigit():
+                    cleaned_name = parts[1].strip()  # Giữ phần tên sau "TCxx_"
+
+            # Luôn thêm STT toàn cục từ 01 đến cuối (không reset mỗi batch)
+            tc_name = f"TC{idx:02d}_{cleaned_name}"
+
             tc_desc = tc.get('description', '')
             tc_type = tc.get('type', 'Unknown')
             badge = {"Positive": "🟢", "Negative": "🔴", "Validation": "🟡",
@@ -1156,3 +1166,469 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                            file_name="test_curl.js", mime="text/javascript")
     else:
         st.info("Chưa có assertion nào → Test Script trống")
+# ────────────────────────────────────────────────
+#          TAB 3: Run & Heal Uploaded Collection
+# ────────────────────────────────────────────────
+with tab3:
+    st.header("Run & Self-Heal Postman Collection (từ file upload)")
+
+    st.markdown(
+        "Upload file **Postman Collection JSON** (.json) để chạy với Newman và tự động heal dựa trên actual responses thực tế. "
+        "File report.html và actual responses sẽ được lưu vào thư mục Temp để mở trực tiếp theo dõi."
+    )
+
+    uploaded_coll_file = st.file_uploader(
+        "Chọn file Collection JSON",
+        type=["json"],
+        accept_multiple_files=False,
+        key="tab3_uploader"
+    )
+
+    current_coll_json = None
+    current_coll_name = "Unknown"
+
+    if uploaded_coll_file is not None:
+        try:
+            current_coll_json = uploaded_coll_file.read().decode("utf-8")
+            coll_data = json.loads(current_coll_json)
+
+            if "info" not in coll_data or "item" not in coll_data:
+                st.error(
+                    "File không phải là Postman Collection hợp lệ (thiếu 'info' hoặc 'item').")
+                current_coll_json = None
+            else:
+                current_coll_name = coll_data.get(
+                    "info", {}).get("name", "Unnamed Collection")
+                item_count = 0
+                if isinstance(coll_data["item"], list):
+                    for it in coll_data["item"]:
+                        if "item" in it:
+                            item_count += len(it["item"])
+                        else:
+                            item_count += 1
+                st.success(
+                    f"Đã upload thành công: **{current_coll_name}** ({item_count} request)")
+                st.session_state.tab3_collection_json = current_coll_json
+                st.session_state.tab3_collection_name = current_coll_name
+
+        except Exception as e:
+            st.error(f"Không đọc được file JSON: {str(e)}")
+            current_coll_json = None
+
+    elif "tab3_collection_json" in st.session_state:
+        current_coll_json = st.session_state.tab3_collection_json
+        current_coll_name = st.session_state.get(
+            "tab3_collection_name", "Unnamed Collection")
+        st.info(
+            f"Đang dùng collection đã upload trước: **{current_coll_name}**")
+
+    if not current_coll_json:
+        st.stop()
+
+# ─── NÚT RUN NEWMAN ───────────────────────────────────────
+    if st.button("▶️ Run Collection với Newman", type="primary", use_container_width=True,
+                 key="tab3_run_btn"):
+        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
+            try:
+                # Tạo thư mục tạm KHÔNG TỰ XÓA
+                if "tab3_temp_dir" not in st.session_state:
+                    st.session_state.tab3_temp_dir = tempfile.mkdtemp(
+                        prefix="newman_tab3_")
+
+                tmp_dir = st.session_state.tab3_temp_dir
+                coll_path = os.path.join(tmp_dir, "uploaded_collection.json")
+                json_rep_path = os.path.join(tmp_dir, "newman_report.json")
+                html_rep_path = os.path.join(tmp_dir, "report.html")
+
+                with open(coll_path, "w", encoding="utf-8") as f:
+                    f.write(current_coll_json)
+
+                npx_path = r"C:\Program Files\nodejs\npx.cmd"  # chỉnh nếu cần
+                cmd = [
+                    npx_path, "newman", "run", coll_path,
+                    "--reporters", "cli,json,htmlextra",
+                    "--reporter-json-export", json_rep_path,
+                    "--reporter-htmlextra-export", html_rep_path,
+                    "--reporter-htmlextra-logs",
+                    "--reporter-htmlextra-show-request-body",
+                    "--reporter-htmlextra-show-response-body",
+                    "--suppress-exit-code",
+                    "--timeout-request", "60000",
+                ]
+
+                result = sp.run(cmd, capture_output=True,
+                                text=True, timeout=900)
+
+                if result.stdout:
+                    with st.expander("Newman CLI Output"):
+                        st.code(result.stdout, "bash")
+
+                if result.stderr:
+                    with st.expander("Warnings / Errors"):
+                        st.code(result.stderr, "bash")
+
+                st.info(f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
+                st.markdown(
+                    f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
+
+                if os.path.exists(html_rep_path):
+                    with open(html_rep_path, "r", encoding="utf-8") as f:
+                        html_content = f.read()
+                    st.session_state.tab3_html_report = html_content
+
+                    st.markdown("### 📊 Báo cáo chi tiết Newman (htmlextra)")
+                    st.components.v1.html(
+                        html_content, height=1000, scrolling=True)
+
+                    st.success(
+                        f"✅ File report.html đã lưu tại: **{html_rep_path}**")
+                    st.markdown(
+                        f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+
+                    # ─── Parse tỉ lệ % pass và Passed/Failed/Skipped cho từng request ────────
+                    with st.spinner("Đang trích xuất tỉ lệ pass và chi tiết assertion..."):
+                        soup = BeautifulSoup(html_content, 'html.parser')
+
+                        pass_dict = {}
+                        assertion_details = {}
+
+                        # Duyệt từng card (div.card)
+                        cards = soup.find_all("div", class_="card")
+                        for card in cards:
+                            # Lấy tên request từ a trong card-header (bg-danger hoặc bg-success)
+                            header = card.find("div", class_="card-header")
+                            if not header:
+                                continue
+
+                            a_tag = header.find("a")
+                            if not a_tag:
+                                continue
+
+                            raw_name = a_tag.get_text(strip=True)
+                            # Làm sạch tên: loại bỏ "Iteration x - AssertionError - AI Generated Testcases - "
+                            if "Iteration" in raw_name:
+                                raw_name = raw_name.split(
+                                    " - ", 2)[-1].strip() if " - " in raw_name else raw_name.split(" - ", 1)[-1].strip()
+
+                            clean_name = raw_name.strip()
+                            if not clean_name:
+                                continue
+
+                            # Parse % pass từ h5 padding-top:5px trong card
+                            percent_tag = card.find(
+                                'h5', attrs={'style': lambda s: s and 'padding-top:5px;' in s})
+                            if percent_tag:
+                                strong = percent_tag.find('strong')
+                                if strong:
+                                    pct_text = strong.get_text(
+                                        strip=True).replace('%', '').strip()
+                                    try:
+                                        pct = float(pct_text)
+                                        pass_dict[clean_name] = pct
+                                    except:
+                                        continue
+
+                            # Parse Passed/Failed/Skipped từ tfoot trong table.datatable
+                            table = card.find('table', class_='datatable')
+                            if table:
+                                tfoot = table.find('tfoot')
+                                if tfoot:
+                                    tds = tfoot.find_all('td')
+                                    if len(tds) >= 4:
+                                        try:
+                                            passed = int(
+                                                tds[1].get_text(strip=True))
+                                            failed = int(
+                                                tds[2].get_text(strip=True))
+                                            skipped = int(
+                                                tds[3].get_text(strip=True))
+                                            total = passed + failed + skipped
+                                            assertion_details[clean_name] = {
+                                                "passed": passed,
+                                                "failed": failed,
+                                                "skipped": skipped,
+                                                "total": total
+                                            }
+                                        except:
+                                            continue
+
+                        # Lưu state
+                        st.session_state.tab3_pass_dict = pass_dict
+                        st.session_state.tab3_assertion_details = assertion_details
+
+                        # Hiển thị bảng % pass
+                        if pass_dict:
+                            pass_data = [{"Request Name": name, "Pass %": pct}
+                                         for name, pct in pass_dict.items()]
+                            df_pass = pd.DataFrame(pass_data)
+                            st.subheader("📊 Tỉ lệ Pass Assertion từng Request")
+                            st.dataframe(df_pass.style.format(
+                                {"Pass %": "{:.1f} %"}))
+                            valid_pcts = df_pass["Pass %"].dropna()
+                            if not valid_pcts.empty:
+                                st.metric("Trung bình Pass",
+                                          f"{valid_pcts.mean():.1f} %")
+                        else:
+                            st.warning(
+                                "Không tìm thấy thẻ <h5 style=\"padding-top:5px;\"><strong> nào chứa % pass.")
+
+                        # Hiển thị bảng chi tiết Passed/Failed/Skipped
+                        if assertion_details:
+                            detail_data = [{"Request Name": name, "Passed": d["passed"], "Failed": d["failed"],
+                                            "Skipped": d["skipped"], "Total": d["total"]} for name, d in assertion_details.items()]
+                            df_detail = pd.DataFrame(detail_data)
+                            st.subheader(
+                                "📊 Chi tiết Passed / Failed / Skipped từng Request")
+                            st.dataframe(df_detail)
+                        else:
+                            st.warning(
+                                "Không tìm thấy bảng assertion nào từ report.")
+
+                    # Nút tải report.html
+                    with open(html_rep_path, "rb") as f_html:
+                        st.download_button(
+                            label="Tải report.html về máy",
+                            data=f_html,
+                            file_name=f"newman_report_{int(time.time())}.html",
+                            mime="text/html",
+                            use_container_width=True
+                        )
+
+# ─── Trích xuất actual responses ────────────────────────────────
+                with st.spinner("Tự động trích xuất và lưu actual responses..."):
+                    soup = BeautifulSoup(html_content, 'html.parser')
+                    code_tags = soup.find_all('code', class_='prettyPrint')
+
+                    actual_responses = {
+                        "collection_name": current_coll_name,
+                        "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "items": []
+                    }
+
+                    title_tag = soup.find('title') or soup.find(
+                        'h1') or soup.find('h2')
+                    if title_tag:
+                        actual_responses["collection_name"] = title_tag.get_text(
+                            strip=True)
+
+                    request_index = 0
+                    for code_tag in code_tags:
+                        body_text = code_tag.get_text(strip=False).strip()
+                        try:
+                            body_json = json.loads(body_text)
+                        except json.JSONDecodeError:
+                            body_json = {"raw_text": body_text}
+
+                        parent = code_tag.find_parent(
+                            'div', class_='card-body')
+                        request_name = "Response Body"
+                        if parent:
+                            title = parent.find('h5', class_='card-title')
+                            if title:
+                                request_name = title.get_text(strip=True)
+
+                        actual_responses["items"].append({
+                            "request_name": request_name,
+                            "index": request_index,
+                            "response_body": body_json
+                        })
+                        request_index += 1
+
+                    if actual_responses["items"]:
+                        actual_filename = f"actual_responses_tab3_{int(time.time())}.json"
+                        actual_path = os.path.join(tmp_dir, actual_filename)
+
+                        with open(actual_path, "w", encoding="utf-8") as f:
+                            json.dump(actual_responses, f,
+                                      indent=2, ensure_ascii=False)
+
+                        st.session_state.tab3_actual_temp_path = actual_path
+                        st.success(
+                            f"✅ Actual responses đã lưu tại: **{actual_path}** ({len(actual_responses['items'])} items)")
+
+                        st.download_button(
+                            label="Tải actual responses về máy",
+                            data=json.dumps(
+                                actual_responses, indent=2, ensure_ascii=False).encode('utf-8'),
+                            file_name=f"actual_{current_coll_name.replace(' ', '_')}.json",
+                            mime="application/json",
+                            use_container_width=True
+                        )
+                    else:
+                        st.warning(
+                            "Không trích xuất được response body nào từ HTML report.")
+
+            except Exception as e:
+                st.error(f"Lỗi khi chạy Newman hoặc parse report: {str(e)}")
+                import traceback
+                st.code(traceback.format_exc())
+    # ─── NÚT SELF-HEAL ────────────────────────────────────────────────────────────
+    if st.button("🛠️ Self-Heal: Chỉ cập nhật assertion fail (pass < 100%)",
+                 type="primary", use_container_width=True, key="tab3_heal_only_assertion_v14"):
+
+        # Lấy từ state
+        if "tab3_pass_dict" not in st.session_state or "tab3_assertion_details" not in st.session_state:
+            st.error("Chưa có dữ liệu parse từ report. Vui lòng chạy Newman trước.")
+            st.stop()
+
+        pass_dict = st.session_state.tab3_pass_dict
+        assertion_details = st.session_state.tab3_assertion_details
+
+        heal_ctx = {
+            "heal": 0,
+            "keep": 0,
+            "rows": []
+        }
+
+        # Load actual
+        with open(st.session_state.tab3_actual_temp_path, "r", encoding="utf-8") as f:
+            actual_data = json.load(f)
+
+        actual_by_index = {
+            item.get("index", -1): item for item in actual_data.get("items", [])}
+
+        try:
+            original_coll = json.loads(st.session_state.tab3_collection_json)
+        except:
+            st.error("Collection gốc không parse được.")
+            st.stop()
+
+        healed_coll = original_coll.copy()
+
+        def process_items(items_list, index_counter=0):
+            for item in items_list:
+                if "item" in item:
+                    process_items(item["item"], index_counter)
+                    continue
+
+                if "request" not in item:
+                    continue
+
+                request_name = item.get("name", f"Request {index_counter}")
+                clean_name = request_name.strip()
+                clean_name_lower = clean_name.lower()
+
+                # Match linh hoạt
+                pass_pct = None
+                detail = None
+
+                for key in pass_dict:
+                    key_lower = key.lower()
+                    if clean_name_lower in key_lower or key_lower in clean_name_lower:
+                        pass_pct = pass_dict[key]
+                        break
+
+                for key in assertion_details:
+                    key_lower = key.lower()
+                    if clean_name_lower in key_lower or key_lower in clean_name_lower:
+                        detail = assertion_details[key]
+                        break
+
+                actual_item = actual_by_index.get(index_counter)
+                actual_status = 200
+                actual_body = {}
+                if actual_item:
+                    actual_body = actual_item["response_body"]
+                    if isinstance(actual_body, dict):
+                        msg_code = (actual_body.get("message", [{}])[
+                                    0] or {}).get("code", "")
+                        if "UNAUTHORIZED" in msg_code.upper() or "TOKEN" in msg_code.upper():
+                            actual_status = 401
+                        elif "INTERNAL" in msg_code.upper() or "SERVER_ERROR" in msg_code.upper():
+                            actual_status = 500
+                        elif "BAD_GATEWAY" in msg_code.upper():
+                            actual_status = 502
+                        elif "SUCCESS" in msg_code.upper():
+                            actual_status = 200
+                        else:
+                            actual_status = 400
+
+                # Quyết định heal
+                need_heal = False
+                if detail and detail["failed"] > 0:
+                    need_heal = True
+                elif pass_pct is not None and pass_pct < 100.0:
+                    need_heal = True
+
+                row = {
+                    "STT": index_counter + 1,
+                    "Name": request_name,
+                    "Passed": detail["passed"] if detail else "N/A",
+                    "Failed": detail["failed"] if detail else "N/A",
+                    "Skipped": detail["skipped"] if detail else "N/A",
+                    "Total Assertions": detail["total"] if detail else "N/A",
+                    "Pass %": f"{pass_pct:.1f} %" if pass_pct is not None else "N/A",
+                    "Healed": need_heal
+                }
+
+                if not need_heal:
+                    heal_ctx["keep"] += 1
+                    row["Decision"] = "PASS 100% hoặc không fail → Giữ nguyên"
+                else:
+                    heal_ctx["heal"] += 1
+                    row["Decision"] = f"FAIL (Failed > 0 hoặc pass < 100%) → Heal assertion (status {actual_status})"
+
+                    new_test_script = f"""
+pm.test("Status code is {actual_status}", function () {{
+    pm.response.to.have.status({actual_status});
+}});
+
+pm.test("Response body matches expected", function () {{
+    var jsonData = pm.response.json();
+    pm.expect(jsonData).to.deep.equal({json.dumps(actual_body, ensure_ascii=False)});
+}});
+"""
+                    events = item.get("event", [])
+                    test_event_found = False
+                    for ev in events:
+                        if ev.get("listen") == "test":
+                            ev["script"]["exec"] = new_test_script.strip().split("\n")
+                            test_event_found = True
+                            break
+
+                    if not test_event_found:
+                        events.append({
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": new_test_script.strip().split("\n")
+                            }
+                        })
+
+                    item["event"] = events
+
+                heal_ctx["rows"].append(row)
+                index_counter += 1
+
+        process_items(healed_coll.get("item", []))
+
+        # Hiển thị kết quả
+        total = heal_ctx["heal"] + heal_ctx["keep"]
+        st.success(f"""
+Heal assertion hoàn tất:
+• Tổng request: {total}
+• Giữ nguyên: {heal_ctx["keep"]}
+• Đã heal: {heal_ctx["heal"]}
+""")
+
+        with st.expander("Chi tiết heal assertion", expanded=True):
+            df = pd.DataFrame(heal_ctx["rows"])
+            st.dataframe(
+                df.style
+                .highlight_max(subset=["Pass %"], color="#d4edda")
+                .highlight_min(subset=["Pass %"], color="#f8d7da")
+                .applymap(lambda x: "background-color: #fff3cd" if "FAIL" in str(x) else "", subset=["Decision"])
+            )
+
+        healed_json = json.dumps(healed_coll, indent=2, ensure_ascii=False)
+        file_name = f"HEALED_ASSERTION_ONLY_FAIL_{current_coll_name.replace(' ', '_')}_{heal_ctx['heal']}_updated.json"
+
+        st.download_button(
+            label=f"⬇️ Tải Collection Mới (chỉ heal assertion fail)",
+            data=healed_json,
+            file_name=file_name,
+            mime="application/json",
+            use_container_width=True
+        )
+
+        st.balloons()
