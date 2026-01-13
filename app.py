@@ -1225,7 +1225,7 @@ with tab3:
     if not current_coll_json:
         st.stop()
 
-# ─── NÚT RUN NEWMAN ───────────────────────────────────────
+    # ─── NÚT RUN NEWMAN ───────────────────────────────────────
     if st.button("▶️ Run Collection với Newman", type="primary", use_container_width=True,
                  key="tab3_run_btn"):
         with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
@@ -1307,8 +1307,11 @@ with tab3:
                             raw_name = a_tag.get_text(strip=True)
                             # Làm sạch tên: loại bỏ "Iteration x - AssertionError - AI Generated Testcases - "
                             if "Iteration" in raw_name:
-                                raw_name = raw_name.split(
-                                    " - ", 2)[-1].strip() if " - " in raw_name else raw_name.split(" - ", 1)[-1].strip()
+                                parts = raw_name.split(" - ")
+                                if len(parts) >= 3:
+                                    raw_name = " - ".join(parts[2:]).strip()
+                                elif len(parts) == 2:
+                                    raw_name = parts[1].strip()
 
                             clean_name = raw_name.strip()
                             if not clean_name:
@@ -1394,7 +1397,7 @@ with tab3:
                             use_container_width=True
                         )
 
-# ─── Trích xuất actual responses ────────────────────────────────
+                # ─── Trích xuất actual responses ────────────────────────────────
                 with st.spinner("Tự động trích xuất và lưu actual responses..."):
                     soup = BeautifulSoup(html_content, 'html.parser')
                     code_tags = soup.find_all('code', class_='prettyPrint')
@@ -1462,9 +1465,10 @@ with tab3:
                 st.error(f"Lỗi khi chạy Newman hoặc parse report: {str(e)}")
                 import traceback
                 st.code(traceback.format_exc())
+
     # ─── NÚT SELF-HEAL ────────────────────────────────────────────────────────────
     if st.button("🛠️ Self-Heal: Chỉ cập nhật assertion fail (pass < 100%)",
-                 type="primary", use_container_width=True, key="tab3_heal_only_assertion_v14"):
+                 type="primary", use_container_width=True, key="tab3_heal_only_assertion_v15"):
 
         # Lấy từ state
         if "tab3_pass_dict" not in st.session_state or "tab3_assertion_details" not in st.session_state:
