@@ -1,7 +1,13 @@
+import io
 import os
 import subprocess as sp
 import tempfile
 import time
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.table import Table, TableStyleInfo
+from datetime import datetime
 from bs4 import BeautifulSoup
 import streamlit as st
 import pandas as pd
@@ -901,7 +907,209 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                 st.balloons()
     else:
         st.info("Chưa có testcase nào được sinh. Vui lòng bấm 'Gen Testcase' trước.")
+    if st.button("⬇️ Export AI Testcases - Báo cáo Chuyên nghiệp", key="export_professional_report_btn"):
+        with st.spinner("Đang tạo báo cáo testcase chuyên nghiệp..."):
+            wb = Workbook()
+            ws_cover = wb.active
+            ws_cover.title = "Cover"
 
+            # ─── SHEET COVER ────────────────────────────────────────
+            title_font = Font(name='Calibri', size=20,
+                              bold=True, color="1F4E78")
+            subtitle_font = Font(name='Calibri', size=14, bold=True)
+            normal_font = Font(name='Calibri', size=11)
+
+            ws_cover['A2'] = "BÁO CÁO TESTCASE TỰ ĐỘNG"
+            ws_cover['A2'].font = title_font
+            ws_cover.merge_cells('A2:F2')
+            ws_cover['A2'].alignment = Alignment(
+                horizontal="center", vertical="center")
+
+            ws_cover['A4'] = "API Endpoint:"
+            ws_cover['B4'] = f"{st.session_state.editor['method']} {st.session_state.editor['url']}"
+            ws_cover['A4'].font = subtitle_font
+            ws_cover['B4'].font = normal_font
+
+            ws_cover['A5'] = "Ngày tạo:"
+            ws_cover['B5'] = datetime.now().strftime("%d/%m/%Y %H:%M")
+            ws_cover['A6'] = "Người tạo:"
+            ws_cover['B6'] = "Phạm Minh Đức"
+            ws_cover['A7'] = "Số lượng testcase:"
+            ws_cover['B7'] = len(st.session_state.generated_testcases)
+
+            for row in range(4, 8):
+                ws_cover[f'A{row}'].font = subtitle_font
+                ws_cover[f'B{row}'].font = normal_font
+
+            ws_cover.column_dimensions['A'].width = 20
+            ws_cover.column_dimensions['B'].width = 60
+
+            # ─── SHEET SUMMARY ──────────────────────────────────────
+            ws_summary = wb.create_sheet("Summary", 1)
+
+            ws_summary['A1'] = "THỐNG KÊ TESTCASE"
+            ws_summary['A1'].font = Font(bold=True, size=16, color="1F4E78")
+            ws_summary.merge_cells('A1:D1')
+            ws_summary['A1'].alignment = Alignment(horizontal="center")
+
+            headers_summary = ["Loại Testcase",
+                               "Số lượng", "Tỷ lệ (%)", "Mô tả ngắn"]
+            for col, h in enumerate(headers_summary, 1):
+                cell = ws_summary.cell(3, col, h)
+                cell.font = Font(bold=True)
+                cell.fill = PatternFill("solid", start_color="D9EAD3")
+                cell.alignment = Alignment(horizontal="center")
+
+            type_counts = {"Positive": 0, "Negative": 0,
+                           "Validation": 0, "Edge": 0, "Security": 0, "Other": 0}
+            for tc in st.session_state.generated_testcases:
+                t = tc.get("type", "Other")
+                type_counts[t] = type_counts.get(t, 0) + 1
+
+            total = len(st.session_state.generated_testcases)
+            row = 4
+            for t, cnt in type_counts.items():
+                if cnt == 0:
+                    continue
+                ws_summary[f'A{row}'] = t
+                ws_summary[f'B{row}'] = cnt
+                ws_summary[f'C{row}'] = f"{cnt / total * 100:.1f}%" if total > 0 else "0%"
+                ws_summary[f'D{row}'] = {
+                    "Positive": "Trường hợp thành công bình thường",
+                    "Negative": "Trường hợp lỗi dự kiến (4xx)",
+                    "Validation": "Kiểm tra validate input",
+                    "Edge": "Giá trị biên, max/min",
+                    "Security": "Kiểm tra bảo mật",
+                    "Other": "Các case khác"
+                }.get(t, "")
+                row += 1
+
+            # Format bảng Summary
+            tab = Table(displayName="SummaryTable", ref=f"A3:D{row-1}")
+            style = TableStyleInfo(name="TableStyleMedium9", showFirstColumn=False,
+                                   showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+            tab.tableStyleInfo = style
+            ws_summary.add_table(tab)
+
+            ws_summary.column_dimensions['A'].width = 18
+            ws_summary.column_dimensions['B'].width = 12
+            ws_summary.column_dimensions['C'].width = 12
+            ws_summary.column_dimensions['D'].width = 45
+
+            # ─── SHEET TESTCASES ────────────────────────────────────
+            ws_tc = wb.create_sheet("Testcases", 2)
+
+            headers = [
+                "STT", "ID TC", "Tên Testcase", "Loại", "Priority", "Mô tả",
+                "Method", "Endpoint", "Headers", "Body", "Expected Status", "Expected Body"
+            ]
+
+            # Header style
+            header_fill = PatternFill(
+                start_color="4F81BD", end_color="4F81BD", fill_type="solid")
+            header_font = Font(bold=True, color="FFFFFF")
+
+            for col_num, header in enumerate(headers, 1):
+                cell = ws_tc.cell(1, col_num, header)
+                cell.fill = header_fill
+                cell.font = header_font
+                cell.alignment = Alignment(
+                    horizontal="center", vertical="center", wrap_text=True)
+                cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                                     top=Side(style='thin'), bottom=Side(style='thin'))
+
+            # Dữ liệu
+            priority_map = {
+                "Positive": "Medium", "Negative": "High", "Validation": "High",
+                "Edge": "Medium", "Security": "Critical", "Other": "Low"
+            }
+
+            for i, tc in enumerate(st.session_state.generated_testcases):
+                mod_req = tc.get("modified_request") or {}
+                body = mod_req.get("body", {}) if isinstance(
+                    mod_req, dict) else {}
+                headers_mod = mod_req.get(
+                    "headers", {}) if isinstance(mod_req, dict) else {}
+
+                tc_type = tc.get("type", "Other")
+                priority = priority_map.get(tc_type, "Low")
+
+                row_data = [
+                    i + 1,
+                    f"AI-{i+1:03d}",
+                    tc.get("name", "N/A"),
+                    tc_type,
+                    priority,
+                    tc.get("description", ""),
+                    st.session_state.editor["method"],
+                    st.session_state.editor["url"],
+                    json.dumps(headers_mod, ensure_ascii=False,
+                               indent=2) if headers_mod else "-",
+                    json.dumps(body, ensure_ascii=False,
+                               indent=2) if body else "-",
+                    tc.get("expected_status", 200),
+                    json.dumps(tc.get("expected_body", {}),
+                               ensure_ascii=False, indent=2)
+                ]
+
+                for col_idx, value in enumerate(row_data, 1):
+                    cell = ws_tc.cell(i + 2, col_idx, value)
+                    cell.alignment = Alignment(wrap_text=True, vertical="top")
+                    cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                                         top=Side(style='thin'), bottom=Side(style='thin'))
+
+                    # Màu nền theo loại
+                    if tc_type == "Positive":
+                        cell.fill = PatternFill(
+                            start_color="E2F0D9", fill_type="solid")
+                    elif tc_type in ["Negative", "Validation"]:
+                        cell.fill = PatternFill(
+                            start_color="FCE4D6", fill_type="solid")
+                    elif tc_type == "Security":
+                        cell.fill = PatternFill(
+                            start_color="FFD966", fill_type="solid")
+
+                    # Màu Expected Status
+                    if col_idx == 11:
+                        if value == 200:
+                            cell.fill = PatternFill(
+                                start_color="C6EFCE", fill_type="solid")
+                        elif 400 <= value < 500:
+                            cell.fill = PatternFill(
+                                start_color="FFC7CE", fill_type="solid")
+                        else:
+                            cell.fill = PatternFill(
+                                start_color="FFD966", fill_type="solid")
+
+            # Tự động width + freeze
+            col_widths = [6, 10, 25, 12, 10, 45, 8, 50, 30, 50, 12, 50]
+            for col, width in enumerate(col_widths, 1):
+                ws_tc.column_dimensions[get_column_letter(col)].width = width
+
+            ws_tc.freeze_panes = "A2"
+
+            # Thêm Table style cho dễ filter
+            tab_ref = f"A1:L{len(st.session_state.generated_testcases)+1}"
+            tab_tc = Table(displayName="TestcasesTable", ref=tab_ref)
+            tab_tc.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showFirstColumn=False,
+                                                   showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+            ws_tc.add_table(tab_tc)
+
+            # ─── LƯU FILE ───────────────────────────────────────────
+            excel_buffer = io.BytesIO()
+            wb.save(excel_buffer)
+            excel_buffer.seek(0)
+
+            st.download_button(
+                label="⬇️ Tải Báo cáo Testcase Chuyên nghiệp (.xlsx)",
+                data=excel_buffer,
+                file_name=f"Testcase_Report_AI_{st.session_state.editor['method']}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True
+            )
+
+        st.success(
+            "Đã tạo báo cáo chuyên nghiệp! File có trang bìa, summary, bảng filter, màu sắc phân loại rõ ràng.")
     # ====================== RUN POSTMAN COLLECTION ======================
     st.markdown("## Run Postman Collection")
 
