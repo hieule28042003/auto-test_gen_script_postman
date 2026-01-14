@@ -1168,582 +1168,736 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
         st.success(
             "Đã tạo báo cáo chuyên nghiệp! File có trang bìa, summary, bảng filter, màu sắc phân loại rõ ràng.")
     # ====================== RUN POSTMAN COLLECTION ======================
-    st.markdown("## Run Postman Collection")
+st.markdown("## Run Postman Collection")
 
-    run_key = f"run_collection_btn_{st.session_state.get('editor_version', 0)}"
+run_key = f"run_collection_btn_{st.session_state.get('editor_version', 0)}"
 
-    if st.button("Run Collection", type="secondary", use_container_width=True, key=run_key):
-        if "last_collection_json" not in st.session_state or not st.session_state.last_collection_json:
-            st.error(
-                "❌ Chưa có collection để chạy!\nVui lòng bấm nút **Tạo Postman Collection** trước.")
-            st.stop()
+if st.button("Run Collection", type="secondary", use_container_width=True, key=run_key):
+    if "last_collection_json" not in st.session_state or not st.session_state.last_collection_json:
+        st.error(
+            "❌ Chưa có collection để chạy!\nVui lòng bấm nút **Tạo Postman Collection** trước.")
+        st.stop()
 
-        collection_content = st.session_state.last_collection_json
+    collection_content = st.session_state.last_collection_json
 
-        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
-            try:
-                # Tạo thư mục tạm riêng cho tab2
-                if "tab2_temp_dir" not in st.session_state:
-                    st.session_state.tab2_temp_dir = tempfile.mkdtemp(
-                        prefix="newman_tab2_")
+    with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
+        try:
+            # Tạo thư mục tạm riêng cho tab2
+            if "tab2_temp_dir" not in st.session_state:
+                st.session_state.tab2_temp_dir = tempfile.mkdtemp(
+                    prefix="newman_tab2_")
 
-                tmp_dir = st.session_state.tab2_temp_dir
-                collection_path = os.path.join(tmp_dir, "collection.json")
-                json_report_path = os.path.join(tmp_dir, "report.json")
-                html_report_path = os.path.join(tmp_dir, "report.html")
+            tmp_dir = st.session_state.tab2_temp_dir
+            collection_path = os.path.join(tmp_dir, "collection.json")
+            json_report_path = os.path.join(tmp_dir, "report.json")
+            html_report_path = os.path.join(tmp_dir, "report.html")
 
-                with open(collection_path, "w", encoding="utf-8") as f:
-                    f.write(collection_content)
+            with open(collection_path, "w", encoding="utf-8") as f:
+                f.write(collection_content)
 
-                npx_path = r"C:\Program Files\nodejs\npx.cmd"  # Chỉnh lại nếu cần
-                cmd = [
-                    npx_path,
-                    "newman", "run", collection_path,
-                    "--reporters", "cli,json,htmlextra",
-                    "--reporter-json-export", json_report_path,
-                    "--reporter-json-include-body",
-                    "--reporter-json-include-request-body",
-                    "--reporter-htmlextra-export", html_report_path,
-                    "--reporter-htmlextra-logs",
-                    "--reporter-htmlextra-show-request-body",
-                    "--reporter-htmlextra-show-response-body",
-                    "--suppress-exit-code",
-                    "--timeout-request", "30000"
-                ]
+            npx_path = r"C:\Program Files\nodejs\npx.cmd"  # Chỉnh lại nếu cần
+            cmd = [
+                npx_path,
+                "newman", "run", collection_path,
+                "--reporters", "cli,json,htmlextra",
+                "--reporter-json-export", json_report_path,
+                "--reporter-json-include-body",
+                "--reporter-json-include-request-body",
+                "--reporter-htmlextra-export", html_report_path,
+                "--reporter-htmlextra-logs",
+                "--reporter-htmlextra-show-request-body",
+                "--reporter-htmlextra-show-response-body",
+                "--suppress-exit-code",
+                "--timeout-request", "30000"
+            ]
 
-                result = sp.run(cmd, capture_output=True,
-                                text=True, timeout=600)
+            result = sp.run(cmd, capture_output=True,
+                            text=True, timeout=600)
 
-                if result.stdout:
-                    with st.expander("📋 Newman CLI Output", expanded=False):
-                        st.code(result.stdout, language="bash")
+            if result.stdout:
+                with st.expander("📋 Newman CLI Output", expanded=False):
+                    st.code(result.stdout, language="bash")
 
-                if result.stderr:
-                    with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
-                        st.code(result.stderr, language="bash")
+            if result.stderr:
+                with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
+                    st.code(result.stderr, language="bash")
 
-                if os.path.exists(json_report_path):
-                    with open(json_report_path, "r", encoding="utf-8") as f:
-                        report = json.load(f)
-                    st.session_state.newman_report = report
-                    st.session_state.tab2_json_report_path = json_report_path
+            if os.path.exists(json_report_path):
+                with open(json_report_path, "r", encoding="utf-8") as f:
+                    report = json.load(f)
+                st.session_state.newman_report = report
+                st.session_state.tab2_json_report_path = json_report_path
 
-                if os.path.exists(html_report_path):
-                    with open(html_report_path, "r", encoding="utf-8") as f:
-                        html_content = f.read()
-                    st.session_state.html_report_content = html_content
-                    st.session_state.tab2_html_report_path = html_report_path
+            if os.path.exists(html_report_path):
+                with open(html_report_path, "r", encoding="utf-8") as f:
+                    html_content = f.read()
+                st.session_state.html_report_content = html_content
+                st.session_state.tab2_html_report_path = html_report_path
 
-                    st.markdown("### 📊 Báo cáo chi tiết Newman (htmlextra)")
-                    st.components.v1.html(
-                        html_content, height=1000, scrolling=True)
+                st.markdown("### 📊 Báo cáo chi tiết Newman (htmlextra)")
+                st.components.v1.html(
+                    html_content, height=1000, scrolling=True)
 
-                    # Thông báo đường dẫn file
-                    st.info(f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
-                    st.markdown(
-                        f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
-                    st.success(
-                        f"✅ File report.html đã lưu tại: **{html_report_path}**")
-                    st.markdown(
-                        f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+                # Thông báo đường dẫn file
+                st.info(f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
+                st.markdown(
+                    f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
+                st.success(
+                    f"✅ File report.html đã lưu tại: **{html_report_path}**")
+                st.markdown(
+                    f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
 
-                    # ─── TRÍCH XUẤT DỮ LIỆU CHI TIẾT TỪ CẢ JSON VÀ HTML REPORT ────────
-                    with st.spinner("Tự động trích xuất dữ liệu chi tiết từ cả JSON và HTML report..."):
-                        request_details = []
+                # ─── TRÍCH XUẤT DỮ LIỆU CHI TIẾT TỪ CẢ JSON VÀ HTML REPORT ────────
+                with st.spinner("Tự động trích xuất dữ liệu chi tiết từ cả JSON và HTML report..."):
+                    request_details = []
 
-                        # 1. Parse JSON report để lấy thông tin chính xác
-                        if os.path.exists(json_report_path):
-                            try:
-                                with open(json_report_path, 'r', encoding='utf-8') as f:
-                                    json_report = json.load(f)
-
-                                if 'run' in json_report and 'executions' in json_report['run']:
-                                    executions = json_report['run']['executions']
-
-                                    # 2. Parse HTML để lấy body và headers
-                                    soup = BeautifulSoup(
-                                        html_content, 'html.parser')
-
-                                    # Tìm tất cả các response body trong HTML
-                                    html_response_bodies = []
-                                    html_request_bodies = []
-                                    html_request_headers_list = []
-
-                                    # Tìm tất cả các code tag với class prettyPrint
-                                    code_tags = soup.find_all(
-                                        'code', class_='prettyPrint')
-
-                                    for code_tag in code_tags:
-                                        # Tìm parent để xác định loại (request body, response body, headers)
-                                        parent = code_tag.find_parent(
-                                            'div', class_='card-body')
-                                        if parent:
-                                            # Tìm title để xác định loại
-                                            title_tag = parent.find(
-                                                'h5', class_='card-title')
-                                            if title_tag:
-                                                title_text = title_tag.get_text(
-                                                    strip=True).lower()
-                                                body_text = code_tag.get_text(
-                                                    strip=False).strip()
-
-                                                if "response body" in title_text:
-                                                    html_response_bodies.append(
-                                                        body_text)
-                                                elif "request body" in title_text:
-                                                    html_request_bodies.append(
-                                                        body_text)
-
-                                    # Tìm tất cả các request headers trong HTML
-                                    header_sections = soup.find_all(
-                                        'h5', string=lambda text: text and 'request headers' in text.lower())
-                                    for header_section in header_sections:
-                                        parent_div = header_section.find_parent(
-                                            'div', class_='card-body')
-                                        if parent_div:
-                                            headers_dict = {}
-                                            table = parent_div.find('table')
-                                            if table:
-                                                rows = table.find_all('tr')
-                                                for row in rows:
-                                                    cols = row.find_all('td')
-                                                    if len(cols) >= 2:
-                                                        header_name = cols[0].get_text(
-                                                            strip=True)
-                                                        header_value = cols[1].get_text(
-                                                            strip=True)
-                                                        if header_name:
-                                                            headers_dict[header_name] = header_value
-
-                                            html_request_headers_list.append(
-                                                headers_dict)
-
-                                    # Debug: hiển thị số lượng tìm được
-                                    st.info(
-                                        f"Tìm thấy: {len(html_response_bodies)} response body, {len(html_request_bodies)} request body, {len(html_request_headers_list)} headers section")
-
-                                    # 3. MAP dữ liệu từ JSON với HTML theo thứ tự
-                                    for idx, execution in enumerate(executions):
-                                        item = execution.get('item', {})
-                                        request_info = execution.get(
-                                            'request', {})
-                                        response_info = execution.get(
-                                            'response', {})
-
-                                        # Request name từ JSON
-                                        request_name = item.get(
-                                            'name', f"Request {idx+1}")
-
-                                        # Status từ JSON
-                                        actual_status = response_info.get(
-                                            'code', 0)  # 0 nếu không có
-
-                                        # Lấy body từ HTML theo thứ tự
-                                        request_body = "{}"
-                                        response_body = "{}"
-                                        request_headers = {}
-
-                                        # Lấy request body từ HTML (theo index)
-                                        if idx < len(html_request_bodies):
-                                            try:
-                                                body_json = json.loads(
-                                                    html_request_bodies[idx])
-                                                request_body = json.dumps(
-                                                    body_json, ensure_ascii=False, indent=2)
-                                            except:
-                                                request_body = html_request_bodies[idx]
-
-                                        # Lấy response body từ HTML (theo index)
-                                        if idx < len(html_response_bodies):
-                                            try:
-                                                body_json = json.loads(
-                                                    html_response_bodies[idx])
-                                                response_body = json.dumps(
-                                                    body_json, ensure_ascii=False, indent=2)
-                                            except:
-                                                response_body = html_response_bodies[idx]
-
-                                        # Lấy headers từ HTML (theo index)
-                                        if idx < len(html_request_headers_list):
-                                            request_headers = html_request_headers_list[idx]
-
-                                        # Nếu không có headers từ HTML, thử lấy từ JSON
-                                        if not request_headers and 'headers' in request_info:
-                                            headers_dict = {}
-                                            json_headers = request_info['headers']
-                                            if isinstance(json_headers, list):
-                                                for header in json_headers:
-                                                    if isinstance(header, dict) and 'key' in header and 'value' in header:
-                                                        headers_dict[header['key']
-                                                                     ] = header['value']
-                                            request_headers = headers_dict
-
-                                        # Tạo record
-                                        req_detail = {
-                                            "index": idx,
-                                            "request_name": request_name,
-                                            "actual_status": actual_status,
-                                            "request_headers": json.dumps(request_headers, ensure_ascii=False, indent=2) if request_headers else "{}",
-                                            "request_body": request_body,
-                                            "response_body": response_body
-                                        }
-
-                                        request_details.append(req_detail)
-
-                            except Exception as e:
-                                st.error(f"Lỗi khi parse report: {str(e)}")
-                                import traceback
-                                st.code(traceback.format_exc())
-                        else:
-                            st.warning("Không tìm thấy JSON report")
-
-                        # Lưu vào session state
-                        st.session_state.tab2_request_details = request_details
-
-                        if request_details:
-                            st.success(
-                                f"✅ Đã map thành công **{len(request_details)}** request")
-
-                            # Hiển thị preview chi tiết hơn
-                            st.markdown("### 👁️ Preview dữ liệu đã map")
-                            preview_data = []
-                            # Chỉ hiển thị 5 request đầu
-                            for i, req in enumerate(request_details[:5]):
-                                # Lấy thông tin status thực tế
-                                status_display = req["actual_status"]
-                                if status_display == 0:
-                                    status_display = "N/A"
-
-                                # Kiểm tra xem có body không
-                                has_request_body = req["request_body"] not in [
-                                    "{}", ""]
-                                has_response_body = req["response_body"] not in [
-                                    "{}", ""]
-                                has_headers = req["request_headers"] not in [
-                                    "{}", ""]
-
-                                preview_data.append({
-                                    "STT": i + 1,
-                                    "Tên Request": req["request_name"],
-                                    "Status": status_display,
-                                    "Headers": "✅" if has_headers else "❌",
-                                    "Request Body": "✅" if has_request_body else "❌",
-                                    "Response Body": "✅" if has_response_body else "❌"
-                                })
-
-                            if preview_data:
-                                df_preview = pd.DataFrame(preview_data)
-                                st.dataframe(df_preview)
-
-                                # Hiển thị chi tiết request đầu tiên
-                                if request_details:
-                                    first_req = request_details[0]
-                                    with st.expander("📋 Chi tiết Request đầu tiên", expanded=True):
-                                        col1, col2 = st.columns(2)
-                                        with col1:
-                                            st.metric(
-                                                "Tên Request", first_req["request_name"])
-                                        with col2:
-                                            st.metric(
-                                                "Status", first_req["actual_status"])
-
-                                        st.markdown("#### Request Headers")
-                                        if first_req["request_headers"] not in ["{}", ""]:
-                                            try:
-                                                headers_json = json.loads(
-                                                    first_req["request_headers"])
-                                                st.json(headers_json)
-                                            except:
-                                                st.code(
-                                                    first_req["request_headers"])
-                                        else:
-                                            st.info("Không có headers")
-
-                                        st.markdown("#### Request Body")
-                                        if first_req["request_body"] not in ["{}", ""]:
-                                            try:
-                                                body_json = json.loads(
-                                                    first_req["request_body"])
-                                                st.json(body_json)
-                                            except:
-                                                st.code(
-                                                    first_req["request_body"])
-                                        else:
-                                            st.info("Không có request body")
-
-                                        st.markdown("#### Response Body")
-                                        if first_req["response_body"] not in ["{}", ""]:
-                                            try:
-                                                resp_json = json.loads(
-                                                    first_req["response_body"])
-                                                st.json(resp_json)
-                                            except:
-                                                st.code(
-                                                    first_req["response_body"])
-                                        else:
-                                            st.info("Không có response body")
-                        else:
-                            st.warning("⚠️ Không map được request nào")
-
-                    # Hàm parse HTML report (fallback)
-
-                    def parse_html_report(soup):
-                        """Parse request details từ HTML report"""
-                        request_details = []
-
-                        # Tìm tất cả các request container
-                        # Trong Newman HTML report, mỗi request thường nằm trong div có class 'row' hoặc 'request-container'
-                        request_containers = soup.find_all('div', class_='row')
-
-                        for idx, container in enumerate(request_containers):
-                            # Skip nếu không phải request container
-                            if not container.find('div', class_='card-header'):
-                                continue
-
-                            # Lấy request name
-                            request_name_tag = container.find(
-                                'div', class_='request-name')
-                            request_name = "Unknown"
-                            if request_name_tag:
-                                request_name = request_name_tag.get_text(
-                                    strip=True)
-
-                            # Lấy status
-                            badge = container.find('span', class_='badge')
-                            actual_status = "N/A"
-                            if badge:
-                                try:
-                                    actual_status = int(
-                                        badge.get_text(strip=True).strip())
-                                except:
-                                    pass
-
-                            # Khởi tạo dict
-                            req_detail = {
-                                "index": idx,
-                                "request_name": request_name,
-                                "actual_status": actual_status,
-                                "request_body": "{}",
-                                "request_headers": "{}",
-                                "response_body": "{}"
-                            }
-
-                            # Tìm các sections trong container này
-                            # 1. Request Body
-                            req_body_section = container.find(
-                                'h5', string=lambda text: text and 'request body' in text.lower())
-                            if req_body_section:
-                                req_body_div = req_body_section.find_parent(
-                                    'div', class_='card-body')
-                                if req_body_div:
-                                    code_tag = req_body_div.find(
-                                        'code', class_='prettyPrint')
-                                    if code_tag:
-                                        body_text = code_tag.get_text(
-                                            strip=False).strip()
-                                        try:
-                                            body_json = json.loads(body_text)
-                                            req_detail["request_body"] = json.dumps(
-                                                body_json, ensure_ascii=False, indent=2)
-                                        except:
-                                            req_detail["request_body"] = body_text
-
-                            # 2. Request Headers
-                            req_headers_section = container.find(
-                                'h5', string=lambda text: text and 'request headers' in text.lower())
-                            if req_headers_section:
-                                req_headers_div = req_headers_section.find_parent(
-                                    'div', class_='card-body')
-                                if req_headers_div:
-                                    headers_dict = {}
-                                    table = req_headers_div.find('table')
-                                    if table:
-                                        rows = table.find_all('tr')
-                                        for row in rows:
-                                            cols = row.find_all('td')
-                                            if len(cols) >= 2:
-                                                header_name = cols[0].get_text(
-                                                    strip=True)
-                                                header_value = cols[1].get_text(
-                                                    strip=True)
-                                                if header_name:
-                                                    headers_dict[header_name] = header_value
-
-                                    if headers_dict:
-                                        req_detail["request_headers"] = json.dumps(
-                                            headers_dict, ensure_ascii=False, indent=2)
-
-                            # 3. Response Body
-                            resp_body_section = container.find(
-                                'h5', string=lambda text: text and 'response body' in text.lower())
-                            if resp_body_section:
-                                resp_body_div = resp_body_section.find_parent(
-                                    'div', class_='card-body')
-                                if resp_body_div:
-                                    code_tag = resp_body_div.find(
-                                        'code', class_='prettyPrint')
-                                    if code_tag:
-                                        body_text = code_tag.get_text(
-                                            strip=False).strip()
-                                        try:
-                                            body_json = json.loads(body_text)
-                                            req_detail["response_body"] = json.dumps(
-                                                body_json, ensure_ascii=False, indent=2)
-                                        except:
-                                            req_detail["response_body"] = body_text
-
-                            request_details.append(req_detail)
-
-                        return request_details
-                        st.success(
-                            f"✅ Đã trích xuất **{len(request_details)}** request chi tiết từ HTML report")
-
-                    # ─── TẠO EXCEL CHI TIẾT TỪ REQUEST DETAILS ────────
-                    with st.spinner("Tạo file Excel chi tiết từ request details..."):
+                    # 1. Parse JSON report để lấy thông tin chính xác
+                    if os.path.exists(json_report_path):
                         try:
-                            wb = Workbook()
-                            ws_cover = wb.active
-                            ws_cover.title = "Cover"
+                            with open(json_report_path, 'r', encoding='utf-8') as f:
+                                json_report = json.load(f)
 
-                            title_font = Font(
-                                name='Calibri', size=20, bold=True, color="1F4E78")
-                            subtitle_font = Font(
-                                name='Calibri', size=14, bold=True)
-                            normal_font = Font(name='Calibri', size=11)
+                            if 'run' in json_report and 'executions' in json_report['run']:
+                                executions = json_report['run']['executions']
 
-                            ws_cover['A2'] = "BÁO CÁO CHI TIẾT REQUEST - RESPONSE"
-                            ws_cover['A2'].font = title_font
-                            ws_cover.merge_cells('A2:H2')
-                            ws_cover['A2'].alignment = Alignment(
-                                horizontal="center", vertical="center")
+                                # 2. Parse HTML để lấy body và headers
+                                soup = BeautifulSoup(
+                                    html_content, 'html.parser')
 
-                            ws_cover['A4'] = "Collection:"
-                            ws_cover['B4'] = "AI Generated Collection"
-                            ws_cover['A5'] = "Endpoint:"
-                            ws_cover['B5'] = f"{st.session_state.editor['method']} {st.session_state.editor['url']}"
-                            ws_cover['A6'] = "Ngày chạy:"
-                            ws_cover['B6'] = datetime.now().strftime(
-                                "%d/%m/%Y %H:%M")
-                            ws_cover['A7'] = "Số request:"
-                            ws_cover['B7'] = len(request_details)
+                                # Tìm tất cả các response body trong HTML
+                                html_response_bodies = []
+                                html_request_bodies = []
+                                html_request_headers_list = []
 
-                            for row in range(4, 8):
-                                ws_cover[f'A{row}'].font = subtitle_font
-                                ws_cover[f'B{row}'].font = normal_font
+                                # Tìm tất cả các code tag với class prettyPrint
+                                code_tags = soup.find_all(
+                                    'code', class_='prettyPrint')
 
-                            ws_cover.column_dimensions['A'].width = 20
-                            ws_cover.column_dimensions['B'].width = 60
+                                for code_tag in code_tags:
+                                    # Tìm parent để xác định loại (request body, response body, headers)
+                                    parent = code_tag.find_parent(
+                                        'div', class_='card-body')
+                                    if parent:
+                                        # Tìm title để xác định loại
+                                        title_tag = parent.find(
+                                            'h5', class_='card-title')
+                                        if title_tag:
+                                            title_text = title_tag.get_text(
+                                                strip=True).lower()
+                                            body_text = code_tag.get_text(
+                                                strip=False).strip()
 
-                            # Sheet chi tiết
-                            ws_detail = wb.create_sheet("Request Details", 1)
+                                            if "response body" in title_text:
+                                                html_response_bodies.append(
+                                                    body_text)
+                                            elif "request body" in title_text:
+                                                html_request_bodies.append(
+                                                    body_text)
 
-                            # Headers đơn giản hơn, không có Status Match và Expected Status
-                            headers = [
-                                "STT", "Tên Request", "Actual Status",
-                                "Request Headers", "Request Body", "Response Body"
-                            ]
+                                # Tìm tất cả các request headers trong HTML
+                                header_sections = soup.find_all(
+                                    'h5', string=lambda text: text and 'request headers' in text.lower())
+                                for header_section in header_sections:
+                                    parent_div = header_section.find_parent(
+                                        'div', class_='card-body')
+                                    if parent_div:
+                                        headers_dict = {}
+                                        table = parent_div.find('table')
+                                        if table:
+                                            rows = table.find_all('tr')
+                                            for row in rows:
+                                                cols = row.find_all('td')
+                                                if len(cols) >= 2:
+                                                    header_name = cols[0].get_text(
+                                                        strip=True)
+                                                    header_value = cols[1].get_text(
+                                                        strip=True)
+                                                    if header_name:
+                                                        headers_dict[header_name] = header_value
 
-                            for col_num, header in enumerate(headers, 1):
-                                cell = ws_detail.cell(1, col_num, header)
-                                cell.font = Font(bold=True, color="FFFFFF")
-                                cell.fill = PatternFill(
-                                    "solid", start_color="4F81BD")
-                                cell.alignment = Alignment(
-                                    horizontal="center", wrap_text=True)
+                                        html_request_headers_list.append(
+                                            headers_dict)
 
-                            # Điền dữ liệu
-                            for i, req in enumerate(request_details):
-                                row_data = [
-                                    i + 1,
-                                    req.get("request_name", f"Request {i+1}"),
-                                    req.get("actual_status", "N/A"),
-                                    req.get("request_headers", "{}"),
-                                    req.get("request_body", "{}"),
-                                    req.get("response_body", "{}")
-                                ]
+                                # Debug: hiển thị số lượng tìm được
+                                st.info(
+                                    f"Tìm thấy: {len(html_response_bodies)} response body, {len(html_request_bodies)} request body, {len(html_request_headers_list)} headers section")
 
-                                for col_idx, value in enumerate(row_data, 1):
-                                    cell = ws_detail.cell(
-                                        i + 2, col_idx, value)
-                                    cell.alignment = Alignment(
-                                        wrap_text=True, vertical="top")
+                                # 3. MAP dữ liệu từ JSON với HTML theo thứ tự
+                                for idx, execution in enumerate(executions):
+                                    item = execution.get('item', {})
+                                    request_info = execution.get('request', {})
+                                    response_info = execution.get(
+                                        'response', {})
 
-                                    # Tô màu cho status code
-                                    if col_idx == 3:  # Actual Status column
-                                        status_value = str(value)
-                                        if status_value.isdigit():
-                                            status_int = int(status_value)
-                                            if 200 <= status_int < 300:
-                                                # Xanh nhạt cho success
-                                                cell.fill = PatternFill(
-                                                    "solid", start_color="C6EFCE")
-                                            elif 400 <= status_int < 500:
-                                                # Đỏ nhạt cho client error
-                                                cell.fill = PatternFill(
-                                                    "solid", start_color="FFC7CE")
-                                            elif 500 <= status_int < 600:
-                                                # Vàng nhạt cho server error
-                                                cell.fill = PatternFill(
-                                                    "solid", start_color="FFE599")
+                                    # Lấy description/mô tả từ JSON (thay vì name)
+                                    # Ưu tiên lấy từ description, nếu không có thì dùng name
+                                    description_raw = item.get(
+                                        'description', '')
 
-                            # Điều chỉnh độ rộng cột
-                            col_widths = [8, 40, 15, 60, 80, 80]
-                            for col, width in enumerate(col_widths, 1):
-                                ws_detail.column_dimensions[get_column_letter(
-                                    col)].width = width
+                                    # Xử lý description nếu là dictionary
+                                    if isinstance(description_raw, dict):
+                                        # Thử lấy từ key 'content' hoặc convert to string
+                                        description = description_raw.get(
+                                            'content', str(description_raw))
+                                    elif isinstance(description_raw, str):
+                                        description = description_raw
+                                    else:
+                                        description = str(
+                                            description_raw) if description_raw else ""
 
-                            ws_detail.freeze_panes = "A2"
+                                    # Nếu description rỗng, dùng name
+                                    if not description or description.strip() == "":
+                                        description = item.get(
+                                            'name', f"Testcase {idx+1}")
 
-                            # Thêm AutoFilter
-                            max_row = len(request_details) + 1
-                            tab_ref = f"A1:{get_column_letter(len(headers))}{max_row}"
-                            tab_detail = Table(
-                                displayName="RequestDetailsTable", ref=tab_ref)
-                            tab_detail.tableStyleInfo = TableStyleInfo(
-                                name="TableStyleMedium2",
-                                showFirstColumn=False,
-                                showLastColumn=False,
-                                showRowStripes=True,
-                                showColumnStripes=False
-                            )
-                            ws_detail.add_table(tab_detail)
+                                    # Status từ JSON
+                                    actual_status = response_info.get(
+                                        'code', 0)  # 0 nếu không có
 
-                            excel_buffer = io.BytesIO()
-                            wb.save(excel_buffer)
-                            excel_buffer.seek(0)
+                                    # Lấy body từ HTML theo thứ tự
+                                    request_body = "{}"
+                                    response_body = "{}"
+                                    request_headers = {}
 
-                            st.session_state.tab2_excel_buffer = excel_buffer.read()
-                            st.session_state.tab2_excel_filename = f"Request_Details_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
+                                    # Lấy request body từ HTML (theo index)
+                                    if idx < len(html_request_bodies):
+                                        try:
+                                            body_json = json.loads(
+                                                html_request_bodies[idx])
+                                            request_body = json.dumps(
+                                                body_json, ensure_ascii=False, indent=2)
+                                        except:
+                                            request_body = html_request_bodies[idx]
 
-                            st.success(
-                                "✅ File Excel chi tiết đã sẵn sàng! Kéo xuống dưới để tải.")
+                                    # Lấy response body từ HTML (theo index)
+                                    if idx < len(html_response_bodies):
+                                        try:
+                                            body_json = json.loads(
+                                                html_response_bodies[idx])
+                                            response_body = json.dumps(
+                                                body_json, ensure_ascii=False, indent=2)
+                                        except:
+                                            response_body = html_response_bodies[idx]
+
+                                    # Lấy headers từ HTML (theo index)
+                                    if idx < len(html_request_headers_list):
+                                        request_headers = html_request_headers_list[idx]
+
+                                    # Nếu không có headers từ HTML, thử lấy từ JSON
+                                    if not request_headers and 'headers' in request_info:
+                                        headers_dict = {}
+                                        json_headers = request_info['headers']
+                                        if isinstance(json_headers, list):
+                                            for header in json_headers:
+                                                if isinstance(header, dict) and 'key' in header and 'value' in header:
+                                                    headers_dict[header['key']
+                                                                 ] = header['value']
+                                        request_headers = headers_dict
+
+                                    # Tạo record với mô tả thay vì tên request
+                                    req_detail = {
+                                        "index": idx,
+                                        "mo_ta": description,  # Đổi thành "mo_ta"
+                                        "actual_status": actual_status,
+                                        "request_headers": json.dumps(request_headers, ensure_ascii=False, indent=2) if request_headers else "{}",
+                                        "request_body": request_body,
+                                        "response_body": response_body
+                                    }
+
+                                    request_details.append(req_detail)
 
                         except Exception as e:
-                            st.error(f"Lỗi khi tạo file Excel: {str(e)}")
+                            st.error(f"Lỗi khi parse report: {str(e)}")
                             import traceback
                             st.code(traceback.format_exc())
+                    else:
+                        st.warning("Không tìm thấy JSON report")
 
-                else:
-                    st.warning("Không tạo được báo cáo HTML.")
+                    # Lưu vào session state
+                    st.session_state.tab2_request_details = request_details
 
-                st.success("✓ Đã chạy collection xong!")
+                    if request_details:
+                        st.success(
+                            f"✅ Đã map thành công **{len(request_details)}** request")
 
-            except Exception as e:
-                st.error(f"Lỗi khi chạy Newman: {str(e)}")
-                import traceback
-                st.code(traceback.format_exc())
+                        # Hiển thị preview chi tiết hơn
+                        st.markdown("### 👁️ Preview dữ liệu đã map")
+                        preview_data = []
+                        # Chỉ hiển thị 5 request đầu
+                        for i, req in enumerate(request_details[:5]):
+                            # Lấy thông tin status thực tế
+                            status_display = req["actual_status"]
+                            if status_display == 0:
+                                status_display = "N/A"
 
-    # Nút tải Excel sau khi run
-    if "tab2_excel_buffer" in st.session_state and st.session_state.tab2_excel_buffer:
-        st.markdown("---")
-        st.download_button(
-            label="⬇️ TẢI FILE EXCEL CHI TIẾT REQUEST-RESPONSE",
-            data=st.session_state.tab2_excel_buffer,
-            file_name=st.session_state.tab2_excel_filename,
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True,
-            key="tab2_download_excel"
-        )
+                            # Kiểm tra xem có body không
+                            has_request_body = req["request_body"] not in [
+                                "{}", ""]
+                            has_response_body = req["response_body"] not in [
+                                "{}", ""]
+                            has_headers = req["request_headers"] not in [
+                                "{}", ""]
+
+                            preview_data.append({
+                                "STT": i + 1,
+                                "Mô tả": req["mo_ta"][:50] + "..." if len(req["mo_ta"]) > 50 else req["mo_ta"],
+                                "Status": status_display,
+                                "Headers": "✅" if has_headers else "❌",
+                                "Request Body": "✅" if has_request_body else "❌",
+                                "Response Body": "✅" if has_response_body else "❌"
+                            })
+
+                        if preview_data:
+                            df_preview = pd.DataFrame(preview_data)
+                            st.dataframe(df_preview)
+
+                            # Hiển thị chi tiết request đầu tiên
+                            if request_details:
+                                first_req = request_details[0]
+                                with st.expander("📋 Chi tiết Request đầu tiên", expanded=True):
+                                    col1, col2 = st.columns(2)
+                                    with col1:
+                                        # Hiển thị mô tả dạng text thay vì metric
+                                        st.markdown(
+                                            f"**Mô tả:** {first_req['mo_ta']}")
+                                    with col2:
+                                        st.metric(
+                                            "Status", first_req["actual_status"])
+
+                                    st.markdown("#### Request Headers")
+                                    if first_req["request_headers"] not in ["{}", ""]:
+                                        try:
+                                            headers_json = json.loads(
+                                                first_req["request_headers"])
+                                            st.json(headers_json)
+                                        except:
+                                            st.code(
+                                                first_req["request_headers"])
+                                    else:
+                                        st.info("Không có headers")
+
+                                    st.markdown("#### Request Body")
+                                    if first_req["request_body"] not in ["{}", ""]:
+                                        try:
+                                            body_json = json.loads(
+                                                first_req["request_body"])
+                                            st.json(body_json)
+                                        except:
+                                            st.code(first_req["request_body"])
+                                    else:
+                                        st.info("Không có request body")
+
+                                    st.markdown("#### Response Body")
+                                    if first_req["response_body"] not in ["{}", ""]:
+                                        try:
+                                            resp_json = json.loads(
+                                                first_req["response_body"])
+                                            st.json(resp_json)
+                                        except:
+                                            st.code(first_req["response_body"])
+                                    else:
+                                        st.info("Không có response body")
+                    else:
+                        st.warning("⚠️ Không map được request nào")
+
+                # ─── TẠO EXCEL BÁO CÁO CHUYÊN NGHIỆP ────────
+                with st.spinner("Tạo file Excel báo cáo chuyên nghiệp..."):
+                    try:
+                        from openpyxl.worksheet.datavalidation import DataValidation
+
+                        wb = Workbook()
+
+                        # ==================== SHEET COVER ====================
+                        ws_cover = wb.active
+                        ws_cover.title = "Cover"
+
+                        # Title
+                        title_font = Font(
+                            name='Calibri', size=22, bold=True, color="1F4E78")
+                        subtitle_font = Font(
+                            name='Calibri', size=14, bold=True, color="2F5496")
+                        normal_font = Font(name='Calibri', size=11)
+                        highlight_font = Font(
+                            name='Calibri', size=11, bold=True, color="1F4E78")
+
+                        ws_cover['A2'] = "BÁO CÁO KIỂM THỬ API"
+                        ws_cover['A2'].font = title_font
+                        ws_cover.merge_cells('A2:F2')
+                        ws_cover['A2'].alignment = Alignment(
+                            horizontal="center", vertical="center")
+
+                        ws_cover['A4'] = "THÔNG TIN DỰ ÁN"
+                        ws_cover['A4'].font = subtitle_font
+                        ws_cover.merge_cells('A4:B4')
+
+                        project_info = [
+                            ("Collection:", "AI Generated Collection"),
+                            ("Endpoint:",
+                             f"{st.session_state.editor['method']} {st.session_state.editor['url']}"),
+                            ("Ngày chạy:", datetime.now().strftime(
+                                "%d/%m/%Y %H:%M:%S")),
+                            ("Số testcase:", len(request_details)),
+                            ("Người thực hiện:", "QA Team"),
+                            ("Phiên bản:", "1.0")
+                        ]
+
+                        for i, (label, value) in enumerate(project_info, start=5):
+                            ws_cover[f'A{i}'] = label
+                            ws_cover[f'A{i}'].font = highlight_font
+                            ws_cover[f'B{i}'] = value
+                            ws_cover[f'B{i}'].font = normal_font
+
+                        # Thêm border cho project info
+                        for row in range(4, 4 + len(project_info) + 1):
+                            for col in [1, 2]:  # Column A and B
+                                cell = ws_cover.cell(row=row, column=col)
+                                cell.border = Border(
+                                    left=Side(style='thin'),
+                                    right=Side(style='thin'),
+                                    top=Side(style='thin'),
+                                    bottom=Side(style='thin')
+                                )
+
+                        # Thông tin thống kê
+                        ws_cover['A12'] = "THỐNG KÊ KẾT QUẢ"
+                        ws_cover['A12'].font = subtitle_font
+                        ws_cover.merge_cells('A12:B12')
+
+                        # Tính thống kê
+                        total_cases = len(request_details)
+                        success_cases = sum(
+                            1 for req in request_details if 200 <= req.get('actual_status', 0) < 300)
+                        fail_cases = total_cases - success_cases
+                        success_rate = (
+                            success_cases / total_cases * 100) if total_cases > 0 else 0
+
+                        stats_info = [
+                            ("Tổng số testcase:", total_cases),
+                            ("Pass (2xx):", success_cases),
+                            ("Fail (4xx/5xx):", fail_cases),
+                            ("Tỷ lệ thành công:", f"{success_rate:.1f}%")
+                        ]
+
+                        for i, (label, value) in enumerate(stats_info, start=13):
+                            ws_cover[f'A{i}'] = label
+                            ws_cover[f'A{i}'].font = highlight_font
+                            ws_cover[f'B{i}'] = value
+                            ws_cover[f'B{i}'].font = normal_font
+
+                            # Tô màu cho kết quả
+                            cell = ws_cover[f'B{i}']
+                            if "Pass" in label:
+                                cell.fill = PatternFill(
+                                    "solid", start_color="C6EFCE")
+                            elif "Fail" in label:
+                                cell.fill = PatternFill(
+                                    "solid", start_color="FFC7CE")
+                            elif "Tỷ lệ" in label:
+                                if success_rate >= 90:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="C6EFCE")
+                                elif success_rate >= 70:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="FFEB9C")
+                                else:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="FFC7CE")
+
+                        # Thêm border cho stats
+                        for row in range(12, 12 + len(stats_info) + 1):
+                            for col in [1, 2]:
+                                cell = ws_cover.cell(row=row, column=col)
+                                cell.border = Border(
+                                    left=Side(style='thin'),
+                                    right=Side(style='thin'),
+                                    top=Side(style='thin'),
+                                    bottom=Side(style='thin')
+                                )
+
+                        # Điều chỉnh độ rộng cột
+                        ws_cover.column_dimensions['A'].width = 25
+                        ws_cover.column_dimensions['B'].width = 40
+
+                        # ==================== SHEET TESTCASE DETAILS ====================
+                        ws_detail = wb.create_sheet("Chi tiết Testcases", 0)
+
+                        # Headers với cột Pass/Fail
+                        headers = [
+                            "STT", "Mô tả Testcase", "Actual Status",
+                            "Kết quả", "Tester Review",  # Thêm cột Pass/Fail
+                            "Request Headers", "Request Body", "Response Body"
+                        ]
+
+                        # Header style
+                        header_fill = PatternFill(
+                            "solid", start_color="4472C4")
+                        header_font = Font(
+                            bold=True, color="FFFFFF", name="Calibri", size=11)
+                        header_alignment = Alignment(
+                            horizontal="center", vertical="center", wrap_text=True)
+
+                        for col_num, header in enumerate(headers, 1):
+                            cell = ws_detail.cell(1, col_num, header)
+                            cell.fill = header_fill
+                            cell.font = header_font
+                            cell.alignment = header_alignment
+                            cell.border = Border(
+                                left=Side(style='medium', color="1F4E78"),
+                                right=Side(style='medium', color="1F4E78"),
+                                top=Side(style='medium', color="1F4E78"),
+                                bottom=Side(style='medium', color="1F4E78")
+                            )
+
+                        # Tạo DataValidation cho cột Tester Review
+                        dv = DataValidation(
+                            type="list", formula1='"PASS,FAIL,BLOCKED,NOT TESTED"', allow_blank=True)
+                        dv.error = 'Chọn giá trị từ danh sách'
+                        dv.errorTitle = 'Lỗi nhập liệu'
+                        dv.prompt = 'Chọn PASS, FAIL, BLOCKED hoặc NOT TESTED'
+                        dv.promptTitle = 'Review kết quả'
+                        ws_detail.add_data_validation(dv)
+
+                        # Điền dữ liệu với border đẹp
+                        for i, req in enumerate(request_details):
+                            actual_status = req.get("actual_status", 0)
+
+                            # Xác định kết quả tự động dựa trên status
+                            if 200 <= actual_status < 300:
+                                auto_result = "✅ PASS"
+                                result_color = "C6EFCE"  # Xanh nhạt
+                            elif 400 <= actual_status < 600:
+                                auto_result = "❌ FAIL"
+                                result_color = "FFC7CE"  # Đỏ nhạt
+                            else:
+                                auto_result = "⚠️ UNKNOWN"
+                                result_color = "FFEB9C"  # Vàng nhạt
+
+                            row_data = [
+                                i + 1,
+                                req.get("mo_ta", f"Testcase {i+1}"),
+                                actual_status if actual_status != 0 else "N/A",
+                                auto_result,  # Kết quả tự động
+                                "",  # Để tester review (rỗng ban đầu)
+                                req.get("request_headers", "{}"),
+                                req.get("request_body", "{}"),
+                                req.get("response_body", "{}")
+                            ]
+
+                            for col_idx, value in enumerate(row_data, 1):
+                                cell = ws_detail.cell(i + 2, col_idx, value)
+                                cell.alignment = Alignment(
+                                    wrap_text=True, vertical="top")
+
+                                # Áp dụng border cho tất cả ô
+                                cell.border = Border(
+                                    left=Side(style='thin', color="D9D9D9"),
+                                    right=Side(style='thin', color="D9D9D9"),
+                                    top=Side(style='thin', color="D9D9D9"),
+                                    bottom=Side(style='thin', color="D9D9D9")
+                                )
+
+                                # Tô màu cột status
+                                if col_idx == 3:  # Actual Status
+                                    if 200 <= actual_status < 300:
+                                        cell.fill = PatternFill(
+                                            "solid", start_color="C6EFCE")
+                                    elif 400 <= actual_status < 500:
+                                        cell.fill = PatternFill(
+                                            "solid", start_color="FFC7CE")
+                                    elif 500 <= actual_status < 600:
+                                        cell.fill = PatternFill(
+                                            "solid", start_color="F8CBAD")
+                                    else:
+                                        cell.fill = PatternFill(
+                                            "solid", start_color="FFEB9C")
+
+                                # Tô màu cột kết quả tự động
+                                elif col_idx == 4:  # Kết quả
+                                    cell.fill = PatternFill(
+                                        "solid", start_color=result_color)
+                                    cell.font = Font(bold=True)
+
+                                # Tô màu xen kẽ cho các dòng
+                                elif col_idx == 1 and i % 2 == 1:  # Dòng lẻ
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="F2F2F2")
+
+                                # Định dạng cho cột tester review
+                                elif col_idx == 5:  # Tester Review
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="E2EFDA")  # Xanh rất nhạt
+
+                                    # Áp dụng data validation
+                                    dv.add(cell)
+
+                        # Điều chỉnh độ rộng cột
+                        col_widths = [8, 60, 15, 15, 20, 40, 60, 60]
+                        for col, width in enumerate(col_widths, 1):
+                            ws_detail.column_dimensions[get_column_letter(
+                                col)].width = width
+
+                        ws_detail.freeze_panes = "A2"
+
+                        # Thêm AutoFilter
+                        max_row = len(request_details) + 1
+                        tab_ref = f"A1:{get_column_letter(len(headers))}{max_row}"
+                        tab_detail = Table(
+                            displayName="TestcaseDetails", ref=tab_ref)
+                        tab_detail.tableStyleInfo = TableStyleInfo(
+                            name="TableStyleMedium9",
+                            showFirstColumn=False,
+                            showLastColumn=False,
+                            showRowStripes=True,
+                            showColumnStripes=True
+                        )
+                        ws_detail.add_table(tab_detail)
+
+                        # ==================== SHEET SUMMARY ====================
+                        ws_summary = wb.create_sheet("Tổng kết", 1)
+
+                        # Title
+                        ws_summary['A1'] = "TỔNG KẾT KẾT QUẢ KIỂM THỬ"
+                        ws_summary['A1'].font = Font(
+                            name='Calibri', size=16, bold=True, color="1F4E78")
+                        ws_summary.merge_cells('A1:D1')
+                        ws_summary['A1'].alignment = Alignment(
+                            horizontal="center")
+
+                        # Headers
+                        summary_headers = ["Loại kết quả",
+                                           "Số lượng", "Tỷ lệ", "Ghi chú"]
+                        for col_num, header in enumerate(summary_headers, 1):
+                            cell = ws_summary.cell(3, col_num, header)
+                            cell.font = Font(bold=True, color="FFFFFF")
+                            cell.fill = PatternFill(
+                                "solid", start_color="4472C4")
+                            cell.alignment = Alignment(
+                                horizontal="center", vertical="center")
+                            cell.border = Border(
+                                left=Side(style='medium'),
+                                right=Side(style='medium'),
+                                top=Side(style='medium'),
+                                bottom=Side(style='medium')
+                            )
+
+                        # Tính toán thống kê chi tiết
+                        total = len(request_details)
+                        status_stats = {
+                            "2xx - Success": sum(1 for req in request_details if 200 <= req.get('actual_status', 0) < 300),
+                            "4xx - Client Error": sum(1 for req in request_details if 400 <= req.get('actual_status', 0) < 500),
+                            "5xx - Server Error": sum(1 for req in request_details if 500 <= req.get('actual_status', 0) < 600),
+                            "Khác/Unknown": sum(1 for req in request_details if not (200 <= req.get('actual_status', 0) < 600))
+                        }
+
+                        # Điền dữ liệu
+                        row = 4
+                        for status_type, count in status_stats.items():
+                            percentage = (count / total *
+                                          100) if total > 0 else 0
+
+                            # Điền dữ liệu
+                            ws_summary.cell(row, 1, status_type)
+                            ws_summary.cell(row, 2, count)
+                            ws_summary.cell(row, 3, f"{percentage:.1f}%")
+
+                            # Ghi chú
+                            if "2xx" in status_type:
+                                ws_summary.cell(row, 4, "Testcase passed")
+                            elif "4xx" in status_type:
+                                ws_summary.cell(
+                                    row, 4, "Validation/Client errors")
+                            elif "5xx" in status_type:
+                                ws_summary.cell(
+                                    row, 4, "Server/internal errors")
+                            else:
+                                ws_summary.cell(row, 4, "Unknown status codes")
+
+                            # Tô màu và border
+                            for col in range(1, 5):
+                                cell = ws_summary.cell(row, col)
+                                cell.border = Border(
+                                    left=Side(style='thin'),
+                                    right=Side(style='thin'),
+                                    top=Side(style='thin'),
+                                    bottom=Side(style='thin')
+                                )
+
+                                # Tô màu theo loại
+                                if "2xx" in status_type:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="E2F0D9")
+                                elif "4xx" in status_type:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="FCE4D6")
+                                elif "5xx" in status_type:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="F8CBAD")
+                                else:
+                                    cell.fill = PatternFill(
+                                        "solid", start_color="F2F2F2")
+
+                            row += 1
+
+                        # Điều chỉnh độ rộng cột
+                        ws_summary.column_dimensions['A'].width = 25
+                        ws_summary.column_dimensions['B'].width = 15
+                        ws_summary.column_dimensions['C'].width = 15
+                        ws_summary.column_dimensions['D'].width = 35
+
+                        # ==================== LƯU FILE ====================
+                        excel_buffer = io.BytesIO()
+                        wb.save(excel_buffer)
+                        excel_buffer.seek(0)
+
+                        st.session_state.tab2_excel_buffer = excel_buffer.read()
+                        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                            "/").split("/")[-1] if st.session_state.editor.get("url") else "api"
+                        st.session_state.tab2_excel_filename = f"API_Test_Report_{endpoint_name}_{timestamp}.xlsx"
+
+                        st.success(
+                            "✅ File báo cáo chuyên nghiệp đã sẵn sàng! Kéo xuống dưới để tải.")
+
+                        # Hiển thị preview
+                        with st.expander("📊 Xem trước báo cáo", expanded=True):
+                            col1, col2, col3 = st.columns(3)
+                            with col1:
+                                st.metric("Tổng testcase", total_cases)
+                            with col2:
+                                st.metric("Pass", success_cases)
+                            with col3:
+                                st.metric("Fail", fail_cases)
+
+                            st.progress(success_rate / 100)
+                            st.caption(
+                                f"Tỷ lệ thành công: {success_rate:.1f}%")
+
+                    except Exception as e:
+                        st.error(f"Lỗi khi tạo file Excel: {str(e)}")
+                        import traceback
+                        st.code(traceback.format_exc())
+
+            else:
+                st.warning("Không tạo được báo cáo HTML.")
+
+            st.success("✓ Đã chạy collection xong!")
+
+        except Exception as e:
+            st.error(f"Lỗi khi chạy Newman: {str(e)}")
+            import traceback
+            st.code(traceback.format_exc())
+
+# Nút tải Excel sau khi run
+if "tab2_excel_buffer" in st.session_state and st.session_state.tab2_excel_buffer:
+    st.markdown("---")
+    st.download_button(
+        label="⬇️ TẢI FILE BÁO CÁO TESTCASE CHUYÊN NGHIỆP",
+        data=st.session_state.tab2_excel_buffer,
+        file_name=st.session_state.tab2_excel_filename,
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        use_container_width=True,
+        key="tab2_download_excel"
+    )
 
     # ====================== DEBUG REQUEST DETAILS ======================
     st.markdown("---")
