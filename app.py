@@ -817,10 +817,11 @@ with main_container:
                     status_color = "green" if 200 <= response.status_code < 300 else "orange" if 300 <= response.status_code < 400 else "red"
                     st.markdown(f"""
                     <div style="text-align: center;">
-                        <div style="font-size: 24px; font-weight: bold; color: {status_color};">
+                        <div style="font-size: 18px; color: #FFFFFF;">Status Code</div>
+                        <div style="font-size: 40px; font-weight: bold; color: {status_color};">
                             {response.status_code}
                         </div>
-                        <div style="font-size: 12px; color: #666;">Status Code</div>
+                        
                     </div>
                     """, unsafe_allow_html=True)
 
@@ -1006,8 +1007,8 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                     key="ai_model_display",
                     disabled=True
                 )
-                st.caption(
-                    f"Selected: {st.session_state.get('ai_model_select', 'Gemini 2.5 Pro')}")
+                # st.caption(
+                #     f"Selected: {st.session_state.get('ai_model_select', 'Gemini 2.5 Pro')}")
         st.markdown("---")
         # Container 5: Generated Testcases List
         if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
