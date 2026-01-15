@@ -920,7 +920,7 @@ with main_container:
         # Container 3.5: Field Intelligence Editor (giữ nguyên giao diện)
         with st.container():
             st.subheader(
-                "3.5 Field Intelligence (mô tả fields để AI gen testcase chính xác)")
+                "3.5 Mô tả field cho AI")
 
             # Toggle để bật/tắt Field Intelligence
             col_toggle, col_info = st.columns([1, 3])
@@ -938,8 +938,8 @@ with main_container:
                     st.info("""
                     **📝 Cách sử dụng Field Intelligence:**
                     1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
-                    2. **AI Hint**: Rule/constraint cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
-                    3. Các thông tin khác (type, required, format) được tự động detect từ Swagger/body
+                    2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
+                    
                     **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
                     """)
 
@@ -1036,7 +1036,7 @@ with main_container:
 
                         # Tạo tabs cho các loại field
                         tab_request, tab_response = st.tabs(
-                            ["Request Fields", "Response Fields"])
+                            ["Các trường trong body", "Các trường trong response"])
 
                         with tab_request:
                             # Lọc fields từ request (dựa trên path hoặc logic)
