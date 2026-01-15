@@ -326,107 +326,81 @@ def generate_advanced_testcases_with_ai(
     api_key,
     model="gemini-3-pro-preview",
     extra_prompt="",
-    field_intelligence=None  # Thêm tham số mới
+    field_intelligence=None  # Tham số mới, có thể None
 ):
     """
-    Sinh testcase bằng AI, sử dụng field_intelligence để cải thiện chất lượng
+    Sinh testcase bằng AI, tự động dùng field_intelligence nếu có
     """
     if not api_key:
         return []
 
-    # Xây dựng field spec từ field_intelligence
+    # TỰ ĐỘNG xây dựng field spec nếu có field_intelligence
     field_spec_str = ""
-    if field_intelligence:
-        field_spec_str = "=== FIELD SPECIFICATION (cho AI test generation) ===\n\n"
+    if field_intelligence and isinstance(field_intelligence, dict):
+        field_spec_str = "\n=== FIELD INFORMATION (for better test generation) ===\n"
 
-        # Nhóm fields theo category
-        request_fields = {k: v for k, v in field_intelligence.items()
-                          if not k.startswith(("response", "data.", "result."))}
-        response_fields = {k: v for k, v in field_intelligence.items()
-                           if k.startswith(("response", "data.", "result."))}
+        for field_name, spec in field_intelligence.items():
+            field_spec_str += f"\n• {field_name}:"
+            field_spec_str += f"\n  Type: {spec.get('type', 'unknown')}"
+            if spec.get('required'):
+                field_spec_str += f"\n  Required: YES"
+            if spec.get('format'):
+                field_spec_str += f"\n  Format: {spec['format']}"
+            if spec.get('enum'):
+                field_spec_str += f"\n  Allowed Values: {spec['enum']}"
+            if spec.get('min') is not None:
+                field_spec_str += f"\n  Min: {spec['min']}"
+            if spec.get('max') is not None:
+                field_spec_str += f"\n  Max: {spec['max']}"
+            if spec.get('description'):
+                field_spec_str += f"\n  Description: {spec['description']}"
+            if spec.get('ai_hint'):
+                field_spec_str += f"\n  AI Hint: {spec['ai_hint']}"
 
-        if request_fields:
-            field_spec_str += "REQUEST FIELDS:\n"
-            field_spec_str += "----------------\n"
-            for path, spec in request_fields.items():
-                field_spec_str += f"• {path}:\n"
-                field_spec_str += f"  Type: {spec.get('type', 'unknown')}\n"
-                field_spec_str += f"  Required: {'YES' if spec.get('required') else 'NO'}\n"
-                if spec.get('format'):
-                    field_spec_str += f"  Format: {spec['format']}\n"
-                if spec.get('enum'):
-                    field_spec_str += f"  Allowed Values: {spec['enum']}\n"
-                if spec.get('min') is not None or spec.get('max') is not None:
-                    range_str = []
-                    if spec.get('min') is not None:
-                        range_str.append(f"min={spec['min']}")
-                    if spec.get('max') is not None:
-                        range_str.append(f"max={spec['max']}")
-                    field_spec_str += f"  Range: {', '.join(range_str)}\n"
-                if spec.get('description'):
-                    field_spec_str += f"  Business Meaning: {spec['description']}\n"
-                if spec.get('ai_hint'):
-                    field_spec_str += f"  AI Hint/Rule: {spec['ai_hint']}\n"
-                field_spec_str += "\n"
+        field_spec_str += "\n\nRules based on field info:\n"
+        field_spec_str += "- REQUIRED fields must exist in positive cases\n"
+        field_spec_str += "- Respect data types, formats, and enum values\n"
+        field_spec_str += "- Negative cases should violate ONE constraint at a time\n"
+        field_spec_str += "- Follow business rules from descriptions/hints\n"
+        field_spec_str += "=== END FIELD INFORMATION ===\n\n"
 
-        if response_fields:
-            field_spec_str += "\nRESPONSE FIELDS (for validation):\n"
-            field_spec_str += "---------------------------------\n"
-            for path, spec in response_fields.items():
-                field_spec_str += f"• {path}:\n"
-                field_spec_str += f"  Type: {spec.get('type', 'unknown')}\n"
-                if spec.get('example'):
-                    field_spec_str += f"  Example: {spec['example']}\n"
-                if spec.get('description'):
-                    field_spec_str += f"  Meaning: {spec['description']}\n"
-                if spec.get('ai_hint'):
-                    field_spec_str += f"  Validation Rule: {spec['ai_hint']}\n"
-                field_spec_str += "\n"
-
-        field_spec_str += "=== END FIELD SPECIFICATION ===\n\n"
-
-    # Prompt với field intelligence
+    # Prompt thông minh - tự động điều chỉnh dựa trên có/không có field info
     prompt = f"""
-Bạn là chuyên gia QA API chuyên tạo testcase chất lượng cao.
+Bạn là chuyên gia QA API. Sinh testcase chất lượng cao cho endpoint:
 
-{field_spec_str if field_spec_str else ''}
-
-ENDPOINT:
+**ENDPOINT:**
 - Method: {request_info['method']}
 - URL: {request_info['url']}
-- Headers: {json.dumps(request_info['headers'], indent=2, ensure_ascii=False) if request_info['headers'] else 'None'}
 
-REQUEST MẪU (Happy Path):
-{request_info['body_raw'] if request_info['body_raw'] else 'No body'}
+**REQUEST MẪU (Happy Path):**
+{json.dumps(request_info.get('body_parsed') or {}, indent=2) if request_info.get('body_parsed') else 'No body'}
 
-RESPONSE MẪU (Success - Status {response_info['status_code']}):
-{json.dumps(response_info['response_json'], indent=4, ensure_ascii=False) if response_info.get('response_json') else 'No response sample'}
+**RESPONSE MẪU (Status {response_info.get('status_code', 200)}):**
+{json.dumps(response_info.get('response_json') or {}, indent=2) if response_info.get('response_json') else 'No response'}
+
+{field_spec_str if field_spec_str else '**No additional field information provided.**'}
 
 {extra_prompt}
 
-YÊU CẦU SINH TESTCASES:
-1. DỰA TRÊN FIELD SPECIFICATION Ở TRÊN để tạo testcases chính xác
-2. Positive cases: Tuân thủ tất cả rules (required, format, enum, range)
-3. Negative cases: Vi phạm TỪNG rule một cách riêng biệt
-4. Validation tests: Kiểm tra từng constraint
-5. Edge cases: Boundary values, special characters
-6. Business logic tests: Dựa trên business meaning của fields
+**YÊU CẦU:**
+1. Sinh testcase đa dạng: Positive, Negative, Validation, Edge cases
+2. {'Sử dụng field information ở trên để tạo testcase chính xác' if field_spec_str else 'Dựa trên request/response mẫu'}
+3. Tập trung vào validation thực tế
+4. Mỗi testcase chỉ test một vấn đề
+5. Return JSON array đúng format
 
-QUAN TRỌNG: Đối với các field có AI Hint/Rule, hãy tạo testcases cụ thể cho từng rule đó.
-
-TRẢ VỀ DUY NHẤT MỘT JSON ARRAY:
+**FORMAT OUTPUT (JSON array):**
 [
   {{
-    "name": "TC01_Positive_ValidRequest",
-    "description": "Mô tả ngắn",
-    "type": "Positive/Negative/Validation/Edge/Security",
+    "name": "TC01_Positive_Valid",
+    "description": "Mô tả",
+    "type": "Positive/Negative/Validation/Edge",
     "expected_status": 200,
     "modified_request": {{"body": {{...}}, "headers": {{...}}}},
-    "expected_body": {{...}} hoặc null
+    "expected_body": {{...}}
   }}
 ]
 """
-    # ... phần còn lại của hàm giữ nguyên
 
     try:
         if "gemini" in model.lower():
