@@ -1,6 +1,7 @@
 # components/utils.py
 import re
 import json
+from urllib.parse import urlparse
 
 
 def flatten_json(data, parent_key=""):
@@ -63,7 +64,8 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
 
     boundary = None
     if content_type_header:
-        boundary_match = re.search(r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
+        boundary_match = re.search(
+            r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
         if boundary_match:
             boundary = "--" + boundary_match.group(1).lstrip('-')
 
@@ -127,7 +129,8 @@ def parse_curl_command(curl_str):
     curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
 
     # === METHOD ===
-    method_match = re.search(r"-X\s+['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
+    method_match = re.search(
+        r"-X\s+['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
     if method_match:
         result["method"] = method_match.group(1).upper()
     elif re.search(r"--data-raw|--data|-d|--data", curl_str, re.IGNORECASE):
@@ -150,7 +153,7 @@ def parse_curl_command(curl_str):
 
     # === HEADERS ===
     header_matches = re.findall(r"-H\s+['\"]([^'\"]+?)['\"]", curl_str, re.DOTALL) + \
-                     re.findall(r"--header\s+['\"]([^'\"]+?)['\"]", curl_str, re.DOTALL)
+        re.findall(r"--header\s+['\"]([^'\"]+?)['\"]", curl_str, re.DOTALL)
     for h in header_matches:
         if ':' in h:
             key, value = h.split(':', 1)
@@ -165,13 +168,15 @@ def parse_curl_command(curl_str):
     body = None
 
     # Case 1: --data-raw $'...' (Chrome)
-    ansi_body = re.search(r"--data-raw\s+\$'([\s\S]*?)'\s*(?:--|$|-H|$)", curl_str)
+    ansi_body = re.search(
+        r"--data-raw\s+\$'([\s\S]*?)'\s*(?:--|$|-H|$)", curl_str)
     if ansi_body:
         body = ansi_body.group(1)
 
     # Case 2: --data-raw "..." hoặc '...'
     if not body:
-        quote_body = re.search(r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:--|$|-H|$)", curl_str)
+        quote_body = re.search(
+            r"--data-raw\s+[\"']([\s\S]*?)[\"']\s*(?:--|$|-H|$)", curl_str)
         if quote_body:
             body = quote_body.group(1)
 
@@ -181,7 +186,8 @@ def parse_curl_command(curl_str):
         if pos != -1:
             remaining = curl_str[pos + len("--data"):].strip()
             remaining = re.sub(r"^['\"]", "", remaining).strip()
-            cut = min([remaining.find(x) for x in [" -H ", " --header ", " --"] if remaining.find(x) != -1] or [len(remaining)])
+            cut = min([remaining.find(x) for x in [" -H ", " --header ",
+                      " --"] if remaining.find(x) != -1] or [len(remaining)])
             body = remaining[:cut].strip("'\"")
 
     if body:
@@ -194,7 +200,8 @@ def parse_curl_command(curl_str):
 
         # Multipart
         if "Content-Disposition: form-data;" in body:
-            ct_header = result["headers"].get("Content-Type", "") or result["headers"].get("content-type", "")
+            ct_header = result["headers"].get(
+                "Content-Type", "") or result["headers"].get("content-type", "")
             parsed_form = parse_multipart_body(body, ct_header)
             if parsed_form:
                 result["formdata"] = parsed_form
@@ -235,12 +242,15 @@ def parse_curl_command(curl_str):
             result["body_type"] = "raw"
 
     # Bảo vệ method
-    VALID_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+    VALID_METHODS = ["GET", "POST", "PUT",
+                     "PATCH", "DELETE", "HEAD", "OPTIONS"]
     if result["method"] not in VALID_METHODS:
-        has_body = result.get("formdata") or result.get("json") or result.get("data")
+        has_body = result.get("formdata") or result.get(
+            "json") or result.get("data")
         result["method"] = "POST" if has_body else "GET"
 
     return result
+
 
 def parse_multipart_body(data_raw_content, content_type_header=""):
     """
@@ -256,7 +266,8 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
 
     # Lấy boundary từ header nếu có
     if content_type_header:
-        boundary_match = re.search(r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
+        boundary_match = re.search(
+            r"boundary=(--?[^\s;]+)", content_type_header, re.IGNORECASE)
         if boundary_match:
             boundary = "--" + boundary_match.group(1).lstrip('-')
 
@@ -311,17 +322,140 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
     return parts if parts else None
 
 # Hàm resolve $ref trong Swagger/OpenAPI
+
+
 def resolve_ref(obj, swagger_data):
+    """
+    Resolve $ref trong Swagger/OpenAPI schema
+    """
     if isinstance(obj, dict) and "$ref" in obj:
         ref_path = obj["$ref"]
         if ref_path.startswith("#/"):
             parts = ref_path[2:].split("/")
             current = swagger_data
             for part in parts:
-                current = current.get(part, {})
-            return current  # Trả về schema thực tế
-    if isinstance(obj, dict):
-        return {k: resolve_ref(v, swagger_data) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [resolve_ref(item, swagger_data) for item in obj]
+                if isinstance(current, dict) and part in current:
+                    current = current[part]
+                else:
+                    print(
+                        f"DEBUG: Không tìm thấy phần {part} trong path {ref_path}")
+                    return {}
+            return current
     return obj
+
+
+def merge_schema_and_body(swagger_data, method, url, body_example):
+    """Chỉ merge các fields từ request body thực tế của cURL với schema tương ứng"""
+    print(f"DEBUG: merge_schema_and_body - chỉ lấy fields từ body thực tế")
+
+    merged = {}
+
+    if not body_example:
+        print("DEBUG: Không có body example từ cURL")
+        return merged
+
+    # Chỉ lấy các fields từ body_example (request thực tế)
+    if isinstance(body_example, dict):
+        # Lấy trực tiếp từ body_example
+        for field_name, field_value in body_example.items():
+            field_info = {
+                "type": type(field_value).__name__.lower() if field_value is not None else "unknown",
+                "required": False,  # Mặc định
+                "format": "",
+                "enum": [],
+                "min": None,
+                "max": None,
+                "example": field_value,
+                "description": "",
+                "ai_hint": ""
+            }
+
+            # Nếu có swagger, thêm thông tin từ schema
+            if swagger_data:
+                # Tìm schema tương ứng
+                schema_info = get_schema_info_for_field(
+                    swagger_data, method, url, field_name)
+                if schema_info:
+                    # Cập nhật thông tin từ schema
+                    field_info.update({
+                        "type": schema_info.get('type', field_info["type"]),
+                        "required": schema_info.get('required', field_info["required"]),
+                        "format": schema_info.get('format', ""),
+                        "enum": schema_info.get('enum', []),
+                        "min": schema_info.get('min'),
+                        "max": schema_info.get('max'),
+                        "description": schema_info.get('description', "")
+                    })
+
+            merged[field_name] = field_info
+
+    print(f"DEBUG: Đã merge {len(merged)} fields từ body thực tế")
+    return merged
+
+
+def get_schema_info_for_field(swagger_data, method, url, field_name):
+    """Lấy thông tin schema cho một field cụ thể từ Swagger"""
+    from urllib.parse import urlparse
+
+    if not swagger_data or 'paths' not in swagger_data:
+        return None
+
+    path = urlparse(url).path
+
+    # Tìm operation
+    if path in swagger_data['paths']:
+        operation = swagger_data['paths'][path].get(method.lower())
+    else:
+        # Thử tìm pattern
+        for swagger_path in swagger_data['paths'].keys():
+            if path.endswith(swagger_path.split("/")[-1]):
+                operation = swagger_data['paths'][swagger_path].get(
+                    method.lower())
+                break
+        else:
+            return None
+
+    if not operation or 'requestBody' not in operation:
+        return None
+
+    # Lấy schema
+    content = operation['requestBody'].get('content', {})
+    json_content = content.get(
+        'application/json') or content.get('application/json; charset=utf-8')
+
+    if not json_content or 'schema' not in json_content:
+        return None
+
+    schema = json_content['schema']
+
+    # Resolve $ref
+    if isinstance(schema, dict) and '$ref' in schema:
+        schema = resolve_ref(schema, swagger_data)
+
+    if not isinstance(schema, dict) or 'properties' not in schema:
+        return None
+
+    # Tìm field trong properties
+    properties = schema.get('properties', {})
+    if field_name not in properties:
+        return None
+
+    field_schema = properties[field_name]
+
+    # Resolve nested $ref
+    if isinstance(field_schema, dict) and '$ref' in field_schema:
+        field_schema = resolve_ref(field_schema, swagger_data)
+
+    # Lấy required fields
+    required_fields = schema.get('required', [])
+
+    # Trả về thông tin
+    return {
+        "type": field_schema.get('type', 'unknown'),
+        "required": field_name in required_fields,
+        "format": field_schema.get('format', ''),
+        "enum": field_schema.get('enum', []),
+        "min": field_schema.get('minimum') or field_schema.get('minLength'),
+        "max": field_schema.get('maximum') or field_schema.get('maxLength'),
+        "description": field_schema.get('description', '')
+    }

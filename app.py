@@ -17,7 +17,7 @@ import json
 from urllib.parse import urlparse, parse_qs, urlencode
 from components.newman_json_parser import extract_responses_from_newman_json
 from components.self_heal import self_heal_testcases_from_newman
-from components.utils import parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
+from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
 from components.generators import (
     generate_postman_collection,
     generate_pre_request_script,
@@ -122,7 +122,9 @@ defaults = {
     "last_fixed_collection_json": None,
     "newman_report": None,
     "html_report_content": None,
-    "actual_responses_temp_path": None  # Mới: lưu đường dẫn file actual tạm
+    "actual_responses_temp_path": None,  # Mới: lưu đường dẫn file actual tạm
+    "show_field_intelligence": False,  # Toggle hiển thị phần Field Intelligence
+    "field_intelligence": {}
 }
 
 for key, value in defaults.items():
@@ -141,7 +143,7 @@ st.set_page_config(
 )
 # ====================== SIDEBAR: ĐIỀU HƯỚNG & CẤU HÌNH CHUNG ======================
 with st.sidebar:
-    st.markdown("## API Test Automation Tool")
+    st.markdown("## Auto generate Postman Test Scripts")
     st.markdown("---")
 
     # Chọn tab chính
@@ -625,11 +627,43 @@ with main_container:
                             if has_file:
                                 st.info(
                                     "File đã được gửi dưới dạng multipart/form-data (có binary)")
+                            # Merge Field Intelligence khi có body JSON từ request đã gửi
+                            if st.session_state.get("is_json_response", False) and isinstance(st.session_state.curl_response_json, dict):
+                                # Lấy body_example từ request (body mà user đã nhập)
+                                body_example = st.session_state.editor.get(
+                                    "body_parsed", {})
+                                if not body_example and st.session_state.editor.get("body_raw"):
+                                    try:
+                                        body_example = json.loads(
+                                            st.session_state.editor["body_raw"])
+                                    except:
+                                        pass
 
+                                merged_fields = merge_schema_and_body(  # hàm bạn đã thêm vào utils.py
+                                    st.session_state.get("swagger_data"),
+                                    st.session_state.editor["method"].lower(),
+                                    st.session_state.editor["url"],
+                                    body_example
+                                )
+
+                                # Giữ lại mô tả cũ của user nếu có (description & ai_hint)
+                                old_fields = st.session_state.get(
+                                    "field_intelligence", {})
+                                for path, data in merged_fields.items():
+                                    if path in old_fields:
+                                        data["description"] = old_fields[path].get(
+                                            "description", "")
+                                        data["ai_hint"] = old_fields[path].get(
+                                            "ai_hint", "")
+
+                                st.session_state.field_intelligence = merged_fields
+                                st.success(
+                                    "Đã parse và merge fields từ body/schema (bạn có thể chỉnh mô tả ở phần 3.5 nếu bật toggle)")
                             # Detect Swagger (giữ nguyên logic)
                             url_for_detect = st.session_state.editor["url"]
                             method_for_detect = st.session_state.editor["method"].upper(
                             )
+                            # Trong phần send request, kiểm tra Swagger detection
                             if url_for_detect and url_for_detect.strip():
                                 swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
                                     url_for_detect, method_for_detect)
@@ -638,12 +672,32 @@ with main_container:
                                     st.session_state.swagger_file = swagger_file
                                     st.success(
                                         f"Đã detect Swagger thành công từ file: **{swagger_file}**")
+
+                                    # Debug Swagger
+                                    with st.expander("🔍 Debug Swagger Data", expanded=False):
+                                        st.write("Swagger có paths:",
+                                                 'paths' in swagger_data)
+                                        if 'paths' in swagger_data:
+                                            st.write("Số paths:", len(
+                                                swagger_data['paths']))
+                                            # Tìm path khớp
+                                            path = urlparse(
+                                                url_for_detect).path
+                                            if path in swagger_data['paths']:
+                                                st.write(
+                                                    f"Path '{path}' tìm thấy trong Swagger")
+                                                st.json(
+                                                    swagger_data['paths'][path], expanded=False)
+                                            else:
+                                                st.write(
+                                                    f"Path '{path}' KHÔNG tìm thấy trong Swagger")
+                                                st.write("Available paths:", list(
+                                                    swagger_data['paths'].keys())[:10])
                                 else:
                                     st.session_state.swagger_data = None
                                     st.session_state.swagger_file = None
                                     st.warning(
                                         "Không match được Swagger nào cho endpoint này")
-                                st.rerun()
 
                         except requests.exceptions.MissingSchema:
                             st.error(
@@ -803,6 +857,7 @@ with main_container:
                         lang = "json" if "json" in content_type else "text"
                         st.session_state.editor["body_raw"] = st.text_area("Raw body", value=st.session_state.editor["body_raw"],
                                                                            height=300, key=f"raw_body_{st.session_state.editor_version}")
+
         st.markdown("---")
         # Container 3: Response Viewer
 
@@ -856,7 +911,303 @@ with main_container:
                 with resp_tabs[2]:
                     headers_dict = dict(response.headers)
                     st.json(headers_dict, expanded=False)
+
         st.markdown("---")
+        # Thêm trong app.py (phần Container 3.5)
+
+        # Container 3.5: Field Intelligence Editor (new)
+        with st.container():
+            st.subheader(
+                "3.5 Field Intelligence (mô tả fields để AI gen testcase chính xác)")
+
+            # Toggle để bật/tắt Field Intelligence
+            col_toggle, col_info = st.columns([1, 3])
+            with col_toggle:
+                show_field_intelligence = st.toggle(
+                    "Bật Field Intelligence",
+                    value=st.session_state.get(
+                        "show_field_intelligence", False),
+                    help="Bật để nhập mô tả business và rule cho từng field"
+                )
+                st.session_state.show_field_intelligence = show_field_intelligence
+
+            with col_info:
+                if show_field_intelligence:
+                    st.info("""
+                    **📝 Cách sử dụng Field Intelligence:**
+                    1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
+                    2. **AI Hint**: Rule/constraint cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
+                    3. Các thông tin khác (type, required, format) được tự động detect từ Swagger/body
+                    """)
+
+            if show_field_intelligence:
+                # Kiểm tra và tạo field_intelligence nếu chưa có
+                if not st.session_state.get("field_intelligence") and st.session_state.get("curl_response_json"):
+                    with st.spinner("Đang phân tích fields từ response và Swagger..."):
+                        # Lấy body từ request
+                        body_example = None
+                        if st.session_state.editor.get("body_raw"):
+                            try:
+                                body_example = json.loads(
+                                    st.session_state.editor["body_raw"])
+                            except:
+                                body_example = st.session_state.editor.get(
+                                    "body_parsed", {})
+
+                        # Merge schema và body
+                        merged_fields = merge_schema_and_body(
+                            st.session_state.get("swagger_data"),
+                            st.session_state.editor["method"].lower(),
+                            st.session_state.editor["url"],
+                            body_example
+                        )
+
+                        # Debug: Hiển thị kết quả
+                        with st.expander("🔍 Debug Field Intelligence", expanded=False):
+                            st.write("Swagger data loaded:", bool(
+                                st.session_state.get("swagger_data")))
+                            st.write("URL:", st.session_state.editor["url"])
+                            st.write(
+                                "Method:", st.session_state.editor["method"])
+                            st.write("Body example:", body_example)
+                            st.write("Merged fields count:",
+                                     len(merged_fields))
+                            if merged_fields:
+                                st.write("First few fields:", dict(
+                                    list(merged_fields.items())[:5]))
+                        # Thêm cả fields từ response nếu có
+                        if st.session_state.get("is_json_response", False):
+                            response_fields = flatten_json(
+                                st.session_state.curl_response_json)
+                            for path, value in response_fields.items():
+                                if path not in merged_fields:
+                                    # Xác định kiểu từ giá trị
+                                    if isinstance(value, bool):
+                                        field_type = 'boolean'
+                                    elif isinstance(value, (int, float)):
+                                        field_type = 'number'
+                                    elif isinstance(value, str):
+                                        field_type = 'string'
+                                    elif isinstance(value, list):
+                                        field_type = 'array'
+                                    elif isinstance(value, dict):
+                                        field_type = 'object'
+                                    else:
+                                        field_type = 'unknown'
+
+                                    merged_fields[path] = {
+                                        "type": field_type,
+                                        "required": False,
+                                        "format": "",
+                                        "enum": [],
+                                        "min": None,
+                                        "max": None,
+                                        "example": value,
+                                        "description": "",
+                                        "ai_hint": ""
+                                    }
+
+                        st.session_state.field_intelligence = merged_fields
+                        st.success(
+                            f"Đã phân tích được {len(merged_fields)} fields")
+
+                # Hiển thị editor
+                if st.session_state.get("field_intelligence"):
+                    # Chuyển dict thành DataFrame (chuyển enum list thành string)
+                    field_list = []
+                    for path, data in st.session_state.field_intelligence.items():
+                        row = {"Path": path}
+
+                        # Tạo bản sao để không ảnh hưởng dữ liệu gốc
+                        data_copy = data.copy()
+
+                        # Chuyển enum list thành string
+                        if "enum" in data_copy and isinstance(data_copy["enum"], list):
+                            data_copy["enum"] = ", ".join(
+                                str(v) for v in data_copy["enum"])
+
+                        # Chuyển None thành empty string
+                        for key in data_copy:
+                            if data_copy[key] is None:
+                                data_copy[key] = ""
+
+                        row.update(data_copy)
+                        field_list.append(row)
+
+                    if field_list:
+                        field_df = pd.DataFrame(field_list)
+
+                        # Tạo tabs cho các loại field
+                        tab_request, tab_response = st.tabs(
+                            ["Request Fields", "Response Fields"])
+
+                        with tab_request:
+                            # Lọc fields từ request (dựa trên path hoặc logic)
+                            request_fields = [f for f in field_list
+                                              if not f["Path"].startswith("response")
+                                              and not f["Path"].startswith("data.")]
+
+                            if request_fields:
+                                request_df = pd.DataFrame(request_fields)
+
+                                edited_request_df = st.data_editor(
+                                    request_df,
+                                    column_config={
+                                        "Path": st.column_config.TextColumn("Tên trường", disabled=True),
+                                        "type": st.column_config.TextColumn("Kiểu dữ liệu", disabled=True),
+                                        "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
+                                        "format": st.column_config.TextColumn("Định dạng"),
+                                        "enum": st.column_config.TextColumn("Tập hợp các giá trị cho phép"),
+                                        "min": st.column_config.NumberColumn("Min"),
+                                        "max": st.column_config.NumberColumn("Max"),
+                                        "example": st.column_config.TextColumn("Ví dụ"),
+                                        "description": st.column_config.TextColumn(
+                                            "Mô tả ý nghĩa",
+                                            help="Mô tả ý nghĩa business của field"
+                                        ),
+                                        "ai_hint": st.column_config.TextColumn(
+                                            "Mô tả cho AI",
+                                            help="Rule, constraint, validation cho AI"
+                                        )
+                                    },
+                                    column_order=["Path", "type", "required", "format", "enum",
+                                                  "min", "max", "example", "description", "ai_hint"],
+                                    num_rows="fixed",
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    key="request_fields_editor"
+                                )
+
+                                # Cập nhật session state (PHẢI ĐẶT TRONG with tab_request)
+                                if st.button("💾 Update Request Fields", type="primary", key="update_request_fields"):
+                                    for _, row in edited_request_df.iterrows():
+                                        path = row["Path"]
+                                        if path in st.session_state.field_intelligence:
+                                            # Parse enum từ string về list
+                                            enum_str = str(row["enum"]) if pd.notna(
+                                                row["enum"]) else ""
+                                            enum_list = [
+                                                e.strip() for e in enum_str.split(",") if e.strip()]
+
+                                            st.session_state.field_intelligence[path].update({
+                                                "format": str(row["format"]) if pd.notna(row["format"]) else "",
+                                                "enum": enum_list,
+                                                "min": row["min"] if pd.notna(row["min"]) else None,
+                                                "max": row["max"] if pd.notna(row["max"]) else None,
+                                                "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                            })
+                                    st.success("Đã cập nhật request fields!")
+                                    st.rerun()
+                            else:
+                                st.info(
+                                    "Chưa có request fields. Hãy send request với body để phân tích.")
+
+                        with tab_response:
+                            # Lọc fields từ response
+                            response_fields = [f for f in field_list
+                                               if f["Path"].startswith(("response", "data.", "result.", "items."))]
+
+                            if response_fields:
+                                response_df = pd.DataFrame(response_fields)
+
+                                edited_response_df = st.data_editor(
+                                    response_df,
+                                    column_config={
+                                        "Path": st.column_config.TextColumn("Field Path", disabled=True),
+                                        "type": st.column_config.TextColumn("Type", disabled=True),
+                                        "example": st.column_config.TextColumn("Example Value", disabled=True),
+                                        "description": st.column_config.TextColumn(
+                                            "Response Field Meaning",
+                                            help="Ý nghĩa của field trong response"
+                                        ),
+                                        "ai_hint": st.column_config.TextColumn(
+                                            "AI Validation Rule",
+                                            help="Rule để validate response field"
+                                        )
+                                    },
+                                    column_order=[
+                                        "Path", "type", "example", "description", "ai_hint"],
+                                    num_rows="fixed",
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    key="response_fields_editor"
+                                )
+
+                                # Cập nhật session state (PHẢI ĐẶT TRONG with tab_response)
+                                if st.button("💾 Update Response Fields", type="primary", key="update_response_fields"):
+                                    for _, row in edited_response_df.iterrows():
+                                        path = row["Path"]
+                                        if path in st.session_state.field_intelligence:
+                                            st.session_state.field_intelligence[path].update({
+                                                "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                            })
+                                    st.success("Đã cập nhật response fields!")
+                                    st.rerun()
+                            else:
+                                st.info(
+                                    "Chưa có response fields. Hãy send request để nhận response.")
+
+                        # Nút reset và save (bên ngoài tabs)
+                        col1, col2, col3 = st.columns([1, 1, 2])
+                        with col1:
+                            if st.button("🔄 Reset All Fields", type="secondary", use_container_width=True):
+                                st.session_state.field_intelligence = {}
+                                st.rerun()
+
+                        with col2:
+                            if st.button("💾 Export Field Config", type="primary", use_container_width=True):
+                                # Có thể lưu ra file JSON
+                                timestamp = time.strftime("%Y%m%d_%H%M%S")
+                                endpoint = urlparse(
+                                    st.session_state.editor["url"]).path.replace("/", "_")
+                                filename = f"field_intelligence_{endpoint}_{timestamp}.json"
+
+                                field_data = {
+                                    "endpoint": st.session_state.editor["url"],
+                                    "method": st.session_state.editor["method"],
+                                    "fields": st.session_state.field_intelligence,
+                                    "created_at": timestamp
+                                }
+
+                                st.download_button(
+                                    label="⬇️ Download Config",
+                                    data=json.dumps(
+                                        field_data, indent=2, ensure_ascii=False),
+                                    file_name=filename,
+                                    mime="application/json",
+                                    use_container_width=True
+                                )
+
+                        with col3:
+                            st.caption(f"Total fields: {len(field_list)}")
+
+                    else:
+                        st.info(
+                            "Chưa có field intelligence. Hãy send request trước.")
+                else:
+                    st.info("Bật toggle và send request để phân tích fields.")
+
+                # Phần upload field config (bên ngoài điều kiện trên)
+                uploaded_field_config = st.file_uploader(
+                    "📁 Upload Field Intelligence Config (JSON)",
+                    type=["json"],
+                    help="Upload file config field intelligence đã lưu trước đó",
+                    key="field_config_uploader"
+                )
+
+                if uploaded_field_config:
+                    try:
+                        field_config = json.loads(uploaded_field_config.read())
+                        if "fields" in field_config:
+                            st.session_state.field_intelligence = field_config["fields"]
+                            st.success(
+                                f"Đã load {len(field_config['fields'])} fields từ config file")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"Lỗi khi đọc file config: {e}")
+                st.markdown("---")
         # Container 4: AI Testcase Generation
         with st.container():
             st.markdown("### 4️⃣ AI Testcase Generation")
@@ -873,7 +1224,7 @@ with main_container:
             col_gen, col_config = st.columns([2, 1])
 
             with col_gen:
-                st.markdown("#### Generation Strategy")
+                st.markdown("#### Chọn chiến lược sinh testcase")
                 gen_option = st.radio(
                     "Chọn chiến lược sinh testcase:",
                     [
@@ -890,7 +1241,7 @@ with main_container:
                 else:
                     target_total = st.session_state.get("suggested_total", 25)
 
-                if st.button("Generate Testcases với AI", type="primary", use_container_width=True):
+                if st.button("Tạo Testcases với AI", type="primary", use_container_width=True):
                     if "curl_response" not in st.session_state:
                         st.warning(
                             "Vui lòng bấm **Send** trước để có response thực tế!")
@@ -958,30 +1309,65 @@ with main_container:
                     for batch_idx, (batch_size, focus) in enumerate(batches):
                         st.markdown(
                             f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
+                        # Build Field Spec string từ field_intelligence
+                        field_spec_str = "API FIELD SPECIFICATION\n------------------------------------------------\n"
+                        if "field_intelligence" in st.session_state and st.session_state.field_intelligence:
+                            for path, data in st.session_state.field_intelligence.items():
+                                field_spec_str += f"Field: {path}\n"
+                                field_spec_str += f"Type: {data.get('type', 'unknown')}\n"
+                                field_spec_str += f"Required: {'YES' if data.get('required', False) else 'NO'}\n"
+                                if data.get('format'):
+                                    field_spec_str += f"Format: {data['format']}\n"
+                                if data.get('enum'):
+                                    field_spec_str += f"Enum: {data['enum']}\n"
+                                if data.get('min') is not None:
+                                    field_spec_str += f"Min: {data['min']}\n"
+                                if data.get('max') is not None:
+                                    field_spec_str += f"Max: {data['max']}\n"
+                                if data.get('example'):
+                                    field_spec_str += f"Example: {data['example']}\n"
+                                if data.get('description'):
+                                    field_spec_str += f"Description: {data['description']}\n"
+                                if data.get('ai_hint'):
+                                    field_spec_str += f"AI Hint: {data['ai_hint']}\n"
+                                field_spec_str += "\n"
+                        field_spec_str += "------------------------------------------------\nRules:\n- REQUIRED fields must always exist in positive cases\n- Respect data type, format, enum, min, max\n- Negative cases must violate exactly ONE rule at a time\n"
+
+                        # Thêm vào enhanced_prompt (thay thế phần cũ)
                         enhanced_prompt = f"""
-Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-Endpoint: {request_info['method'].upper()} {request_info['url']}
-Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-Tập trung batch này vào: {focus}
-Ưu tiên cao cho các validation thực tế:
-- code: không trùng, không rỗng, không ký tự đặc biệt
-- name: không rỗng, không chỉ khoảng trắng
-- percentage/amount/outPriceTax: không âm, hợp lý
-- vatRate/statusSale: giá trị hợp lệ (theo business)
-- description: có/không có đều được
-Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-- name: ngắn gọn, rõ ràng
-- description: chi tiết mục đích
-- type: Positive / Negative / Validation / Edge / Security
-- expected_status: mã HTTP chính xác
-- modified_request: chỉ ghi đè field thay đổi (body và headers)
-- expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
-Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
-"""
+                        Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+                        Endpoint: {request_info['method'].upper()} {request_info['url']}
+                        Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+                        Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+                        Tập trung batch này vào: {focus}
+                        Ưu tiên cao cho các validation thực tế:
+                        - code: không trùng, không rỗng, không ký tự đặc biệt
+                        - name: không rỗng, không chỉ khoảng trắng
+                        - percentage/amount/outPriceTax: không âm, hợp lý
+                        - vatRate/statusSale: giá trị hợp lệ (theo business)
+                        - description: có/không có đều được
+
+                        {field_spec_str}  # <--- Phần mới: Field Intelligence đầy đủ
+
+                        Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+                        - name: ngắn gọn, rõ ràng
+                        - description: chi tiết mục đích
+                        - type: Positive / Negative / Validation / Edge / Security
+                        - expected_status: mã HTTP chính xác
+                        - modified_request: chỉ ghi đè field thay đổi (body và headers)
+                        - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+                        Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
+                        """
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
                             batch_testcases = generate_advanced_testcases_with_ai(
-                                request_info=request_info, response_info=response_info, api_key=api_key, model=model, extra_prompt=enhanced_prompt)
+                                request_info=request_info,
+                                response_info=response_info,
+                                api_key=api_key,
+                                model=model,
+                                extra_prompt=enhanced_prompt,
+                                field_intelligence=st.session_state.get(
+                                    "field_intelligence")  # Thêm field intelligence
+                            )
                             if batch_testcases and isinstance(batch_testcases, list):
                                 all_testcases.extend(batch_testcases)
                                 st.success(
@@ -999,9 +1385,8 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                             "Không sinh được testcase nào từ tất cả batch.")
 
             with col_config:
-                st.markdown("#### Lựa chọn Model AI")
                 st.selectbox(
-                    "Model AI",
+                    "Model AI đã chọn",
                     ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
                      "Gemini 3 Flash Preview", "GPT-4o"],
                     key="ai_model_display",

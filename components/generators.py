@@ -317,57 +317,116 @@ def generate_postman_test_from_ai_case(ai_testcase, actual_response_json=None):
     return "\n".join(lines)
 
 
+# Trong generators.py - hàm generate_advanced_testcases_with_ai
+
+# Thêm tham số field_intelligence
 def generate_advanced_testcases_with_ai(
     request_info,
     response_info,
     api_key,
     model="gemini-3-pro-preview",
-    extra_prompt=""
+    extra_prompt="",
+    field_intelligence=None  # Thêm tham số mới
 ):
     """
-    Sinh testcase bằng AI, hỗ trợ extra_prompt từ Swagger để tăng cường chất lượng
+    Sinh testcase bằng AI, sử dụng field_intelligence để cải thiện chất lượng
     """
     if not api_key:
         return []
 
-    # Prompt cơ bản
+    # Xây dựng field spec từ field_intelligence
+    field_spec_str = ""
+    if field_intelligence:
+        field_spec_str = "=== FIELD SPECIFICATION (cho AI test generation) ===\n\n"
+
+        # Nhóm fields theo category
+        request_fields = {k: v for k, v in field_intelligence.items()
+                          if not k.startswith(("response", "data.", "result."))}
+        response_fields = {k: v for k, v in field_intelligence.items()
+                           if k.startswith(("response", "data.", "result."))}
+
+        if request_fields:
+            field_spec_str += "REQUEST FIELDS:\n"
+            field_spec_str += "----------------\n"
+            for path, spec in request_fields.items():
+                field_spec_str += f"• {path}:\n"
+                field_spec_str += f"  Type: {spec.get('type', 'unknown')}\n"
+                field_spec_str += f"  Required: {'YES' if spec.get('required') else 'NO'}\n"
+                if spec.get('format'):
+                    field_spec_str += f"  Format: {spec['format']}\n"
+                if spec.get('enum'):
+                    field_spec_str += f"  Allowed Values: {spec['enum']}\n"
+                if spec.get('min') is not None or spec.get('max') is not None:
+                    range_str = []
+                    if spec.get('min') is not None:
+                        range_str.append(f"min={spec['min']}")
+                    if spec.get('max') is not None:
+                        range_str.append(f"max={spec['max']}")
+                    field_spec_str += f"  Range: {', '.join(range_str)}\n"
+                if spec.get('description'):
+                    field_spec_str += f"  Business Meaning: {spec['description']}\n"
+                if spec.get('ai_hint'):
+                    field_spec_str += f"  AI Hint/Rule: {spec['ai_hint']}\n"
+                field_spec_str += "\n"
+
+        if response_fields:
+            field_spec_str += "\nRESPONSE FIELDS (for validation):\n"
+            field_spec_str += "---------------------------------\n"
+            for path, spec in response_fields.items():
+                field_spec_str += f"• {path}:\n"
+                field_spec_str += f"  Type: {spec.get('type', 'unknown')}\n"
+                if spec.get('example'):
+                    field_spec_str += f"  Example: {spec['example']}\n"
+                if spec.get('description'):
+                    field_spec_str += f"  Meaning: {spec['description']}\n"
+                if spec.get('ai_hint'):
+                    field_spec_str += f"  Validation Rule: {spec['ai_hint']}\n"
+                field_spec_str += "\n"
+
+        field_spec_str += "=== END FIELD SPECIFICATION ===\n\n"
+
+    # Prompt với field intelligence
     prompt = f"""
 Bạn là chuyên gia QA API chuyên tạo testcase chất lượng cao.
 
-REQUEST mẫu:
+{field_spec_str if field_spec_str else ''}
+
+ENDPOINT:
 - Method: {request_info['method']}
 - URL: {request_info['url']}
-- Headers: {json.dumps(request_info['headers'], indent=2, ensure_ascii=False)}
-- Body: {request_info['body_raw'] if request_info['body_raw'] else 'None'}
+- Headers: {json.dumps(request_info['headers'], indent=2, ensure_ascii=False) if request_info['headers'] else 'None'}
 
-RESPONSE mẫu (happy path):
-{json.dumps(response_info['response_json'], indent=4, ensure_ascii=False)}
+REQUEST MẪU (Happy Path):
+{request_info['body_raw'] if request_info['body_raw'] else 'No body'}
 
-Status thành công: {response_info['status_code']}
+RESPONSE MẪU (Success - Status {response_info['status_code']}):
+{json.dumps(response_info['response_json'], indent=4, ensure_ascii=False) if response_info.get('response_json') else 'No response sample'}
 
 {extra_prompt}
 
-Hãy sinh đúng 18-22 testcase đa dạng:
-- Positive cases
-- Negative cases (400, 401, 422, 404, 500...)
-- Validation (required, type, length, format, min/max, enum)
-- Boundary, special chars, emoji, null, empty
-- Security attempts (nếu có trường nhạy cảm)
-- Missing optional fields
+YÊU CẦU SINH TESTCASES:
+1. DỰA TRÊN FIELD SPECIFICATION Ở TRÊN để tạo testcases chính xác
+2. Positive cases: Tuân thủ tất cả rules (required, format, enum, range)
+3. Negative cases: Vi phạm TỪNG rule một cách riêng biệt
+4. Validation tests: Kiểm tra từng constraint
+5. Edge cases: Boundary values, special characters
+6. Business logic tests: Dựa trên business meaning của fields
 
-TRẢ VỀ DUY NHẤT MỘT JSON ARRAY HỢP LỆ, KHÔNG CÓ TEXT NÀO KHÁC:
+QUAN TRỌNG: Đối với các field có AI Hint/Rule, hãy tạo testcases cụ thể cho từng rule đó.
 
+TRẢ VỀ DUY NHẤT MỘT JSON ARRAY:
 [
   {{
-    "name": "Tên ngắn gọn",
-    "description": "Mô tả ngắn gọn hành vi",
+    "name": "TC01_Positive_ValidRequest",
+    "description": "Mô tả ngắn",
     "type": "Positive/Negative/Validation/Edge/Security",
     "expected_status": 200,
-    "modified_request": {{"body": {{...}}, "headers": {{...}}}} hoặc null,
+    "modified_request": {{"body": {{...}}, "headers": {{...}}}},
     "expected_body": {{...}} hoặc null
   }}
 ]
 """
+    # ... phần còn lại của hàm giữ nguyên
 
     try:
         if "gemini" in model.lower():
