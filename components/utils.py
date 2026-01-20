@@ -459,3 +459,95 @@ def get_schema_info_for_field(swagger_data, method, url, field_name):
         "max": field_schema.get('maximum') or field_schema.get('maxLength'),
         "description": field_schema.get('description', '')
     }
+
+
+def detect_swagger_for_endpoint(url, method, swagger_files=None):
+    """
+    Tìm Swagger file phù hợp với endpoint và method
+    """
+    if swagger_files is None or not swagger_files:
+        print("DEBUG: Không có swagger_files hoặc swagger_files rỗng")
+        return None, None
+
+    parsed_url = urlparse(url)
+    endpoint_path = parsed_url.path
+    base_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
+
+    print(f"\n{'='*60}")
+    print(f"SWAGGER DETECTION DEBUG")
+    print(f"{'='*60}")
+    print(f"Endpoint: {url}")
+    print(f"Path: {endpoint_path}")
+    print(f"Method: {method}")
+    print(f"Base URL: {base_url}")
+    print(f"Number of Swagger files: {len(swagger_files)}")
+
+    # Chuẩn hóa path
+    if endpoint_path.endswith('/'):
+        endpoint_path = endpoint_path[:-1]
+
+    method_lower = method.lower()
+
+    match_found = False
+
+    # Duyệt qua tất cả Swagger files
+    for swagger_file, swagger_data in swagger_files.items():
+        print(f"\n--- Checking: {swagger_file} ---")
+
+        if 'paths' not in swagger_data:
+            print("  ❌ No 'paths' in this Swagger file")
+            continue
+
+        # Kiểm tra base URL từ servers
+        if 'servers' in swagger_data:
+            servers = swagger_data['servers']
+            print(f"  Servers in Swagger: {servers}")
+
+        paths = swagger_data['paths']
+        print(f"  Number of paths: {len(paths)}")
+
+        # Kiểm tra path trực tiếp (exact match)
+        if endpoint_path in paths:
+            print(f"  ✅ Found exact path match: {endpoint_path}")
+            if method_lower in paths[endpoint_path]:
+                print(f"  ✅ Method {method_lower} found in this path!")
+                match_found = True
+                return swagger_data, swagger_file
+            else:
+                available_methods = list(paths[endpoint_path].keys())
+                print(
+                    f"  ❌ Method mismatch. Available methods: {available_methods}")
+
+        # Kiểm tra path có parameters
+        for swagger_path in paths.keys():
+            if '{' in swagger_path:
+                # Chuyển path pattern thành regex
+                # Ví dụ: /users/{id} -> /users/[^/]+
+                pattern = re.sub(r'\{[^}]+\}', '[^/]+', swagger_path)
+                regex_pattern = f"^{pattern}$"
+
+                if re.match(regex_pattern, endpoint_path):
+                    print(
+                        f"  ✅ Found pattern match: {swagger_path} -> {endpoint_path}")
+                    if method_lower in paths[swagger_path]:
+                        print(
+                            f"  ✅ Method {method_lower} found in this pattern!")
+                        match_found = True
+                        return swagger_data, swagger_file
+                    else:
+                        available_methods = list(paths[swagger_path].keys())
+                        print(
+                            f"  ❌ Method mismatch. Available methods: {available_methods}")
+
+    if not match_found:
+        print(f"\n❌ No Swagger match found for: {endpoint_path} ({method})")
+
+        # Hiển thị một số paths mẫu từ Swagger files để so sánh
+        print("\nSample paths from Swagger files:")
+        for swagger_file, swagger_data in swagger_files.items():
+            if 'paths' in swagger_data:
+                paths = list(swagger_data['paths'].keys())[:5]
+                print(f"  {swagger_file}: {paths}")
+
+    print(f"{'='*60}\n")
+    return None, None

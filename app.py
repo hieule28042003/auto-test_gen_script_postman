@@ -1,8 +1,11 @@
+from components.utils import detect_swagger_for_endpoint
+import glob
 import io
 import os
 import subprocess as sp
 import tempfile
 import time
+
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -124,7 +127,9 @@ defaults = {
     "html_report_content": None,
     "actual_responses_temp_path": None,  # Mới: lưu đường dẫn file actual tạm
     "show_field_intelligence": False,  # Toggle hiển thị phần Field Intelligence
-    "field_intelligence": {}
+    "field_intelligence": {},
+    "swagger_files": {},  # Thêm dòng này để lưu Swagger files
+    "detect_swagger_for_endpoint": None  # Thêm dòng này
 }
 
 for key, value in defaults.items():
@@ -134,8 +139,52 @@ for key, value in defaults.items():
         else:
             st.session_state[key] = value
 
+# ====================== LOAD SWAGGER FILES ======================
+# Thêm đoạn này sau khi khởi tạo session state
+
+
+def load_swagger_files():
+    """Load tất cả Swagger files từ thư mục"""
+    swagger_dir = "swagger_files"
+    swagger_files = {}
+
+    if os.path.exists(swagger_dir):
+        for file_path in glob.glob(os.path.join(swagger_dir, "*.json")):
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    swagger_data = json.load(f)
+                    file_name = os.path.basename(file_path)
+                    swagger_files[file_name] = swagger_data
+
+                    # Debug structure
+                    print(f"✅ Đã load Swagger file: {file_name}")
+                    if 'paths' in swagger_data:
+                        print(f"  - Có {len(swagger_data['paths'])} paths")
+                        # In ra 5 paths đầu tiên
+                        for i, path in enumerate(list(swagger_data['paths'].keys())[:5]):
+                            print(f"  - Path {i+1}: {path}")
+                    else:
+                        print(f"  - KHÔNG có paths!")
+
+            except Exception as e:
+                print(f"❌ Lỗi khi load {file_path}: {e}")
+
+    return swagger_files
+
+
+# Load Swagger files nếu chưa có
+if not st.session_state.swagger_files:
+    st.session_state.swagger_files = load_swagger_files()
+    print(f"Loaded {len(st.session_state.swagger_files)} Swagger files")
+for file, data in st.session_state.swagger_files.items():
+    print(f"- {file}: {len(data.get('paths', {}))} paths")
+# Import hàm detect từ utils
+
+# Lưu hàm vào session state (dưới dạng lambda để truyền swagger_files)
+st.session_state.detect_swagger_for_endpoint = lambda url, method: detect_swagger_for_endpoint(
+    url, method, st.session_state.swagger_files
+)
 # ====================== KHỞI TẠO SESSION STATE AN TOÀN ======================
-# [Phần này giữ nguyên]
 st.set_page_config(
     page_title="API Testcase → Postman Script Generator",
     layout="wide",
@@ -657,42 +706,45 @@ with main_container:
                                             "ai_hint", "")
 
                                 st.session_state.field_intelligence = merged_fields
-                                st.success(
-                                    "Đã parse và merge fields từ body/schema (bạn có thể chỉnh mô tả ở phần 3.5 nếu bật toggle)")
-                            # Detect Swagger (giữ nguyên logic)
+                            #     st.success(
+                            #         "Đã parse và merge fields từ body/schema (bạn có thể chỉnh mô tả ở phần 3.5 nếu bật toggle)")
+                            # # Detect Swagger (giữ nguyên logic)
                             url_for_detect = st.session_state.editor["url"]
                             method_for_detect = st.session_state.editor["method"].upper(
                             )
                             # Trong phần send request, kiểm tra Swagger detection
                             if url_for_detect and url_for_detect.strip():
+                                # Debug: hiển thị thông tin endpoint
+                                parsed_url = urlparse(url_for_detect)
+                                endpoint_path = parsed_url.path
+                                # st.info(
+                                #     f"Debug - Đang tìm Swagger cho: {endpoint_path} ({method_for_detect})")
+
+                                # In ra tất cả paths từ Swagger files để debug
+                                # with st.expander("🔍 Debug Swagger Paths", expanded=False):
+                                #     st.write(
+                                #         "### Các paths có trong Swagger files:")
+                                #     for swagger_file, swagger_data in st.session_state.swagger_files.items():
+                                #         if 'paths' in swagger_data:
+                                #             st.write(
+                                #                 f"**File: {swagger_file}**")
+                                #             paths = list(swagger_data['paths'].keys())[
+                                #                 :20]  # Hiển thị 20 paths đầu
+                                #             for path in paths:
+                                #                 st.write(f"- {path}")
+                                #             if len(swagger_data['paths']) > 20:
+                                #                 st.write(
+                                #                     f"... và {len(swagger_data['paths']) - 20} paths khác")
+
                                 swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
-                                    url_for_detect, method_for_detect)
+                                    url_for_detect, method_for_detect
+                                )
+
                                 if swagger_data:
                                     st.session_state.swagger_data = swagger_data
                                     st.session_state.swagger_file = swagger_file
                                     st.success(
                                         f"Đã detect Swagger thành công từ file: **{swagger_file}**")
-
-                                    # Debug Swagger
-                                    with st.expander("🔍 Debug Swagger Data", expanded=False):
-                                        st.write("Swagger có paths:",
-                                                 'paths' in swagger_data)
-                                        if 'paths' in swagger_data:
-                                            st.write("Số paths:", len(
-                                                swagger_data['paths']))
-                                            # Tìm path khớp
-                                            path = urlparse(
-                                                url_for_detect).path
-                                            if path in swagger_data['paths']:
-                                                st.write(
-                                                    f"Path '{path}' tìm thấy trong Swagger")
-                                                st.json(
-                                                    swagger_data['paths'][path], expanded=False)
-                                            else:
-                                                st.write(
-                                                    f"Path '{path}' KHÔNG tìm thấy trong Swagger")
-                                                st.write("Available paths:", list(
-                                                    swagger_data['paths'].keys())[:10])
                                 else:
                                     st.session_state.swagger_data = None
                                     st.session_state.swagger_file = None
