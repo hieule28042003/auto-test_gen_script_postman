@@ -33,6 +33,245 @@ from components.ui import render_dynamic_config, render_assertion_ui, render_hea
 import sys
 
 
+# Hàm dự đoán số testcase cải tiến
+
+def predict_testcase_count(field_intelligence, request_info=None, response_info=None, has_swagger=False):
+    """Dự đoán số testcase có thể sinh dựa trên nhiều yếu tố - ĐÃ TỐI ƯU"""
+
+    base_testcases = 0
+    detailed_breakdown = {}
+
+    # 1. BASE TESTCASES (luôn có)
+    base_testcases += 3  # Positive basic, 404, schema validation
+    detailed_breakdown["Base Cases"] = 3
+
+    # 2. FIELD INTELLIGENCE BASED
+    field_based_cases = 0
+    if field_intelligence:
+        request_fields = {}
+        for path, data in field_intelligence.items():
+            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                request_fields[path] = data
+
+        if request_fields:
+            field_details = {
+                "required_fields": [],
+                "enum_fields": [],
+                "min_max_fields": [],
+                "format_fields": [],
+                "validation_fields": []
+            }
+
+            for path, data in request_fields.items():
+                # Required fields
+                if data.get('required', False):
+                    field_details["required_fields"].append(path)
+                    field_based_cases += 1  # Missing required
+
+                # Enum fields
+                if data.get('enum') and len(data['enum']) > 0:
+                    field_details["enum_fields"].append(path)
+                    field_based_cases += 2  # Invalid enum + Empty
+
+                # Min/Max fields
+                if data.get('min') is not None or data.get('max') is not None:
+                    field_details["min_max_fields"].append(path)
+                    field_based_cases += 2  # Below min + Above max
+
+                # Format fields
+                if data.get('format'):
+                    field_details["format_fields"].append(path)
+                    field_based_cases += 1  # Invalid format
+
+                # AI Hint - chỉ thêm nếu có rule đặc biệt
+                if data.get('ai_hint') and data['ai_hint'].strip():
+                    if any(keyword in data['ai_hint'].lower() for keyword in
+                           ['unique', 'duplicate', 'pattern', 'regex', 'must', 'required']):
+                        field_details["validation_fields"].append(path)
+                        field_based_cases += 1
+
+            # Testcase tổng hợp chỉ khi có nhiều fields
+            if len(request_fields) >= 3:
+                field_based_cases += 1  # Multiple validation
+
+            # Giới hạn: tối đa 3 testcases/field
+            max_field_cases = len(request_fields) * 3
+            field_based_cases = min(field_based_cases, max_field_cases)
+
+            detailed_breakdown["Field Intelligence"] = field_based_cases
+            detailed_breakdown["field_details"] = field_details
+
+    base_testcases += field_based_cases
+
+    # 3. HEADER BASED TESTCASES - CHỈ TẬP TRUNG VÀO AUTH HEADERS
+    header_cases = 0
+    header_details = []
+
+    if request_info and 'headers' in request_info:
+        headers = request_info['headers']
+
+        if headers:
+            # CHỈ QUAN TÂM ĐẾN AUTH/TOKEN HEADERS
+            auth_header_patterns = {
+                'authorization': ['Missing', 'Invalid format', 'Expired', 'Invalid token'],
+                'token': ['Missing', 'Invalid', 'Expired'],
+                'api-key': ['Missing', 'Invalid'],
+                'bearer': ['Missing', 'Invalid format', 'Expired']
+            }
+
+            # Tìm các auth headers trong request
+            auth_headers_found = []
+            for header_key in headers.keys():
+                lower_key = header_key.lower()
+
+                for pattern in auth_header_patterns.keys():
+                    if pattern in lower_key:
+                        auth_headers_found.append({
+                            'header': header_key,
+                            'pattern': pattern
+                        })
+                        break
+
+            # CHỈ sinh testcases cho auth headers
+            for auth_info in auth_headers_found[:2]:  # Tối đa 2 auth headers
+                pattern = auth_info['pattern']
+                header_key = auth_info['header']
+
+                cases = auth_header_patterns.get(
+                    pattern, ['Missing', 'Invalid'])
+                header_cases += len(cases)
+
+                header_details.append({
+                    'header': header_key,
+                    'type': 'Authentication',
+                    'cases': cases,
+                    'count': len(cases)
+                })
+
+            # Nếu không có auth headers, thêm 1 testcase chung cho headers
+            if len(auth_headers_found) == 0 and len(headers) > 0:
+                header_cases += 1  # Missing headers chung
+                header_details.append({
+                    'header': 'General Headers',
+                    'type': 'General',
+                    'cases': ['Missing all'],
+                    'count': 1
+                })
+
+            # GIỚI HẠN: Tối đa 8 testcases cho headers
+            header_cases = min(header_cases, 8)
+
+    base_testcases += header_cases
+    if header_cases > 0:
+        detailed_breakdown["Header Cases"] = header_cases
+        detailed_breakdown["header_details"] = header_details
+
+    # 4. METHOD SPECIFIC CASES
+    method_cases = 0
+    if request_info and 'method' in request_info:
+        method = request_info['method'].upper()
+        method_specific = {
+            'GET': ['Invalid query params', 'Pagination'],
+            'POST': ['Duplicate creation', 'Large payload'],
+            'PUT': ['Non-existent ID'],
+            'PATCH': ['Invalid patch format'],
+            'DELETE': ['Non-existent ID']
+        }
+
+        if method in method_specific:
+            method_cases = len(method_specific[method])
+            detailed_breakdown["Method Specific"] = {
+                'method': method,
+                'cases': method_specific[method],
+                'count': method_cases
+            }
+
+    base_testcases += method_cases
+
+    # 5. SECURITY CASES - CHỈ CẦN CƠ BẢN
+    security_cases = 3  # SQLi, XSS, Rate limit
+    detailed_breakdown["Security Cases"] = security_cases
+    base_testcases += security_cases
+
+    # 6. BUSINESS LOGIC CASES
+    business_cases = 0
+    if field_intelligence:
+        # Chỉ thêm nếu có business rule rõ ràng
+        has_business_rule = False
+
+        for data in field_intelligence.values():
+            desc = data.get('description', '').lower()
+            ai_hint = data.get('ai_hint', '').lower()
+
+            # Kiểm tra business rule trong description hoặc ai_hint
+            business_keywords = ['unique', 'duplicate', 'trùng lặp', 'không được trùng', 'không trùng', 'duy nhất',
+                                 'hạn mức', 'giới hạn', 'maximum', 'minimum',
+                                 'định dạng', 'pattern', 'regex', 'format',
+                                 'bắt buộc', 'required', 'phải có']
+
+            if any(keyword in desc for keyword in business_keywords) or \
+               any(keyword in ai_hint for keyword in business_keywords):
+                has_business_rule = True
+                break
+
+        if has_business_rule:
+            business_cases = 2  # 2 testcases cho business rule
+            detailed_breakdown["Business Logic"] = business_cases
+
+    base_testcases += business_cases
+
+    # 7. SWAGGER BASED (nếu có)
+    if has_swagger:
+        swagger_cases = 2  # Schema validation, parameter types
+        detailed_breakdown["Swagger Based"] = swagger_cases
+        base_testcases += swagger_cases
+
+    # 8. RESPONSE BASED
+    response_cases = 0
+    if response_info and 'response_json' in response_info:
+        response = response_info['response_json']
+        if isinstance(response, dict):
+            response_cases = 2  # Error response, schema validation
+
+            # Thêm pagination test nếu có
+            if any(key in str(response).lower() for key in ['page', 'pagination', 'limit', 'offset']):
+                response_cases += 1
+
+            detailed_breakdown["Response Based"] = response_cases
+
+    base_testcases += response_cases
+
+    # 9. EDGE CASES - CHỈ CẦN CƠ BẢN
+    edge_cases = 2  # Unicode, large data
+    detailed_breakdown["Edge Cases"] = edge_cases
+    base_testcases += edge_cases
+
+    # TÍNH TOÁN TỔNG VÀ ĐIỀU CHỈNH
+    # Dựa trên số lượng fields để điều chỉnh hợp lý
+    if field_intelligence:
+        request_field_count = sum(1 for path in field_intelligence.keys()
+                                  if not any(prefix in path.lower() for prefix
+                                             in ["response", "data.", "result.", "items.", "error"]))
+
+        # Công thức điều chỉnh dựa trên số fields
+        if request_field_count <= 5:
+            # Ít fields: giữ nguyên
+            total = base_testcases
+        elif request_field_count <= 10:
+            # Trung bình: giảm 20%
+            total = int(base_testcases * 0.8)
+        else:
+            # Nhiều fields: giảm 40%
+            total = int(base_testcases * 0.6)
+    else:
+        total = base_testcases
+
+    # Giới hạn cuối cùng
+    total = min(max(10, total), 40)  # Giới hạn 10-40 testcases
+
+    return int(total), detailed_breakdown
+
+
 def normalize_headers(headers):
     """
     Chuẩn hóa headers nhưng GIỮ NGUYÊN TẤT CẢ
@@ -1111,10 +1350,11 @@ with main_container:
             if show_field_intelligence:
                 st.info("""
                 **📝 Cách sử dụng Field Intelligence:**
-                1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
-                2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
+                1. **Ý nghĩa của trường**: Mô tả business ý nghĩa của field (ví dụ: "Tên của khách hàng")
+                2. **Quy tắc validate cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số,không được trùng")
+                3. **Tập hợp các giá trị cho phép**: Dành cho các trường cho phép các giá trị cố định (ví dụ : "true,false")
                 
-                **🤖 Trợ giúp từ AI:**
+                **Trợ giúp từ AI:**
                 - ✅ **BẬT**: AI được phép đoán thêm testcase dựa trên kinh nghiệm
                 - ❌ **TẮT**: AI chỉ sinh testcase theo đúng mô tả của bạn, không tự đoán
                 
@@ -1478,23 +1718,442 @@ with main_container:
 
             with col_gen:
                 st.markdown("#### Chọn chiến lược sinh testcase")
+
+                # Hàm dự đoán số testcase cải tiến (bao gồm headers, security, edge cases)
+                def predict_testcase_count(field_intelligence, request_info=None, response_info=None, has_swagger=False):
+                    """Dự đoán số testcase có thể sinh dựa trên nhiều yếu tố"""
+
+                    base_testcases = 0
+                    detailed_breakdown = {}
+
+                    # 1. BASE TESTCASES (luôn có)
+                    base_testcases += 5  # Positive basic, 404, 500, timeout, schema validation
+                    detailed_breakdown["Base Cases"] = 5
+
+                    # 2. FIELD INTELLIGENCE BASED
+                    field_based_cases = 0
+                    if field_intelligence:
+                        request_fields = {}
+                        for path, data in field_intelligence.items():
+                            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                                request_fields[path] = data
+
+                        field_details = {
+                            "required_fields": [],
+                            "enum_fields": [],
+                            "min_max_fields": [],
+                            "format_fields": [],
+                            "validation_fields": []
+                        }
+
+                        for path, data in request_fields.items():
+                            # Required fields
+                            if data.get('required', False):
+                                field_details["required_fields"].append(path)
+                                field_based_cases += 2  # Present + Missing
+
+                            # Enum fields
+                            if data.get('enum') and len(data['enum']) > 0:
+                                field_details["enum_fields"].append(path)
+                                field_based_cases += 3  # Valid enum + Invalid enum + Empty
+
+                            # Min/Max fields
+                            if data.get('min') is not None or data.get('max') is not None:
+                                field_details["min_max_fields"].append(path)
+                                field_based_cases += 3  # Below min + Above max + Boundary
+
+                            # Format fields
+                            if data.get('format'):
+                                field_details["format_fields"].append(path)
+                                field_based_cases += 2  # Valid format + Invalid format
+
+                            # Các validation khác từ AI Hint
+                            if data.get('ai_hint'):
+                                field_details["validation_fields"].append(path)
+                                field_based_cases += 2  # Extra validation từ hint
+
+                        # Edge cases từ multiple fields
+                        if len(request_fields) >= 2:
+                            field_based_cases += 3  # Multiple missing, conflicting values
+
+                        if field_based_cases > 0:
+                            detailed_breakdown["Field Intelligence"] = field_based_cases
+                            detailed_breakdown["field_details"] = field_details
+
+                    base_testcases += field_based_cases
+
+                    # 3. HEADER CASES - CHỈ TEST AUTH HEADERS QUAN TRỌNG
+                    header_cases = 0
+                    header_details = []
+
+                    if request_info and 'headers' in request_info:
+                        headers = request_info['headers']
+
+                        # DEBUG: In ra số headers
+                        print(f"📊 DEBUG: Có {len(headers)} headers")
+
+                        # CHỈ QUAN TÂM ĐẾN AUTH HEADERS
+                        auth_patterns = {
+                            'authorization': ['Missing', 'Invalid format', 'Expired'],
+                            'token': ['Missing', 'Invalid', 'Expired'],
+                            'bearer': ['Missing', 'Invalid format'],
+                            'api-key': ['Missing', 'Invalid'],
+                            'jwt': ['Missing', 'Invalid']
+                        }
+
+                        # Tìm auth headers
+                        auth_headers_found = []
+                        for header_key in headers.keys():
+                            lower_key = header_key.lower()
+
+                            # CHỈ kiểm tra auth patterns
+                            for auth_pattern in auth_patterns.keys():
+                                if auth_pattern in lower_key:
+                                    auth_headers_found.append({
+                                        'header': header_key,
+                                        'pattern': auth_pattern
+                                    })
+                                    break
+
+                        print(
+                            f"📊 DEBUG: Tìm thấy {len(auth_headers_found)} auth headers")
+
+                        # CHỈ test tối đa 1 auth header
+                        if auth_headers_found:
+                            # Lấy cái đầu tiên
+                            auth_info = auth_headers_found[0]
+                            auth_header = auth_info['header']
+                            pattern = auth_info['pattern']
+
+                            # CHỈ 3-4 testcases cho auth
+                            cases = auth_patterns.get(
+                                pattern, ['Missing', 'Invalid'])
+                            header_cases = len(cases)
+
+                            header_details.append({
+                                'header': auth_header,
+                                'type': 'Authentication',
+                                'cases': cases,
+                                'count': header_cases
+                            })
+
+                            print(
+                                f"📊 DEBUG: Sinh {header_cases} testcases cho header '{auth_header}'")
+                        else:
+                            # Không có auth header → 1 testcase chung
+                            header_cases = 1
+                            header_details.append({
+                                'header': 'General Headers',
+                                'type': 'General',
+                                'cases': ['Missing authentication'],
+                                'count': 1
+                            })
+                            print(
+                                "📊 DEBUG: Không có auth header, sinh 1 testcase chung")
+
+                        # GIỚI HẠN CỨNG: Tối đa 4 testcases cho headers
+                        header_cases = min(header_cases, 4)
+
+                    base_testcases += header_cases
+                    if header_cases > 0:
+                        detailed_breakdown["Header Cases"] = header_cases
+                        detailed_breakdown["header_details"] = header_details
+
+                    # 4. METHOD SPECIFIC CASES
+                    method_cases = 0
+                    if request_info and 'method' in request_info:
+                        method = request_info['method'].upper()
+                        method_specific = {
+                            'GET': ['Invalid query params', 'Pagination', 'Filtering', 'Sorting'],
+                            'POST': ['Duplicate creation', 'Partial update', 'Large payload'],
+                            'PUT': ['Partial update', 'Non-existent ID', 'Concurrent update'],
+                            'PATCH': ['Invalid patch format', 'Conflicting patches'],
+                            'DELETE': ['Non-existent ID', 'Already deleted', 'Cascade delete']
+                        }
+
+                        if method in method_specific:
+                            method_cases += len(method_specific[method])
+                            detailed_breakdown["Method Specific"] = {
+                                'method': method,
+                                'cases': method_specific[method],
+                                'count': len(method_specific[method])
+                            }
+
+                    base_testcases += method_cases
+
+                    # 5. SECURITY CASES
+                    # SQLi, XSS, CSRF, IDOR, Rate limit, etc.
+                    security_cases = 8
+                    detailed_breakdown["Security Cases"] = security_cases
+                    base_testcases += security_cases
+
+                    # 6. BUSINESS LOGIC CASES (từ description)
+                    business_cases = 0
+                    if field_intelligence:
+                        unique_descriptions = set()
+                        for data in field_intelligence.values():
+                            if data.get('description'):
+                                desc = data['description'].lower()
+                                # Phát hiện business logic từ description
+                                if any(word in desc for word in ['unique', 'duplicate', 'trùng']):
+                                    business_cases += 2
+                                if any(word in desc for word in ['maximum', 'minimum', 'limit']):
+                                    business_cases += 2
+                                if any(word in desc for word in ['format', 'pattern', 'regex']):
+                                    business_cases += 2
+
+                        # Thêm case cho business rule phổ biến
+                        business_cases += 3  # State transition, dependency, workflow
+
+                        if business_cases > 0:
+                            detailed_breakdown["Business Logic"] = business_cases
+                        base_testcases += business_cases
+
+                    # 7. SWAGGER BASED (nếu có)
+                    if has_swagger:
+                        # Schema validation, parameter types, etc.
+                        swagger_cases = 5
+                        detailed_breakdown["Swagger Based"] = swagger_cases
+                        base_testcases += swagger_cases
+
+                    # 8. RESPONSE BASED
+                    if response_info and 'response_json' in response_info:
+                        response = response_info['response_json']
+                        if isinstance(response, dict):
+                            # Phân tích response structure
+                            response_cases = 3  # Empty response, error response, partial response
+                            if 'data' in response:
+                                response_cases += 2  # Data validation
+                            if 'pagination' in str(response).lower():
+                                response_cases += 3  # Pagination cases
+
+                            if response_cases > 0:
+                                detailed_breakdown["Response Based"] = response_cases
+                            base_testcases += response_cases
+
+                    # 9. EDGE CASES
+                    # Unicode, large data, special chars, timezone, etc.
+                    edge_cases = 6
+                    detailed_breakdown["Edge Cases"] = edge_cases
+                    base_testcases += edge_cases
+
+                    # Điều chỉnh tổng số
+                    total = min(max(15, base_testcases),
+                                100)  # Giới hạn 15-100
+
+                    return int(total), detailed_breakdown
+
+                # Tính toán số testcase dự đoán với breakdown chi tiết
+                predicted_testcases = 25  # Mặc định
+                breakdown = {}
+
+                # Lấy thông tin request hiện tại
+                request_info_for_prediction = None
+                response_info_for_prediction = None
+
+                if 'editor' in st.session_state:
+                    request_info_for_prediction = {
+                        'method': st.session_state.editor.get("method", "GET"),
+                        'headers': st.session_state.editor.get("headers", {}),
+                        'url': st.session_state.editor.get("url", "")
+                    }
+
+                if 'curl_response_json' in st.session_state:
+                    response_info_for_prediction = {
+                        'response_json': st.session_state.get("curl_response_json", {})
+                    }
+
+                has_swagger = st.session_state.get("swagger_data") is not None
+
+                if st.session_state.get("show_field_intelligence") and st.session_state.get("field_intelligence_edited"):
+                    predicted_testcases, breakdown = predict_testcase_count(
+                        field_intelligence=st.session_state.field_intelligence_edited,
+                        request_info=request_info_for_prediction,
+                        response_info=response_info_for_prediction,
+                        has_swagger=has_swagger
+                    )
+                else:
+                    # Dự đoán khi không có Field Intelligence
+                    predicted_testcases, breakdown = predict_testcase_count(
+                        field_intelligence=None,
+                        request_info=request_info_for_prediction,
+                        response_info=response_info_for_prediction,
+                        has_swagger=has_swagger
+                    )
+
+                # Tạo options với số testcase dự đoán
+                gen_options_with_count = [
+                    f"Batch 1: Positive + Validation cơ bản (Nhanh nhất) [~{min(25, predicted_testcases)} cases]",
+                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{predicted_testcases} cases]",
+                    "Tùy chỉnh số lượng"
+                ]
+
                 gen_option = st.radio(
                     "Chọn chiến lược sinh testcase:",
-                    [
-                        "Batch 1: Positive + Validation cơ bản (Nhanh nhất)",
-                        "Toàn bộ: Bao quát đầy đủ các trường hợp",
-                        "Tùy chỉnh số lượng"
-                    ],
+                    gen_options_with_count,
                     index=1
                 )
 
                 if "Tùy chỉnh" in gen_option:
                     target_total = st.slider(
-                        "Số testcase muốn sinh", 10, 100, 25, 5)
+                        "Số testcase muốn sinh", 10, 100, predicted_testcases, 5)
+                    st.caption(
+                        f"💡 Gợi ý: Nên sinh khoảng {predicted_testcases} testcase để cover đủ")
                 else:
-                    target_total = st.session_state.get("suggested_total", 25)
+                    if "Batch 1" in gen_option:
+                        target_total = min(25, predicted_testcases)
+                        st.info(
+                            f"📦 **Batch 1 sẽ sinh:** {target_total} testcase cơ bản nhất")
+                    else:
+                        target_total = predicted_testcases
 
-                # Tìm phần code này trong Container 4 (AI Testcase Generation):
+                    # Hiển thị breakdown chi tiết
+                    with st.expander("📊 Debug testcase sẽ sinh", expanded=False):
+                        st.markdown("**Dự đoán dựa trên phân tích:**")
+
+                        # Hiển thị breakdown
+                        total_sum = 0
+                        cols = st.columns(2)
+                        col_idx = 0
+
+                        for category, count in breakdown.items():
+                            if isinstance(count, (int, float)) and category not in ["field_details", "header_details", "Method Specific"]:
+                                total_sum += count
+                                with cols[col_idx % 2]:
+                                    st.metric(category, count)
+                                col_idx += 1
+
+                        st.markdown(
+                            f"**Tổng dự đoán:** ~{predicted_testcases} testcases")
+
+                        # Hiển thị chi tiết headers
+                        if "header_details" in breakdown and breakdown["header_details"]:
+                            st.markdown("---")
+                            st.markdown("**🔐 Header testcases:**")
+                            for header_info in breakdown["header_details"]:
+                                if isinstance(header_info, dict):
+                                    header_name = header_info.get(
+                                        'header', 'Unknown')
+                                    case_count = header_info.get('count', 0)
+                                    cases = header_info.get('cases', [])
+                                    st.markdown(
+                                        f"- `{header_name}`: {case_count} cases")
+                                    if cases and len(cases) > 0:
+                                        st.caption(
+                                            f"  Types: {', '.join(cases[:3])}{'...' if len(cases) > 3 else ''}")
+
+                        # Hiển thị chi tiết fields nếu có
+                        if "field_details" in breakdown and breakdown["field_details"]:
+                            st.markdown("---")
+                            field_details = breakdown["field_details"]
+                            st.markdown("**📝 Field testcases:**")
+
+                            col_f1, col_f2 = st.columns(2)
+                            with col_f1:
+                                if field_details.get("required_fields"):
+                                    count = len(
+                                        field_details['required_fields'])
+                                    st.markdown(f"✅ Required fields: {count}")
+                                    st.caption(
+                                        f"  → {count*2} testcases (present/missing)")
+
+                                if field_details.get("enum_fields"):
+                                    count = len(field_details['enum_fields'])
+                                    st.markdown(f"📊 Enum fields: {count}")
+                                    st.caption(f"  → {count*3} testcases")
+
+                            with col_f2:
+                                if field_details.get("min_max_fields"):
+                                    count = len(
+                                        field_details['min_max_fields'])
+                                    st.markdown(f"📈 Range fields: {count}")
+                                    st.caption(f"  → {count*3} testcases")
+
+                                if field_details.get("format_fields"):
+                                    count = len(field_details['format_fields'])
+                                    st.markdown(f"🎨 Format fields: {count}")
+                                    st.caption(f"  → {count*2} testcases")
+
+                        # Hiển thị method specific
+                        if "Method Specific" in breakdown and breakdown["Method Specific"]:
+                            st.markdown("---")
+                            method_info = breakdown["Method Specific"]
+                            if isinstance(method_info, dict):
+                                method = method_info.get('method', '')
+                                count = method_info.get('count', 0)
+                                cases = method_info.get('cases', [])
+                                st.markdown(
+                                    f"**⚡ Method `{method}` specific:** {count} cases")
+                                if cases:
+                                    st.caption(
+                                        f"  Includes: {', '.join(cases)}")
+
+                        # Phân loại testcase
+                        st.markdown("---")
+                        st.markdown("**🎯 Phân loại chính:**")
+                        col_c1, col_c2, col_c3 = st.columns(3)
+                        with col_c1:
+                            st.markdown("✅ **Positive**")
+                            st.caption(
+                                "- Happy path\n- Valid data\n- Success response")
+
+                        with col_c2:
+                            st.markdown("⚠️ **Negative**")
+                            st.caption(
+                                "- Invalid data\n- Missing fields\n- Wrong headers")
+
+                        with col_c3:
+                            st.markdown("🔒 **Security/Edge**")
+                            st.caption(
+                                "- Auth/Token\n- SQLi/XSS\n- Edge cases")
+
+                    st.session_state.suggested_total = target_total
+
+                # Hiển thị mode AI đang dùng
+                use_field_intelligence = st.session_state.get(
+                    "show_field_intelligence", False)
+                ai_help_enabled = st.session_state.get("ai_help_enabled", True)
+
+                # Hiển thị thông tin ngắn gọn về dự đoán
+                if breakdown:
+                    # Đếm header cases
+                    header_count = breakdown.get("Header Cases", 0)
+                    security_count = breakdown.get("Security Cases", 0)
+                    field_count = breakdown.get("Field Intelligence", 0)
+
+                    # Tạo thông báo ngắn
+                    summary_parts = []
+                    if header_count > 0:
+                        summary_parts.append(f"{header_count} header cases")
+                    if security_count > 0:
+                        summary_parts.append(
+                            f"{security_count} security cases")
+                    if field_count > 0:
+                        summary_parts.append(f"{field_count} field cases")
+                    if breakdown.get("Edge Cases", 0) > 0:
+                        summary_parts.append(
+                            f"{breakdown['Edge Cases']} edge cases")
+
+                    # if summary_parts:
+                    #     st.caption(f"📋 Dự kiến: {', '.join(summary_parts)}")
+
+                if use_field_intelligence:
+                    request_fields_count = 0
+                    if "field_intelligence_edited" in st.session_state:
+                        for path in st.session_state.field_intelligence_edited.keys():
+                            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                                request_fields_count += 1
+
+                    # if ai_help_enabled:
+                    #     st.success(
+                    #         f"🤖 **AI Mode**: Field Intelligence + AI Help")
+                    # else:
+                    #     st.warning(
+                    #         f"🔒 **AI Mode**: Field Intelligence Only - Strict")
+                else:
+                    st.warning(
+                        "⚠️ **AI Mode**: Guessing - Sẽ cover headers, security, edge cases")
+
                 if st.button("Tạo Testcases với AI", type="primary", use_container_width=True):
                     if "curl_response" not in st.session_state:
                         st.warning(
@@ -1541,9 +2200,13 @@ with main_container:
                     else:
                         mode_info = "⚠️ **GUESSING MODE**: Không có Field Intelligence, AI phải đoán request body\n"
 
+                    # Trong phần xử lý batch:
                     if "Batch 1" in gen_option:
                         batches = [
-                            (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
+                            (target_total, "Positive cases + Validation cơ bản + Missing required fields")
+                        ]
+                        st.info(
+                            f"⏱️ **Đang sinh Batch 1:** {target_total} testcase cơ bản nhất")
                     else:
                         num_batches = max(1, (target_total - 1) // 25 + 1)
                         batches = []
@@ -1556,8 +2219,26 @@ with main_container:
                                 focus = "Negative nâng cao + Edge cases + Security + Các case sáng tạo"
                             else:
                                 focus = "Negative cases + Boundary values + Invalid formats"
+
                             batches.append((size, focus))
                             remaining -= size
+
+                        # Hiển thị kế hoạch batch
+                        with st.expander("📋 Kế hoạch sinh testcase", expanded=False):
+                            st.markdown(
+                                f"**Tổng cộng:** {target_total} testcase trong {len(batches)} batch")
+                            for i, (size, focus) in enumerate(batches):
+                                batch_num = i + 1
+                                if batch_num == 1:
+                                    batch_name = "Batch 1: Positive & Basic"
+                                elif batch_num == len(batches):
+                                    batch_name = f"Batch {batch_num}: Advanced & Edge"
+                                else:
+                                    batch_name = f"Batch {batch_num}: Negative & Validation"
+
+                                st.markdown(
+                                    f"**{batch_name}:** {size} testcase")
+                                st.caption(f"  Focus: {focus}")
 
                     # Lấy API key và model
                     selected_model_name = st.session_state.get(
@@ -1593,13 +2274,13 @@ with main_container:
 
                         # Xây dựng enhanced_prompt theo luồng nghiệp vụ
                         enhanced_prompt = f"""
-        {mode_info}
-        Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-        Endpoint: {request_info['method'].upper()} {request_info['url']}
-        Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-        Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-        Tập trung batch này vào: {focus}
-        """
+            {mode_info}
+            Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+            Endpoint: {request_info['method'].upper()} {request_info['url']}
+            Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+            Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+            Tập trung batch này vào: {focus}
+            """
 
                         # Nếu có Field Intelligence, thêm vào prompt
                         if use_field_intelligence and request_fields:
@@ -1671,16 +2352,16 @@ with main_container:
 
                         # Thêm phần còn lại của prompt
                         enhanced_prompt += f"""
-        Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-        - name: ngắn gọn, rõ ràng
-        - description: chi tiết mục đích
-        - type: Positive / Negative / Validation / Edge / Security
-        - expected_status: mã HTTP chính xác
-        - modified_request: chỉ ghi đè field thay đổi (body và headers)
-        - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+            Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+            - name: ngắn gọn, rõ ràng
+            - description: chi tiết mục đích
+            - type: Positive / Negative / Validation / Edge / Security
+            - expected_status: mã HTTP chính xác
+            - modified_request: chỉ ghi đè field thay đổi (body và headers)
+            - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
 
-        {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế!"}
-        """
+            {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế!"}
+            """
 
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
                             # Gọi AI với đúng tham số
@@ -1713,6 +2394,18 @@ with main_container:
                         st.success(
                             f"🎉 HOÀN TẤT! Tổng cộng sinh được **{len(all_testcases)} testcase** chất lượng cao, bao quát đầy đủ!")
                         st.balloons()
+
+                        # So sánh với dự đoán
+                        predicted_vs_actual = ""
+                        if predicted_testcases > 0:
+                            diff = len(all_testcases) - predicted_testcases
+                            if diff > 5:
+                                predicted_vs_actual = f" (dự đoán: {predicted_testcases}, thực tế: {len(all_testcases)}, +{diff} cases)"
+                            elif diff < -5:
+                                predicted_vs_actual = f" (dự đoán: {predicted_testcases}, thực tế: {len(all_testcases)}, {diff} cases)"
+
+                        st.caption(
+                            f"📊 Kết quả: {len(all_testcases)} testcases{predicted_vs_actual}")
                     else:
                         st.error(
                             "Không sinh được testcase nào từ tất cả batch.")
@@ -1726,23 +2419,6 @@ with main_container:
                     disabled=True
                 )
         st.markdown("---")
-        # Container 5: Generated Testcases List
-        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
-            with st.container():
-                st.subheader(
-                    f"Generated Testcases ({len(st.session_state.generated_testcases)} cases)")
-
-                # Thêm indicator về mode
-                mode_indicator = ""
-                if st.session_state.get("show_field_intelligence"):
-                    if st.session_state.get("ai_help_enabled"):
-                        mode_indicator = " (Field Intelligence + AI Help)"
-                    else:
-                        mode_indicator = " (Field Intelligence Only - Strict Mode)"
-                else:
-                    mode_indicator = " (AI Guessing Mode)"
-
-                st.caption(f"Mode: {mode_indicator}")
         if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
             with st.container():
                 st.subheader(
