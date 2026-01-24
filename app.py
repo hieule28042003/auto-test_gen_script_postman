@@ -239,7 +239,9 @@ defaults = {
     "show_field_intelligence": False,  # Toggle hiển thị phần Field Intelligence
     "field_intelligence": {},
     "swagger_files": {},  # Thêm dòng này để lưu Swagger files
-    "detect_swagger_for_endpoint": None  # Thêm dòng này
+    "detect_swagger_for_endpoint": None,  # Thêm dòng này
+    "ai_help_enabled": True,
+    "field_intelligence_edited": {}
 }
 
 for key, value in defaults.items():
@@ -346,14 +348,8 @@ with st.sidebar:
                 else:
                     st.session_state[key] = defaults[key]
         st.rerun()
-# ====================== HEADER CHÍNH ======================
-# st.title("🚀 API Test Automation Tool")
-# st.markdown("""
-# <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px; margin-bottom: 30px;">
-#     <h3 style="color: white; margin: 0;">📊 Excel → 🔗 cURL → 🤖 AI Testcases → 🧪 Postman → 📈 Report</h3>
-#     <p style="color: white; opacity: 0.9; margin: 5px 0 0 0;">Automated API testing workflow with AI-powered test generation</p>
-# </div>
-# """, unsafe_allow_html=True)
+
+
 # ====================== CONTAINER CHÍNH ======================
 main_container = st.container()
 with main_container:
@@ -635,8 +631,12 @@ with main_container:
                         "method": "GET", "url": "", "query_params": {}, "headers": {}, "body_type": "none",
                         "body_formdata": {}, "body_urlencoded": {}, "body_raw": ""
                     }
-                    keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response", "curl_response_json",
-                                     "response_status_code", "generated_testcases", "last_collection_json"]
+                    keys_to_reset = [
+                        "assertions_curl", "selected_status_curl", "curl_response",
+                        "curl_response_json", "response_status_code", "generated_testcases",
+                        "last_collection_json", "show_field_intelligence", "ai_help_enabled",  # <-- THÊM 2 KEY NÀY
+                        "field_intelligence", "field_intelligence_edited"  # <-- VÀ 2 KEY NÀY
+                    ]
                     for key in keys_to_reset:
                         if key in st.session_state:
                             del st.session_state[key]
@@ -1082,13 +1082,12 @@ with main_container:
                     st.json(headers_dict, expanded=False)
 
         st.markdown("---")
-        # Container 3.5: Field Intelligence Editor (giữ nguyên giao diện)
+        # ==================== CONTAINER 3.5: FIELD INTELLIGENCE EDITOR ====================
         with st.container():
-            st.subheader(
-                "3.5 Mô tả field cho AI")
+            st.subheader("3.5 Mô tả field cho AI")
 
             # Toggle để bật/tắt Field Intelligence
-            col_toggle, col_info = st.columns([1, 3])
+            col_toggle, col_ai_help = st.columns([1, 1])
             with col_toggle:
                 show_field_intelligence = st.toggle(
                     "Bật Field Intelligence",
@@ -1098,15 +1097,29 @@ with main_container:
                 )
                 st.session_state.show_field_intelligence = show_field_intelligence
 
-            with col_info:
-                if show_field_intelligence:
-                    st.info("""
-                    **📝 Cách sử dụng Field Intelligence:**
-                    1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
-                    2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
-                    
-                    **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
-                    """)
+            with col_ai_help:
+                ai_help_enabled = st.toggle(
+                    "Trợ giúp từ AI",
+                    value=st.session_state.get("ai_help_enabled", True),
+                    help="AI được phép đoán thêm testcase dựa trên kinh nghiệm của nó",
+                    # Chỉ bật được khi Field Intelligence đang bật
+                    disabled=not show_field_intelligence
+                )
+                st.session_state.ai_help_enabled = ai_help_enabled
+
+            # Thông tin hướng dẫn
+            if show_field_intelligence:
+                st.info("""
+                **📝 Cách sử dụng Field Intelligence:**
+                1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
+                2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
+                
+                **🤖 Trợ giúp từ AI:**
+                - ✅ **BẬT**: AI được phép đoán thêm testcase dựa trên kinh nghiệm
+                - ❌ **TẮT**: AI chỉ sinh testcase theo đúng mô tả của bạn, không tự đoán
+                
+                **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
+                """)
 
             if show_field_intelligence:
                 # Kiểm tra và tạo field_intelligence nếu chưa có
@@ -1374,18 +1387,35 @@ with main_container:
                             st.rerun()
                     except Exception as e:
                         st.error(f"Lỗi khi đọc file config: {e}")
-                st.markdown("---")
-        # Container 4: AI Testcase Generation
+            st.markdown("---")
+        # ==================== CONTAINER 4: AI TESTCASE GENERATION ====================
         with st.container():
             st.markdown("### 4️⃣ AI Testcase Generation")
 
             # Swagger detection info
-            if st.session_state.get("swagger_data"):
-                st.success(
-                    f"🟢 **Swagger detected:** {st.session_state.get('swagger_file', 'Unknown')}")
+            # if st.session_state.get("swagger_data"):
+            #     st.success(
+            #         f"🟢 **Swagger detected:** {st.session_state.get('swagger_file', 'Unknown')}")
+            # else:
+            #     st.info(
+            #         "🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+
+            # Xác định mode AI
+            use_field_intelligence = st.session_state.get(
+                "show_field_intelligence", False)
+            ai_help_enabled = st.session_state.get("ai_help_enabled", True)
+
+            # Hiển thị thông báo mode
+            if use_field_intelligence:
+                if ai_help_enabled:
+                    st.success(
+                        "🤖 **Mode: Field Intelligence + AI Help** - AI dùng mô tả của bạn và được đoán thêm")
+                else:
+                    st.warning(
+                        "🔒 **Mode: Field Intelligence Only** - AI CHỈ dùng mô tả của bạn, không đoán thêm")
             else:
                 st.info(
-                    "🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+                    "🔍 **Mode: AI Guessing** - Không có Field Intelligence, AI phải đoán request body")
 
             # Generation options
             col_gen, col_config = st.columns([2, 1])
@@ -1436,50 +1466,25 @@ with main_container:
                         "response_json": st.session_state.curl_response_json
                     }
 
-                    # TỰ ĐỘNG xây dựng field spec từ field_intelligence_edited
-                    field_spec_str = ""
-                    if "field_intelligence_edited" in st.session_state and st.session_state.field_intelligence_edited:
+                    # Xác định Field Intelligence sử dụng
+                    request_fields = None
+                    if use_field_intelligence and "field_intelligence_edited" in st.session_state:
                         # Chỉ lấy request fields (bỏ response fields)
                         request_fields = {}
                         for path, data in st.session_state.field_intelligence_edited.items():
                             if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
                                 request_fields[path] = data
 
-                        if request_fields:
-                            field_spec_str = "=== FIELD INTELLIGENCE (từ phần 3.5) ===\n"
-                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
+                    # Xây dựng thông báo mode
+                    mode_info = ""
+                    if use_field_intelligence:
+                        if ai_help_enabled:
+                            mode_info = "✅ **AI HELP ENABLED**: Sử dụng Field Intelligence + AI có thể đoán thêm\n"
+                        else:
+                            mode_info = "🚫 **STRICT MODE**: CHỈ dùng Field Intelligence, KHÔNG đoán thêm\n"
+                    else:
+                        mode_info = "⚠️ **GUESSING MODE**: Không có Field Intelligence, AI phải đoán request body\n"
 
-                            for path, data in request_fields.items():
-                                field_spec_str += f"• {path}:\n"
-                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
-                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
-                                if data.get('format'):
-                                    field_spec_str += f"  Format: {data['format']}\n"
-                                if data.get('enum'):
-                                    field_spec_str += f"  Enum: {data['enum']}\n"
-                                if data.get('min') is not None:
-                                    field_spec_str += f"  Min: {data['min']}\n"
-                                if data.get('max') is not None:
-                                    field_spec_str += f"  Max: {data['max']}\n"
-                                if data.get('example'):
-                                    field_spec_str += f"  Example: {data['example']}\n"
-                                if data.get('description'):
-                                    field_spec_str += f"  Description: {data['description']}\n"
-                                if data.get('ai_hint'):
-                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
-                                field_spec_str += "\n"
-
-                            field_spec_str += "Rules từ Field Intelligence:\n"
-                            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-                            field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
-                            field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
-                            field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
-                            field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
-
-                            st.info(
-                                f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence (đã chỉnh sửa)")
-
-                    # Phần còn lại giữ nguyên
                     if "Batch 1" in gen_option:
                         batches = [
                             (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
@@ -1530,47 +1535,119 @@ with main_container:
                         st.markdown(
                             f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
 
-                        # Thêm vào enhanced_prompt
+                        # Xây dựng enhanced_prompt theo luồng nghiệp vụ
                         enhanced_prompt = f"""
-                Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-                Endpoint: {request_info['method'].upper()} {request_info['url']}
-                Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-                Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-                Tập trung batch này vào: {focus}
-                Ưu tiên cao cho các validation thực tế:
-                - code: không trùng, không rỗng, không ký tự đặc biệt
-                - name: không rỗng, không chỉ khoảng trắng
-                - percentage/amount/outPriceTax: không âm, hợp lý
-                - vatRate/statusSale: giá trị hợp lệ (theo business)
-                - description: có/không có đều được
+        {mode_info}
+        Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+        Endpoint: {request_info['method'].upper()} {request_info['url']}
+        Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+        Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+        Tập trung batch này vào: {focus}
+        """
 
-                {field_spec_str}  # <--- Phần Field Intelligence
+                        # Nếu có Field Intelligence, thêm vào prompt
+                        if use_field_intelligence and request_fields:
+                            field_spec_str = "=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP) ===\n"
+                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
 
-                Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-                - name: ngắn gọn, rõ ràng
-                - description: chi tiết mục đích
-                - type: Positive / Negative / Validation / Edge / Security
-                - expected_status: mã HTTP chính xác
-                - modified_request: chỉ ghi đè field thay đổi (body và headers)
-                - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
-                Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
-                """
+                            for path, data in request_fields.items():
+                                field_spec_str += f"• {path}:\n"
+                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
+                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
+                                if data.get('format'):
+                                    field_spec_str += f"  Format: {data['format']}\n"
+                                if data.get('enum'):
+                                    field_spec_str += f"  Enum: {data['enum']}\n"
+                                if data.get('min') is not None:
+                                    field_spec_str += f"  Min: {data['min']}\n"
+                                if data.get('max') is not None:
+                                    field_spec_str += f"  Max: {data['max']}\n"
+                                if data.get('example'):
+                                    field_spec_str += f"  Example: {data['example']}\n"
+                                if data.get('description'):
+                                    field_spec_str += f"  Description: {data['description']}\n"
+                                if data.get('ai_hint'):
+                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
+                                field_spec_str += "\n"
+
+                            # Thêm hướng dẫn theo mode
+                            if ai_help_enabled:
+                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI BẬT):\n"
+                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
+                                field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
+                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
+                                field_spec_str += "- **AI có thể đoán thêm các testcase dựa trên kinh nghiệm của mình**\n"
+                                field_spec_str += "- AI có thể đề xuất các trường hợp edge case không có trong mô tả\n"
+                            else:
+                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI TẮT):\n"
+                                field_spec_str += "- **CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG ĐOÁN**\n"
+                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
+                                field_spec_str += "- Negative cases must violate exactly ONE constraint from the descriptions\n"
+                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
+                                field_spec_str += "- **KHÔNG tự ý thêm testcase không có trong mô tả**\n"
+                                field_spec_str += "- **KHÔNG đoán thêm fields hoặc validation rules**\n"
+
+                            field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
+
+                            enhanced_prompt += field_spec_str
+                            st.info(
+                                f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence")
+                        elif not use_field_intelligence:
+                            # Không có Field Intelligence - AI phải đoán
+                            enhanced_prompt += "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
+                            enhanced_prompt += "⚠️ **AI MUST GUESS request body structure based on:**\n"
+                            enhanced_prompt += "1. Sample request body (if available)\n"
+                            enhanced_prompt += "2. Sample response structure\n"
+                            enhanced_prompt += "3. Common API patterns and your experience\n\n"
+
+                            enhanced_prompt += "HƯỚNG DẪN CHO AI (GUESSING MODE):\n"
+                            enhanced_prompt += "- Analyze the sample request/response to infer field structure\n"
+                            enhanced_prompt += "- Guess possible fields in request body based on response\n"
+                            enhanced_prompt += "- Propose testcases based on common API validations\n"
+                            enhanced_prompt += "- Focus on required fields, data types, and format validations\n"
+                            enhanced_prompt += "- **You MUST guess since no field information is provided**\n"
+                            enhanced_prompt += "=== END NO FIELD INFO ===\n\n"
+
+                            st.warning(
+                                "⚠️ Không có Field Intelligence - AI sẽ phải đoán request body")
+
+                        # Thêm phần còn lại của prompt
+                        enhanced_prompt += f"""
+        Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+        - name: ngắn gọn, rõ ràng
+        - description: chi tiết mục đích
+        - type: Positive / Negative / Validation / Edge / Security
+        - expected_status: mã HTTP chính xác
+        - modified_request: chỉ ghi đè field thay đổi (body và headers)
+        - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+
+        {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế!"}
+        """
 
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
-                            # Gọi AI với field_intelligence
+                            # Gọi AI với đúng tham số
                             batch_testcases = generate_advanced_testcases_with_ai(
                                 request_info=request_info,
                                 response_info=response_info,
                                 api_key=api_key,
                                 model=model,
                                 extra_prompt=enhanced_prompt,
-                                field_intelligence=request_fields if 'request_fields' in locals(
-                                ) and request_fields else None
+                                field_intelligence=request_fields if use_field_intelligence and request_fields else None,
+                                # Strict mode khi Field Intelligence ON + AI Help OFF
+                                strict_mode=(
+                                    use_field_intelligence and not ai_help_enabled)
                             )
                             if batch_testcases and isinstance(batch_testcases, list):
                                 all_testcases.extend(batch_testcases)
                                 st.success(
                                     f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
+
+                                # Debug info về strict mode
+                                if use_field_intelligence and not ai_help_enabled and batch_testcases:
+                                    st.info(
+                                        f"🔒 Strict mode: Đã lọc {len(batch_testcases)} testcase chỉ dùng mô tả của bạn")
                             else:
                                 st.error(
                                     f"Batch {batch_idx + 1} không sinh được testcase nào")
@@ -1584,18 +1661,32 @@ with main_container:
                         st.error(
                             "Không sinh được testcase nào từ tất cả batch.")
 
-                    with col_config:
-                        st.selectbox(
-                            "Model AI đã chọn",
-                            ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
-                                "Gemini 3 Flash Preview", "GPT-4o"],
-                            key="ai_model_display",
-                            disabled=True
-                        )
-            # st.caption(
-            #     f"Selected: {st.session_state.get('ai_model_select', 'Gemini 2.5 Pro')}")
+            with col_config:
+                st.selectbox(
+                    "Model AI đã chọn",
+                    ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
+                        "Gemini 3 Flash Preview", "GPT-4o"],
+                    key="ai_model_display",
+                    disabled=True
+                )
         st.markdown("---")
         # Container 5: Generated Testcases List
+        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
+            with st.container():
+                st.subheader(
+                    f"Generated Testcases ({len(st.session_state.generated_testcases)} cases)")
+
+                # Thêm indicator về mode
+                mode_indicator = ""
+                if st.session_state.get("show_field_intelligence"):
+                    if st.session_state.get("ai_help_enabled"):
+                        mode_indicator = " (Field Intelligence + AI Help)"
+                    else:
+                        mode_indicator = " (Field Intelligence Only - Strict Mode)"
+                else:
+                    mode_indicator = " (AI Guessing Mode)"
+
+                st.caption(f"Mode: {mode_indicator}")
         if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
             with st.container():
                 st.subheader(
@@ -1688,13 +1779,13 @@ with main_container:
                         expected_json = json.dumps(
                             expected_responses, indent=2, ensure_ascii=False)
                         expected_filename = f"expected_responses_{collection['info']['name']}.json"
-                        st.download_button(
-                            label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
-                            data=expected_json,
-                            file_name=expected_filename,
-                            mime="application/json",
-                            use_container_width=True
-                        )
+                        # st.download_button(
+                        #     label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
+                        #     data=expected_json,
+                        #     file_name=expected_filename,
+                        #     mime="application/json",
+                        #     use_container_width=True
+                        # )
 
                         endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
                             "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
