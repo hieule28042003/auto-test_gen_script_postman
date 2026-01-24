@@ -1232,21 +1232,23 @@ with main_container:
                                         "Path": st.column_config.TextColumn("Tên trường", disabled=True),
                                         "type": st.column_config.TextColumn("Kiểu dữ liệu", disabled=True),
                                         "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
-                                        "format": st.column_config.TextColumn("Định dạng"),
+                                        # "format": st.column_config.TextColumn("Định dạng"),
                                         "enum": st.column_config.TextColumn("Tập hợp các giá trị cho phép"),
                                         "min": st.column_config.NumberColumn("Min"),
                                         "max": st.column_config.NumberColumn("Max"),
                                         "example": st.column_config.TextColumn("Ví dụ"),
                                         "description": st.column_config.TextColumn(
-                                            "Mô tả ý nghĩa",
-                                            help="Mô tả ý nghĩa business của field"
+                                            "Ý nghĩa của trường",
+                                            help="Mô tả ý nghĩa nghiệp vụ của trường này"
                                         ),
                                         "ai_hint": st.column_config.TextColumn(
-                                            "Mô tả cho AI",
+                                            "Quy tắc validate cho AI",
                                             help="Rule, constraint, validation cho AI"
                                         )
                                     },
-                                    column_order=["Path", "type", "required", "format", "enum",
+                                    # column_order=["Path", "type", "required", "format", "enum",
+                                    #               "min", "max", "example", "description", "ai_hint"],
+                                    column_order=["Path", "type", "required",  "enum",
                                                   "min", "max", "example", "description", "ai_hint"],
                                     num_rows="fixed",
                                     use_container_width=True,
@@ -1256,30 +1258,84 @@ with main_container:
 
                                 # Nút để lưu thay đổi (chỉ khi người dùng muốn)
                                 col_save, col_reset = st.columns(2)
+                                # Thêm import nếu chưa có
                                 with col_save:
-                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True):
-                                        # Cập nhật session state khi người dùng bấm lưu
-                                        for _, row in edited_request_df.iterrows():
-                                            path = row["Path"]
-                                            if path in st.session_state.field_intelligence_edited:
-                                                # Parse enum từ string về list
-                                                enum_str = str(row["enum"]) if pd.notna(
-                                                    row["enum"]) else ""
-                                                enum_list = [
-                                                    e.strip() for e in enum_str.split(",") if e.strip()]
+                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True,
+                                                 key="save_request_fields"):
+                                        updated_count = 0
+                                        errors = []
 
-                                                st.session_state.field_intelligence_edited[path].update({
-                                                    "required": bool(row["required"]),
-                                                    "format": str(row["format"]) if pd.notna(row["format"]) else "",
-                                                    "enum": enum_list,
-                                                    "min": row["min"] if pd.notna(row["min"]) else None,
-                                                    "max": row["max"] if pd.notna(row["max"]) else None,
-                                                    "description": str(row["description"]) if pd.notna(row["description"]) else "",
-                                                    "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
-                                                })
-                                        st.success(
-                                            "✅ Đã lưu thay đổi request fields")
-                                        st.rerun()
+                                        try:
+                                            for _, row in edited_request_df.iterrows():
+                                                path = row["Path"]
+                                                if path in st.session_state.field_intelligence_edited:
+                                                    # Parse enum từ string về list
+                                                    enum_str = str(row["enum"]) if pd.notna(
+                                                        row["enum"]) else ""
+                                                    enum_list = [
+                                                        e.strip() for e in enum_str.split(",") if e.strip()]
+
+                                                    # Validate min/max nếu có
+                                                    min_val = row["min"] if pd.notna(
+                                                        row["min"]) else None
+                                                    max_val = row["max"] if pd.notna(
+                                                        row["max"]) else None
+                                                    if min_val is not None and max_val is not None and min_val > max_val:
+                                                        errors.append(
+                                                            f"{path}: Min ({min_val}) > Max ({max_val})")
+                                                        continue
+
+                                                    st.session_state.field_intelligence_edited[path].update({
+                                                        "required": bool(row["required"]),
+                                                        "format": str(row["format"]) if pd.notna(row["format"]) else "",
+                                                        "enum": enum_list,
+                                                        "min": min_val,
+                                                        "max": max_val,
+                                                        "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                        "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                                    })
+                                                    updated_count += 1
+
+                                            # Hiển thị kết quả
+                                            if errors:
+                                                error_msg = f"❌ Lỗi: {'; '.join(errors)}"
+                                                st.session_state.last_save_status = {
+                                                    "type": "error",
+                                                    "message": error_msg,
+                                                    "time": time.time()
+                                                }
+                                                st.rerun()
+                                            else:
+                                                success_msg = f"✅ Đã lưu {updated_count} request fields"
+                                                st.session_state.last_save_status = {
+                                                    "type": "success",
+                                                    "message": success_msg,
+                                                    "time": time.time()
+                                                }
+                                                st.rerun()
+
+                                        except Exception as e:
+                                            st.session_state.last_save_status = {
+                                                "type": "error",
+                                                "message": f"❌ Lỗi hệ thống: {str(e)}",
+                                                "time": time.time()
+                                            }
+                                            st.rerun()
+
+                                # HIỂN THỊ THÔNG BÁO SAU KHI RERUN
+                                # Thêm phần này sau nút lưu (cùng cấp với with col_save:)
+
+                                if "last_save_status" in st.session_state:
+                                    status = st.session_state.last_save_status
+                                    # Hiển thị trong 3 giây
+                                    if time.time() - status["time"] < 3:
+                                        if status["type"] == "success":
+                                            st.success(status["message"])
+                                        else:
+                                            st.error(status["message"])
+                                    else:
+                                        # Tự động xóa sau 3 giây
+                                        del st.session_state.last_save_status
 
                                 with col_reset:
                                     if st.button("↩️ Hoàn tác Request Fields", type="secondary", use_container_width=True):
@@ -1306,15 +1362,15 @@ with main_container:
                                 edited_response_df = st.data_editor(
                                     response_df,
                                     column_config={
-                                        "Path": st.column_config.TextColumn("Field Path", disabled=True),
-                                        "type": st.column_config.TextColumn("Type", disabled=True),
-                                        "example": st.column_config.TextColumn("Example Value", disabled=True),
+                                        "Path": st.column_config.TextColumn("Tên trường", disabled=True),
+                                        "type": st.column_config.TextColumn("Loại", disabled=True),
+                                        "example": st.column_config.TextColumn("Ví dụ", disabled=True),
                                         "description": st.column_config.TextColumn(
-                                            "Response Field Meaning",
+                                            "Ý nghĩa của trường",
                                             help="Ý nghĩa của field trong response"
                                         ),
                                         "ai_hint": st.column_config.TextColumn(
-                                            "AI Validation Rule",
+                                            "Quy tắc validate cho AI",
                                             help="Rule để validate response field"
                                         )
                                     },
@@ -1368,25 +1424,25 @@ with main_container:
                     st.info("Bật toggle và send request để phân tích fields.")
 
                 # Phần upload field config (tùy chọn)
-                uploaded_field_config = st.file_uploader(
-                    "📁 Upload Field Intelligence Config (JSON) - Tùy chọn",
-                    type=["json"],
-                    help="Upload file config field intelligence đã lưu trước đó",
-                    key="field_config_uploader"
-                )
+                # uploaded_field_config = st.file_uploader(
+                #     "📁 Upload Field Intelligence Config (JSON) - Tùy chọn",
+                #     type=["json"],
+                #     help="Upload file config field intelligence đã lưu trước đó",
+                #     key="field_config_uploader"
+                # )
 
-                if uploaded_field_config:
-                    try:
-                        field_config = json.loads(uploaded_field_config.read())
-                        if "fields" in field_config:
-                            st.session_state.field_intelligence = field_config["fields"]
-                            st.session_state.field_intelligence_edited = field_config["fields"].copy(
-                            )
-                            st.success(
-                                f"Đã load {len(field_config['fields'])} fields từ config file")
-                            st.rerun()
-                    except Exception as e:
-                        st.error(f"Lỗi khi đọc file config: {e}")
+                # if uploaded_field_config:
+                #     try:
+                #         field_config = json.loads(uploaded_field_config.read())
+                #         if "fields" in field_config:
+                #             st.session_state.field_intelligence = field_config["fields"]
+                #             st.session_state.field_intelligence_edited = field_config["fields"].copy(
+                #             )
+                #             st.success(
+                #                 f"Đã load {len(field_config['fields'])} fields từ config file")
+                #             st.rerun()
+                #     except Exception as e:
+                #         st.error(f"Lỗi khi đọc file config: {e}")
             st.markdown("---")
         # ==================== CONTAINER 4: AI TESTCASE GENERATION ====================
         with st.container():
