@@ -1275,7 +1275,7 @@ with main_container:
 
                 # Response metrics
                 response = st.session_state.curl_response
-                col1, col2, col3, col4 = st.columns(4)
+                col1, col2, col3 = st.columns(3)
                 with col1:
                     status_color = "green" if 200 <= response.status_code < 300 else "orange" if 300 <= response.status_code < 400 else "red"
                     st.markdown(f"""
@@ -1296,10 +1296,10 @@ with main_container:
                     size = len(response.content) if response.content else 0
                     st.metric("Response Size", f"{size:,} bytes")
 
-                with col4:
-                    content_type = response.headers.get(
-                        'content-type', 'unknown').split(';')[0]
-                    st.metric("Content Type", content_type)
+                # with col4:
+                #     content_type = response.headers.get(
+                #         'content-type', 'unknown').split(';')[0]
+                #     st.metric("Content Type", content_type)
 
                 # Response body tabs
                 resp_tabs = st.tabs(
@@ -2329,8 +2329,8 @@ with main_container:
                             field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
 
                             enhanced_prompt += field_spec_str
-                            st.info(
-                                f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence")
+                            # st.info(
+                            #     f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence")
                         elif not use_field_intelligence:
                             # Không có Field Intelligence - AI phải đoán
                             enhanced_prompt += "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
@@ -3350,8 +3350,8 @@ with main_container:
                             actual_testcases = actual_responses_data["testcases"]
                             original_testcases = st.session_state.generated_testcases
 
-                            st.info(
-                                f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
+                            # st.info(
+                            #     f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
 
                             # Tạo collection mới với test script thực tế
                             healed_items = []
@@ -3413,8 +3413,8 @@ with main_container:
 
                                 # 3. NẾU KHÔNG CÓ HEADERS TRONG AI COLLECTION, DÙNG TỪ EDITOR (fallback)
                                 if not request_headers_list:
-                                    st.warning(
-                                        f"Testcase {idx+1}: Không có headers trong AI collection, dùng từ editor")
+                                    # st.warning(
+                                    #     f"Testcase {idx+1}: Không có headers trong AI collection, dùng từ editor")
                                     editor_headers = st.session_state.editor.get(
                                         "headers", {})
                                     for k, v in editor_headers.items():
@@ -3991,52 +3991,52 @@ with main_container:
                             avg_headers = total_headers / \
                                 len(healed_items) if healed_items else 0
 
-                            col_stat1, col_stat2, col_stat3 = st.columns(3)
+                            col_stat1, col_stat3 = st.columns(2)
                             with col_stat1:
                                 st.metric("Total Requests", len(healed_items))
-                            with col_stat2:
-                                st.metric("Total Headers", total_headers)
+                            # with col_stat2:
+                            #     st.metric("Total Headers", total_headers)
                             with col_stat3:
                                 st.metric("Avg Headers/Req",
                                           f"{avg_headers:.1f}")
 
                             # Hiển thị sample headers
-                            with st.expander("🔍 Xem mẫu headers từ AI collection", expanded=True):
-                                if healed_items:
-                                    sample_item = healed_items[0]
-                                    sample_headers = sample_item["request"]["header"]
+                            # with st.expander("🔍 Xem mẫu headers từ AI collection", expanded=True):
+                            #     if healed_items:
+                            #         sample_item = healed_items[0]
+                            #         sample_headers = sample_item["request"]["header"]
 
-                                    st.write(
-                                        f"**Sample Request: {sample_item['name']}**")
-                                    st.write(
-                                        f"**Total Headers: {len(sample_headers)}**")
+                            #         st.write(
+                            #             f"**Sample Request: {sample_item['name']}**")
+                            #         st.write(
+                            #             f"**Total Headers: {len(sample_headers)}**")
 
-                                    # Tạo bảng hiển thị headers
-                                    headers_table = []
-                                    # Hiển thị 15 headers đầu
-                                    for i, h in enumerate(sample_headers[:15]):
-                                        key = h.get("key", "")
-                                        value = h.get("value", "")
-                                        if len(value) > 50:
-                                            value_display = value[:47] + "..."
-                                        else:
-                                            value_display = value
+                            #         # Tạo bảng hiển thị headers
+                            #         headers_table = []
+                            #         # Hiển thị 15 headers đầu
+                            #         for i, h in enumerate(sample_headers[:15]):
+                            #             key = h.get("key", "")
+                            #             value = h.get("value", "")
+                            #             if len(value) > 50:
+                            #                 value_display = value[:47] + "..."
+                            #             else:
+                            #                 value_display = value
 
-                                        headers_table.append({
-                                            "#": i+1,
-                                            "Header": key,
-                                            "Value": value_display,
-                                            "Source": "AI Collection"
-                                        })
+                            #             headers_table.append({
+                            #                 "#": i+1,
+                            #                 "Header": key,
+                            #                 "Value": value_display,
+                            #                 "Source": "AI Collection"
+                            #             })
 
-                                    st.table(headers_table)
+                            #         st.table(headers_table)
 
-                                    if len(sample_headers) > 15:
-                                        st.info(
-                                            f"... và {len(sample_headers) - 15} headers khác")
+                            #         if len(sample_headers) > 15:
+                            #             st.info(
+                            #                 f"... và {len(sample_headers) - 15} headers khác")
 
                             # ==================== 6. DOWNLOAD BUTTONS ====================
-                            col_dl1, col_dl2, col_dl3 = st.columns(3)
+                            col_dl1 = st.columns(1)[0]
 
                             with col_dl1:
                                 file_name = f"{collection_name}.json"
@@ -4048,94 +4048,94 @@ with main_container:
                                     use_container_width=True
                                 )
 
-                            with col_dl2:
-                                # Download header validation script
-                                header_validation_script = """// Header Validation Script for AI Collection Headers
-            // This ensures all headers from AI collection are preserved
+            #                 with col_dl2:
+            #                     # Download header validation script
+            #                     header_validation_script = """// Header Validation Script for AI Collection Headers
+            # // This ensures all headers from AI collection are preserved
 
-            // Global pre-request: Log all headers
-            pm.test("All AI Collection Headers Present", function () {
-                const expectedHeaders = pm.collectionVariables.get("expected_headers") || [];
-                const requestHeaders = pm.request.headers.toObject();
-                
-                console.log("=== HEADER VALIDATION ===");
-                console.log(`Expected ${expectedHeaders.length} headers from AI collection`);
-                console.log(`Actual ${Object.keys(requestHeaders).length} headers in request`);
-                
-                // Check each expected header
-                expectedHeaders.forEach(headerKey => {
-                    const headerValue = pm.request.headers.get(headerKey);
-                    pm.expect(headerValue, `Missing AI collection header: ${headerKey}`).to.not.be.undefined;
-                    console.log(`✓ ${headerKey}: ${headerValue ? (headerValue.length > 50 ? headerValue.substring(0, 47) + "..." : headerValue) : "NULL"}`);
-                });
-                
-                console.log("=== ALL HEADERS PRESERVED ===");
-            });
+            # // Global pre-request: Log all headers
+            # pm.test("All AI Collection Headers Present", function () {
+            #     const expectedHeaders = pm.collectionVariables.get("expected_headers") || [];
+            #     const requestHeaders = pm.request.headers.toObject();
 
-            // Specific header checks for your API
-            pm.test("Special Headers from AI Collection", function () {
-                // Check for Web-Version
-                const webVersion = pm.request.headers.get("Web-Version");
-                pm.expect(webVersion, "Web-Version header missing").to.not.be.undefined;
-                
-                // Check for X-DEVICE-ID
-                const deviceId = pm.request.headers.get("X-DEVICE-ID");
-                pm.expect(deviceId, "X-DEVICE-ID header missing").to.not.be.undefined;
-                
-                // Check for Platform
-                const platform = pm.request.headers.get("Platform");
-                pm.expect(platform, "Platform header missing").to.not.be.undefined;
-                
-                console.log("✓ Special headers verified: Web-Version, X-DEVICE-ID, Platform");
-            });
-            """
+            #     console.log("=== HEADER VALIDATION ===");
+            #     console.log(`Expected ${expectedHeaders.length} headers from AI collection`);
+            #     console.log(`Actual ${Object.keys(requestHeaders).length} headers in request`);
 
-                                st.download_button(
-                                    label="🔐 Tải Header Validation",
-                                    data=header_validation_script,
-                                    file_name="header_validation_ai_collection.js",
-                                    mime="text/javascript",
-                                    use_container_width=True
-                                )
+            #     // Check each expected header
+            #     expectedHeaders.forEach(headerKey => {
+            #         const headerValue = pm.request.headers.get(headerKey);
+            #         pm.expect(headerValue, `Missing AI collection header: ${headerKey}`).to.not.be.undefined;
+            #         console.log(`✓ ${headerKey}: ${headerValue ? (headerValue.length > 50 ? headerValue.substring(0, 47) + "..." : headerValue) : "NULL"}`);
+            #     });
 
-                            with col_dl3:
-                                # Download summary report
-                                summary = {
-                                    "healed_collection": collection_name,
-                                    "original_testcases": len(original_testcases),
-                                    "healed_testcases": len(healed_items),
-                                    "success_count": actual_responses_data['success_count'],
-                                    "failure_count": actual_responses_data['failure_count'],
-                                    "success_rate": f"{actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%",
-                                    "run_timestamp": actual_responses_data['run_timestamp'],
-                                    "headers_source": "AI-generated collection (EXACT COPY)",
-                                    "total_headers_copied": total_headers,
-                                    "average_headers_per_request": avg_headers,
-                                    "special_headers_preserved": [
-                                        "Web-Version", "X-DEVICE-ID", "sec-ch-ua", "sec-ch-ua-mobile",
-                                        "sec-ch-ua-platform", "Platform", "Origin", "Referer",
-                                        "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site",
-                                        "Connection", "Accept", "Accept-Language", "User-Agent"
-                                    ],
-                                    "features": [
-                                        "Headers: EXACT COPY from AI-generated collection",
-                                        "No headers from HTML report or editor (unless missing)",
-                                        "All 20+ special headers preserved",
-                                        "Pre-request: Auto unique values generation",
-                                        "Test Script: Assertions + header validation",
-                                        "Status Validation: Real status codes",
-                                        "Data Validation: Response structure check"
-                                    ]
-                                }
+            #     console.log("=== ALL HEADERS PRESERVED ===");
+            # });
 
-                                st.download_button(
-                                    label="📋 Tải Detailed Summary",
-                                    data=json.dumps(
-                                        summary, indent=2, ensure_ascii=False),
-                                    file_name="heal_summary_detailed.json",
-                                    mime="application/json",
-                                    use_container_width=True
-                                )
+            # // Specific header checks for your API
+            # pm.test("Special Headers from AI Collection", function () {
+            #     // Check for Web-Version
+            #     const webVersion = pm.request.headers.get("Web-Version");
+            #     pm.expect(webVersion, "Web-Version header missing").to.not.be.undefined;
+
+            #     // Check for X-DEVICE-ID
+            #     const deviceId = pm.request.headers.get("X-DEVICE-ID");
+            #     pm.expect(deviceId, "X-DEVICE-ID header missing").to.not.be.undefined;
+
+            #     // Check for Platform
+            #     const platform = pm.request.headers.get("Platform");
+            #     pm.expect(platform, "Platform header missing").to.not.be.undefined;
+
+            #     console.log("✓ Special headers verified: Web-Version, X-DEVICE-ID, Platform");
+            # });
+            # """
+
+            #                     # st.download_button(
+            #                     #     label="🔐 Tải Header Validation",
+            #                     #     data=header_validation_script,
+            #                     #     file_name="header_validation_ai_collection.js",
+            #                     #     mime="text/javascript",
+            #                     #     use_container_width=True
+            #                     # )
+
+            #                 with col_dl3:
+            #                     # Download summary report
+            #                     summary = {
+            #                         "healed_collection": collection_name,
+            #                         "original_testcases": len(original_testcases),
+            #                         "healed_testcases": len(healed_items),
+            #                         "success_count": actual_responses_data['success_count'],
+            #                         "failure_count": actual_responses_data['failure_count'],
+            #                         "success_rate": f"{actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%",
+            #                         "run_timestamp": actual_responses_data['run_timestamp'],
+            #                         "headers_source": "AI-generated collection (EXACT COPY)",
+            #                         "total_headers_copied": total_headers,
+            #                         "average_headers_per_request": avg_headers,
+            #                         "special_headers_preserved": [
+            #                             "Web-Version", "X-DEVICE-ID", "sec-ch-ua", "sec-ch-ua-mobile",
+            #                             "sec-ch-ua-platform", "Platform", "Origin", "Referer",
+            #                             "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site",
+            #                             "Connection", "Accept", "Accept-Language", "User-Agent"
+            #                         ],
+            #                         "features": [
+            #                             "Headers: EXACT COPY from AI-generated collection",
+            #                             "No headers from HTML report or editor (unless missing)",
+            #                             "All 20+ special headers preserved",
+            #                             "Pre-request: Auto unique values generation",
+            #                             "Test Script: Assertions + header validation",
+            #                             "Status Validation: Real status codes",
+            #                             "Data Validation: Response structure check"
+            #                         ]
+            #                     }
+
+                                # st.download_button(
+                                #     label="📋 Tải Detailed Summary",
+                                #     data=json.dumps(
+                                #         summary, indent=2, ensure_ascii=False),
+                                #     file_name="heal_summary_detailed.json",
+                                #     mime="application/json",
+                                #     use_container_width=True
+                                # )
 
                             st.balloons()
 
