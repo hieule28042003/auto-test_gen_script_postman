@@ -1,8 +1,12 @@
+from components.utils import detect_swagger_for_endpoint
+import glob
 import io
 import os
 import subprocess as sp
 import tempfile
 import time
+
+from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -16,7 +20,7 @@ import json
 from urllib.parse import urlparse, parse_qs, urlencode
 from components.newman_json_parser import extract_responses_from_newman_json
 from components.self_heal import self_heal_testcases_from_newman
-from components.utils import parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
+from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
 from components.generators import (
     generate_postman_collection,
     generate_pre_request_script,
@@ -26,6 +30,140 @@ from components.generators import (
     generate_testcases_from_swagger
 )
 from components.ui import render_dynamic_config, render_assertion_ui, render_header_config
+import sys
+
+
+def decode_newman_response(response_info):
+    """
+    Decode Newman response từ nhiều định dạng khác nhau
+    """
+    if not response_info:
+        return {}
+
+    # Thử tất cả các field có thể chứa response
+    fields_to_try = ['stream', 'body', 'text', 'response']
+
+    for field in fields_to_try:
+        if field in response_info:
+            data = response_info[field]
+
+            # Case 1: String JSON
+            if isinstance(data, str) and data.strip():
+                # Clean string
+                clean_data = data.strip()
+                if clean_data and clean_data not in ['{}', '[]', '']:
+                    try:
+                        return json.loads(clean_data)
+                    except:
+                        continue
+
+            # Case 2: Dict (đã là JSON)
+            elif isinstance(data, dict):
+                return data
+
+            # Case 3: List of ints (bytes array)
+            elif isinstance(data, list) and data:
+                # Check if it's bytes array [123, 34, ...]
+                if all(isinstance(x, int) for x in data[:10]):
+                    try:
+                        # Convert to string
+                        json_str = ''.join(chr(x) for x in data)
+                        if json_str.strip().startswith('{'):
+                            return json.loads(json_str)
+                    except:
+                        continue
+
+    # Fallback: tìm trong tất cả values
+    def find_json_in_dict(d, depth=0):
+        if depth > 3:  # Giới hạn depth
+            return None
+
+        if isinstance(d, str) and d.strip():
+            clean = d.strip()
+            if clean.startswith('{') and clean.endswith('}'):
+                try:
+                    return json.loads(clean)
+                except:
+                    pass
+
+        elif isinstance(d, dict):
+            for k, v in d.items():
+                result = find_json_in_dict(v, depth + 1)
+                if result:
+                    return result
+
+        elif isinstance(d, list):
+            for item in d[:5]:  # Check first 5 items
+                result = find_json_in_dict(item, depth + 1)
+                if result:
+                    return result
+
+        return None
+
+    json_data = find_json_in_dict(response_info)
+    if json_data:
+        return json_data
+
+    return {"error": "Cannot decode response", "available_keys": list(response_info.keys())}
+
+# Sử dụng trong phần extract:
+# response_body = decode_newman_response(response_info)
+
+
+def build_actual_map_from_html(html_content):
+    soup = BeautifulSoup(html_content, 'html.parser')
+    actual_map = {}       # tc_index (0-based) → actual info
+    actual_items = []
+    request_index = -1    # tăng khi gặp request name (card-title)
+
+    for card in soup.find_all('div', class_='card'):
+        title_tag = card.find('h5', class_='card-title')
+        if not title_tag:
+            continue
+        req_name = title_tag.get_text(strip=True)
+        request_index += 1
+
+        # Lấy status từ badge
+        badge = card.find('span', class_='badge')
+        status = 200
+        if badge:
+            try:
+                status = int(badge.get_text(strip=True).strip())
+            except:
+                pass
+
+        # Lấy response body (chỉ lấy code cuối cùng trong card, thường là response)
+        code_tags = card.find_all('code', class_='prettyPrint')
+        response_body = None
+        for code in code_tags[::-1]:  # lấy từ dưới lên để ưu tiên response
+            text = code.get_text(strip=False).strip()
+            if not text:
+                continue
+            try:
+                body = json.loads(text)
+                if isinstance(body, dict) and ("message" in body or "data" in body or "status" in body):
+                    response_body = body
+                    break
+            except:
+                continue
+
+        if response_body is not None:
+            actual_map[request_index] = {
+                "status": status,
+                "body": json.dumps(response_body, ensure_ascii=False, indent=2),
+                "request_name": req_name
+            }
+            actual_items.append({
+                "index": request_index,
+                "request_name": req_name,
+                "status": status,
+                "response_body": response_body
+            })
+
+    print(
+        f"Debug: Mapped {len(actual_map)} responses for {request_index + 1} requests")
+    return actual_map, actual_items, {}  # bỏ actual_by_name vì quay về index
+
 
 REPORT_DIR = os.path.join(tempfile.gettempdir(), "streamlit_newman_reports")
 os.makedirs(REPORT_DIR, exist_ok=True)
@@ -64,7 +202,11 @@ defaults = {
     "last_fixed_collection_json": None,
     "newman_report": None,
     "html_report_content": None,
-    "actual_responses_temp_path": None  # Mới: lưu đường dẫn file actual tạm
+    "actual_responses_temp_path": None,  # Mới: lưu đường dẫn file actual tạm
+    "show_field_intelligence": False,  # Toggle hiển thị phần Field Intelligence
+    "field_intelligence": {},
+    "swagger_files": {},  # Thêm dòng này để lưu Swagger files
+    "detect_swagger_for_endpoint": None  # Thêm dòng này
 }
 
 for key, value in defaults.items():
@@ -74,1925 +216,3290 @@ for key, value in defaults.items():
         else:
             st.session_state[key] = value
 
+# ====================== LOAD SWAGGER FILES ======================
+# Thêm đoạn này sau khi khởi tạo session state
+
+
+def load_swagger_files():
+    """Load tất cả Swagger files từ thư mục"""
+    swagger_dir = "swagger_files"
+    swagger_files = {}
+
+    if os.path.exists(swagger_dir):
+        for file_path in glob.glob(os.path.join(swagger_dir, "*.json")):
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    swagger_data = json.load(f)
+                    file_name = os.path.basename(file_path)
+                    swagger_files[file_name] = swagger_data
+
+                    # Debug structure
+                    print(f"✅ Đã load Swagger file: {file_name}")
+                    if 'paths' in swagger_data:
+                        print(f"  - Có {len(swagger_data['paths'])} paths")
+                        # In ra 5 paths đầu tiên
+                        for i, path in enumerate(list(swagger_data['paths'].keys())[:5]):
+                            print(f"  - Path {i+1}: {path}")
+                    else:
+                        print(f"  - KHÔNG có paths!")
+
+            except Exception as e:
+                print(f"❌ Lỗi khi load {file_path}: {e}")
+
+    return swagger_files
+
+
+# Load Swagger files nếu chưa có
+if not st.session_state.swagger_files:
+    st.session_state.swagger_files = load_swagger_files()
+    print(f"Loaded {len(st.session_state.swagger_files)} Swagger files")
+for file, data in st.session_state.swagger_files.items():
+    print(f"- {file}: {len(data.get('paths', {}))} paths")
+# Import hàm detect từ utils
+
+# Lưu hàm vào session state (dưới dạng lambda để truyền swagger_files)
+st.session_state.detect_swagger_for_endpoint = lambda url, method: detect_swagger_for_endpoint(
+    url, method, st.session_state.swagger_files
+)
+# ====================== KHỞI TẠO SESSION STATE AN TOÀN ======================
 st.set_page_config(
-    page_title="API Testcase → Postman Script Generator", layout="wide")
-st.title("API Testcase → Postman Script Generator")
+    page_title="API Testcase → Postman Script Generator",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+# ====================== SIDEBAR: ĐIỀU HƯỚNG & CẤU HÌNH CHUNG ======================
+with st.sidebar:
+    st.markdown("## Auto generate Postman Test Scripts")
+    st.markdown("---")
 
-# ====================== TỰ ĐỘNG DETECT SERVICE TỪ SWAGGER FILES ======================
-current_dir = os.path.dirname(os.path.abspath(__file__))
-json_files = [f for f in os.listdir(current_dir) if f.lower().endswith(
-    '.json') and "collection" not in f.lower()]
-
-if json_files:
-    all_swagger = {}
-    for file in json_files:
-        try:
-            with open(os.path.join(current_dir, file), "r", encoding="utf-8") as f:
-                data = json.load(f)
-            all_swagger[file] = data
-        except Exception as e:
-            st.warning(f"Không load được {file}: {e}")
-    st.session_state.all_swagger_files = all_swagger
-else:
-    st.warning("⚠️ Không tìm thấy file Swagger JSON nào → Tool dùng AI thuần túy")
-    st.session_state.all_swagger_files = {}
-
-
-def detect_swagger_for_endpoint(url, method="GET"):
-    if not url or not st.session_state.all_swagger_files:
-        return None, None
-    parsed_url = urlparse(url)
-    url_netloc = parsed_url.netloc.lower()
-    url_path = parsed_url.path.lower()
-    url_scheme = parsed_url.scheme.lower() or "https"
-    all_swagger_items = list(st.session_state.all_swagger_files.items())
-    if len(all_swagger_items) == 1:
-        file_name, swagger = all_swagger_items[0]
-        paths = swagger.get("paths", {})
-        for swagger_path in paths.keys():
-            sp_lower = swagger_path.lower().strip("/")
-            if url_path.endswith(sp_lower) or sp_lower.endswith(url_path.strip('/')):
-                if method.lower() in paths[swagger_path]:
-                    st.info(
-                        f"🔍 Chỉ có 1 file Swagger ({file_name}) → Tự động sử dụng")
-                    return swagger, file_name
-        st.info(
-            f"🔍 Chỉ có 1 file Swagger ({file_name}) → Dùng dù path chưa match hoàn hảo")
-        return swagger, file_name
-    best_match = None
-    best_file = None
-    best_score = 0
-    for file_name, swagger in all_swagger_items:
-        paths = swagger.get("paths", {})
-        if not paths:
-            continue
-        base_hosts = set()
-        base_paths = set()
-        base_schemes = set()
-        for server in swagger.get("servers", []):
-            server_url = server.get("url", "").strip("/")
-            if server_url:
-                parsed = urlparse(
-                    server_url if "://" in server_url else "https://" + server_url)
-                if parsed.netloc:
-                    base_hosts.add(parsed.netloc.lower())
-                if parsed.path:
-                    base_paths.add(parsed.path.lower().strip("/"))
-                if parsed.scheme:
-                    base_schemes.add(parsed.scheme.lower())
-        if not base_hosts:
-            host = swagger.get("host")
-            if host:
-                base_hosts.add(host.lower())
-            base_path = swagger.get("basePath", "").lower().strip("/")
-            if base_path:
-                base_paths.add(base_path)
-            for scheme in swagger.get("schemes", ["https"]):
-                base_schemes.add(scheme.lower())
-        score = 0
-        if any(url_netloc == h or url_netloc.endswith("." + h) for h in base_hosts):
-            score += 1000
-        if url_scheme in base_schemes:
-            score += 100
-        normalized_path = url_path
-        for bp in base_paths:
-            if bp and normalized_path.startswith("/" + bp):
-                normalized_path = normalized_path[len("/" + bp):]
-                break
-        path_matched = False
-        for swagger_path in paths.keys():
-            sp = swagger_path.lower().strip("/")
-            if (normalized_path == "/" + sp or normalized_path.strip("/") == sp or normalized_path.endswith("/" + sp)):
-                score += 500
-                if method.lower() in paths[swagger_path]:
-                    score += 300
-                path_matched = True
-                break
-        if not path_matched:
-            common_segments = max(len(set(normalized_path.split(
-                "/")) & set(p.lower().strip("/").split("/"))) for p in paths.keys())
-            score += common_segments * 20
-        if score > best_score:
-            best_score = score
-            best_match = swagger
-            best_file = file_name
-    if best_match:
-        st.info(f"🔍 Đã detect service: **{best_file}** (score: {best_score})")
-        return best_match, best_file
-    else:
-        st.warning(
-            "⚠️ Không detect được service nào từ URL này dựa trên Swagger có sẵn.")
-        return None, None
-
-
-st.session_state.detect_swagger_for_endpoint = detect_swagger_for_endpoint
-
-tab1, tab2, tab3 = st.tabs(["Từ Excel", "Paste cURL", "Run & Heal Collection"])
-
-# ==================== TAB 1: TỪ EXCEL ====================
-with tab1:
-    uploaded_file = st.file_uploader(
-        "Upload file Excel testcase", type=["xlsx"])
-    if uploaded_file is None:
-        st.info("Vui lòng upload file Excel để sử dụng tab này.")
-    else:
-        df = pd.read_excel(uploaded_file)
-        df.columns = df.columns.str.strip()
-        COLUMN_MAP = {
-            "Mã trường hợp kiểm thử": "tc_id",
-            "Mục đích kiểm thử": "description",
-            "Method": "method",
-            "Endpoint": "endpoint",
-            "Headers": "headers",
-            "Body Type": "body_type",
-            "Body": "body",
-            "Code trả về mong muốn": "expected_status",
-        }
-        df = df.rename(columns=COLUMN_MAP)
-        df["expected_status"] = pd.to_numeric(
-            df["expected_status"], errors="coerce").fillna(200).astype(int)
-        st.subheader("Danh sách testcase")
-        st.dataframe(df)
-        selected_tc = st.selectbox("Chọn testcase", df["tc_id"].tolist())
-        if st.session_state.current_tc != selected_tc:
-            st.session_state.current_tc = selected_tc
-            st.session_state.response_json_excel = None
-            st.session_state.response_status_code = None
-            st.session_state.dynamic_configs = {}
-            st.session_state.header_configs = {}
-        row = df[df["tc_id"] == selected_tc].iloc[0]
-        method = row["method"]
-        endpoint = row["endpoint"]
-        expected_status_from_excel = row["expected_status"]
-        body_type = str(row.get("body_type", "")).lower()
-        headers_raw = row.get("headers")
-        body_raw = row.get("body")
-        st.subheader("Thực thi API từ Excel")
-        if st.button("Chạy API (Excel)", key="run_excel"):
-            try:
-                headers = parse_headers(headers_raw, body_type)
-                mode, body = parse_body(body_type, body_raw)
-                kwargs = {"method": method, "url": endpoint,
-                          "headers": headers, "timeout": 15}
-                if mode == "json":
-                    kwargs["json"] = body
-                elif mode == "data":
-                    kwargs["data"] = body
-                response = requests.request(**kwargs)
-                st.session_state.response_status_code = response.status_code
-                try:
-                    resp_json = response.json()
-                    st.session_state.response_json_excel = resp_json
-                except:
-                    st.session_state.response_json_excel = {
-                        "error": response.text}
-                if response.status_code != expected_status_from_excel:
-                    st.warning(
-                        f"⚠️ Mã trạng thái không khớp: nhận {response.status_code}, mong đợi {expected_status_from_excel}")
-            except Exception as e:
-                st.error(str(e))
-        if st.session_state.response_json_excel is not None:
-            st.write("**Kết quả API (Excel):**")
-            st.write("**Mã trạng thái HTTP:**",
-                     st.session_state.response_status_code)
-            st.json(st.session_state.response_json_excel)
-            render_dynamic_config(row, body_raw, body_type, selected_tc, df)
-            render_header_config(headers_raw, body_type, selected_tc, df)
-            render_assertion_ui(row, st.session_state.response_json_excel,
-                                expected_status_from_excel, prefix="excel")
-            assertions_current = st.session_state.get("assertions_excel", {})
-            if assertions_current:
-                st.subheader("📜 Postman Scripts từ Excel")
-                pre_script = generate_pre_request_script(row, st.session_state.dynamic_configs, st.session_state.header_configs,
-                                                         save_to_collection=st.session_state.save_to_collection,
-                                                         collection_var_name=st.session_state.collection_var_name)
-                st.markdown("### Pre-request Script")
-                st.code(pre_script, language="javascript")
-                test_script = generate_postman_test(
-                    assertions_current, st.session_state.get("selected_status_excel", 200))
-                st.markdown("### Test Script")
-                st.code(test_script, language="javascript")
-
-# ==================== TAB 2: PASTE cURL + GEN AI ====================
-with tab2:
-    st.subheader("Paste cURL hoặc Chỉnh sửa Thủ công")
-
-    if st.button("🗑️ Xóa dữ liệu cũ", type="primary", key="clear_editor_btn"):
-        st.session_state.editor = {
-            "method": "GET", "url": "", "query_params": {}, "headers": {}, "body_type": "none",
-            "body_formdata": {}, "body_urlencoded": {}, "body_raw": ""
-        }
-        keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response", "curl_response_json",
-                         "response_status_code", "generated_testcases", "last_collection_json"]
-        for key in keys_to_reset:
-            if key in st.session_state:
-                del st.session_state[key]
-        st.session_state.editor_version += 1
-        st.session_state.swagger_data = None
-        st.session_state.swagger_file = None
-        st.success("Đã xóa sạch editor và dữ liệu liên quan!")
-        st.rerun()
-
-    curl_input = st.text_area("## Paste cURL command vào đây (sau khi paste, ấn ra ngoài để tự động parse)",
-                              height=150, key="curl_input_area",
-                              placeholder="curl 'https://app.easypos.vn/...' -H 'Authorization: Bearer ...' ...")
-
-    if st.button("Parse cURL & Fill Editor", type="primary", key="parse_fill_btn"):
-        if curl_input.strip():
-            try:
-                parsed = parse_curl_command(curl_input)
-                base_url = parsed["url"]
-                query_params = {}
-                if "?" in parsed["url"]:
-                    base_url, query_str = parsed["url"].split("?", 1)
-                    parsed_qs = parse_qs(query_str)
-                    query_params = {k: v[0] if len(
-                        v) == 1 else v for k, v in parsed_qs.items()}
-                st.session_state.editor = {
-                    "method": parsed["method"], "url": base_url, "query_params": query_params,
-                    "headers": parsed["headers"].copy(), "body_type": parsed.get("body_type", "none")
-                }
-                if parsed.get("formdata"):
-                    st.session_state.editor["body_formdata"] = parsed["formdata"]
-                    st.session_state.editor["body_type"] = "form-data"
-                elif parsed.get("urlencoded"):
-                    st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
-                    st.session_state.editor["body_type"] = "urlencoded"
-                elif parsed.get("json") is not None:
-                    st.session_state.editor["body_raw"] = json.dumps(
-                        parsed["json"], ensure_ascii=False, indent=2)
-                    st.session_state.editor["body_type"] = "raw"
-                elif parsed.get("data"):
-                    st.session_state.editor["body_raw"] = parsed["data"]
-                    st.session_state.editor["body_type"] = "raw"
-                st.session_state.editor_version += 1
-                st.success(
-                    "Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Lỗi khi parse cURL: {e}")
-        else:
-            st.warning("Vui lòng paste một lệnh cURL hợp lệ")
-
-    st.markdown("### Request Editor")
-    col_method, col_url, col_spacer, col_send = st.columns([1, 5, 1, 1.2])
-    with col_method:
-        st.session_state.editor["method"] = st.selectbox("Method",
-                                                         ["GET", "POST", "PUT", "PATCH",
-                                                             "DELETE", "HEAD", "OPTIONS"],
-                                                         index=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].index(
-                                                             st.session_state.editor["method"]),
-                                                         key=f"method_{st.session_state.editor_version}")
-    with col_url:
-        st.session_state.editor["url"] = st.text_input("URL", value=st.session_state.editor["url"],
-                                                       key=f"url_{st.session_state.editor_version}", placeholder="https://app.easypos.vn/api/users")
-    with col_send:
-        if st.button("Send ➤", type="primary", key="run_curl_btn"):
-            try:
-                url_input = st.session_state.editor["url"].strip()
-                if not url_input:
-                    st.error(
-                        "❌ Vui lòng nhập URL trước khi gửi request! (Ví dụ: https://api.example.com/users)")
-                    st.stop()
-                # Tự động thêm https:// nếu người dùng quên scheme
-                if not url_input.lower().startswith(('http://', 'https://')):
-                    url_input = 'https://' + url_input.lstrip('/')
-                    st.info(
-                        f"Đã tự động thêm https:// → URL cuối: **{url_input}**")
-                full_url = url_input
-                # Thêm query params nếu có
-                if st.session_state.editor.get("query_params"):
-                    full_url += ("?" if "?" not in full_url else "&") + \
-                        urlencode(
-                            st.session_state.editor["query_params"], doseq=True)
-                # Hiển thị URL cuối cùng để người dùng xác nhận
-                st.info(f"Đang gửi request tới: **{full_url}**")
-                headers = st.session_state.editor["headers"].copy()
-                body_type = st.session_state.editor["body_type"]
-                kwargs = {
-                    "method": st.session_state.editor["method"].upper(),
-                    "url": full_url,
-                    "headers": headers,
-                    "timeout": 60
-                }
-                has_file = False
-                if body_type == "none":
-                    pass
-                elif body_type == "form-data":
-                    form_data_dict = st.session_state.editor["body_formdata"].copy(
-                    )
-                    files = {}
-                    data = {}
-                    for key, item in form_data_dict.items():
-                        field_type = item.get("type", "Text")
-                        if field_type == "File":
-                            uploaded_file = item.get("uploaded_file")
-                            if uploaded_file is not None:
-                                files[key] = (uploaded_file.name, uploaded_file.getvalue(),
-                                              uploaded_file.type or 'application/octet-stream')
-                                has_file = True
-                            else:
-                                files[key] = (
-                                    '', '', 'application/octet-stream')
-                        else:
-                            data[key] = item.get("value", "")
-                    if files:
-                        kwargs["files"] = files
-                    if data:
-                        kwargs["data"] = data
-                    headers.pop("Content-Type", None)
-                elif body_type == "x-www-form-urlencoded":
-                    kwargs["data"] = urlencode(
-                        st.session_state.editor["body_urlencoded"])
-                elif body_type == "raw":
-                    raw_body = st.session_state.editor["body_raw"].strip()
-                    if raw_body:
-                        content_type = headers.get("Content-Type", "").lower()
-                        if "application/json" in content_type or raw_body.startswith(("{", "[")):
-                            try:
-                                kwargs["json"] = json.loads(raw_body)
-                            except json.JSONDecodeError as e:
-                                st.error(f"JSON body không hợp lệ: {e}")
-                                st.stop()
-                        else:
-                            kwargs["data"] = raw_body
-                # Gửi request
-                response = requests.request(**kwargs)
-                st.session_state.curl_response = response
-                st.session_state.response_status_code = response.status_code
-                content_type_resp = response.headers.get('content-type', '')
-                if 'application/json' in content_type_resp:
-                    try:
-                        st.session_state.curl_response_json = response.json()
-                        st.session_state.is_json_response = True
-                    except:
-                        st.session_state.curl_response_json = response.text
-                        st.session_state.is_json_response = False
-                else:
-                    st.session_state.curl_response_json = response.text
-                    st.session_state.is_json_response = False
-                st.success(
-                    f"Thành công! Status code: **{response.status_code}**")
-                if has_file:
-                    st.info(
-                        "File đã được gửi dưới dạng multipart/form-data (có binary)")
-                # Detect Swagger (phần còn lại giữ nguyên)
-                url_for_detect = st.session_state.editor["url"]
-                method_for_detect = st.session_state.editor["method"].upper()
-                if url_for_detect and url_for_detect.strip():
-                    swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
-                        url_for_detect, method_for_detect)
-                    if swagger_data:
-                        st.session_state.swagger_data = swagger_data
-                        st.session_state.swagger_file = swagger_file
-                        st.success(
-                            f"🟢 Đã detect Swagger thành công từ file: **{swagger_file}**")
-                    else:
-                        st.session_state.swagger_data = None
-                        st.session_state.swagger_file = None
-                        st.warning(
-                            "⚠️ Không match được Swagger nào cho endpoint này")
-                    st.rerun()
-            except requests.exceptions.MissingSchema:
-                st.error(
-                    "URL không hợp lệ (thiếu http/https). Vui lòng kiểm tra và nhập URL đầy đủ!")
-            except requests.exceptions.RequestException as req_err:
-                st.error(f"Lỗi kết nối hoặc request: {str(req_err)}")
-            except Exception as e:
-                st.error(f"Lỗi không xác định khi gửi request: {str(e)}")
-                import traceback
-                st.code(traceback.format_exc(), language="python")
-
-    tab_params, tab_headers, tab_body = st.tabs(
-        ["Query Params", "Headers", "Body"])
-
-    with tab_params:
-        st.markdown("**Query Parameters**")
-        if "query_params" not in st.session_state.editor:
-            st.session_state.editor["query_params"] = {}
-        query_params = st.session_state.editor["query_params"]
-        if query_params:
-            params_df = pd.DataFrame(
-                {"Key": list(query_params.keys()), "Value": list(query_params.values())})
-        else:
-            params_df = pd.DataFrame(columns=["Key", "Value"])
-        edited_params = st.data_editor(
-            params_df, num_rows="dynamic", key=f"params_editor_{st.session_state.editor_version}")
-        new_params = {}
-        for _, row in edited_params.iterrows():
-            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
-            if key:
-                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
-                new_params[key] = value
-        st.session_state.editor["query_params"] = new_params
-
-    with tab_headers:
-        st.markdown("**Headers**")
-        if "headers" not in st.session_state.editor:
-            st.session_state.editor["headers"] = {}
-        headers = st.session_state.editor["headers"]
-        if headers:
-            headers_df = pd.DataFrame(
-                {"Key": list(headers.keys()), "Value": list(headers.values())})
-        else:
-            headers_df = pd.DataFrame(columns=["Key", "Value"])
-        edited_headers = st.data_editor(
-            headers_df, num_rows="dynamic", key=f"headers_editor_{st.session_state.editor_version}")
-        new_headers = {}
-        for _, row in edited_headers.iterrows():
-            key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
-            if key:
-                value = str(row["Value"]) if pd.notna(row["Value"]) else ""
-                new_headers[key] = value
-        st.session_state.editor["headers"] = new_headers
-
-    with tab_body:
-        if "body_type" not in st.session_state.editor:
-            st.session_state.editor["body_type"] = "none"
-        if "body_formdata" not in st.session_state.editor:
-            st.session_state.editor["body_formdata"] = {}
-        if "body_urlencoded" not in st.session_state.editor:
-            st.session_state.editor["body_urlencoded"] = {}
-        if "body_raw" not in st.session_state.editor:
-            st.session_state.editor["body_raw"] = ""
-        current_body_type = st.session_state.editor["body_type"]
-        body_options = ["none", "form-data", "x-www-form-urlencoded", "raw"]
-        body_type = st.radio("Body", options=body_options, index=body_options.index(current_body_type),
-                             horizontal=True, key=f"body_type_radio_{st.session_state.editor_version}")
-        st.session_state.editor["body_type"] = body_type
-        if body_type == "none":
-            st.info("No body")
-        elif body_type == "form-data":
-            st.markdown("**multipart/form-data**")
-            form_data_dict = st.session_state.editor["body_formdata"]
-            if form_data_dict:
-                rows = []
-                for key, item in form_data_dict.items():
-                    rows.append({"Key": key, "Value": item.get("value", ""), "Type": item.get(
-                        "type", "Text"), "Description": item.get("desc", "")})
-                form_df = pd.DataFrame(rows)
-            else:
-                form_df = pd.DataFrame(
-                    columns=["Key", "Value", "Type", "Description"])
-            edited_form = st.data_editor(form_df, num_rows="dynamic", key=f"form_editor_{st.session_state.editor_version}",
-                                         column_config={
-                                             "Key": st.column_config.TextColumn("Key", required=True),
-                                             "Value": st.column_config.TextColumn("Value"),
-                                             "Type": st.column_config.SelectboxColumn("Type", options=["Text", "File"], required=True),
-                                             "Description": st.column_config.TextColumn("Description")
-            })
-            uploader_container = st.container()
-            new_form = {}
-            with uploader_container:
-                for idx, row in edited_form.iterrows():
-                    key = str(row["Key"]).strip()
-                    if not key:
-                        continue
-                    field_type = row["Type"]
-                    desc = row.get("Description", "")
-                    if field_type == "Text":
-                        value = str(row["Value"]) if pd.notna(
-                            row["Value"]) else ""
-                        new_form[key] = {"value": value,
-                                         "type": "Text", "desc": desc}
-                    else:
-                        st.markdown(f"**Upload file cho field: `{key}`**")
-                        uploaded_file = st.file_uploader(f"Chọn file cho {key}",
-                                                         key=f"uploader_{st.session_state.editor_version}_{idx}_{key}",
-                                                         label_visibility="collapsed")
-                        if uploaded_file is not None:
-                            file_key = f"uploaded_file_{idx}_{key}"
-                            st.session_state[file_key] = uploaded_file
-                            new_form[key] = {
-                                "value": uploaded_file.name, "type": "File", "desc": desc, "uploaded_file": uploaded_file
-                            }
-                            st.success(
-                                f"✅ Đã chọn: {uploaded_file.name} ({uploaded_file.size} bytes)")
-                        else:
-                            old_item = form_data_dict.get(key, {})
-                            if old_item.get("type") == "File" and "uploaded_file" in old_item:
-                                new_form[key] = old_item
-                                st.info(
-                                    f"Đang dùng file đã upload trước: {old_item['value']}")
-                            else:
-                                new_form[key] = {"value": "",
-                                                 "type": "File", "desc": desc}
-                                st.warning("Chưa chọn file")
-            st.session_state.editor["body_formdata"] = new_form
-        elif body_type == "x-www-form-urlencoded":
-            st.markdown("**x-www-form-urlencoded**")
-            urlencoded = st.session_state.editor["body_urlencoded"]
-            if urlencoded:
-                urlenc_df = pd.DataFrame(
-                    {"Key": list(urlencoded.keys()), "Value": list(urlencoded.values())})
-            else:
-                urlenc_df = pd.DataFrame(columns=["Key", "Value"])
-            edited_urlenc = st.data_editor(
-                urlenc_df, num_rows="dynamic", key=f"urlenc_editor_{st.session_state.editor_version}")
-            new_urlenc = {}
-            for _, row in edited_urlenc.iterrows():
-                key = str(row["Key"]).strip() if pd.notna(row["Key"]) else ""
-                if key:
-                    value = str(row["Value"]) if pd.notna(row["Value"]) else ""
-                    new_urlenc[key] = value
-            st.session_state.editor["body_urlencoded"] = new_urlenc
-        elif body_type == "raw":
-            st.markdown("**Raw body**")
-            content_type = st.session_state.editor["headers"].get(
-                "Content-Type", "").lower()
-            lang = "json" if "json" in content_type else "text"
-            st.session_state.editor["body_raw"] = st.text_area("Raw body", value=st.session_state.editor["body_raw"],
-                                                               height=300, key=f"raw_body_{st.session_state.editor_version}")
+    # Chọn tab chính
+    st.markdown("### Chức năng chính")
+    selected_tab = st.radio(
+        "Chọn module:",
+        ["📁 Từ Excel", "🔗 Paste cURL & AI", "🔄 Run & Heal Collection"],
+        index=1
+    )
 
     st.markdown("---")
-    if "curl_response" in st.session_state and st.session_state.curl_response is not None:
-        response = st.session_state.curl_response
-        st.markdown("### Response")
-        col_status, col_time = st.columns([2, 3])
-        with col_status:
-            st.metric("Status Code", response.status_code)
-        with col_time:
-            elapsed = response.elapsed.total_seconds()
-            st.caption(f"Time: {elapsed:.2f}s")
-        st.markdown("### Response Body")
-        if "curl_response_json" in st.session_state:
-            if st.session_state.get("is_json_response", False):
-                st.json(st.session_state.curl_response_json)
-            else:
-                st.code(st.session_state.curl_response_json, language=None)
-        else:
-            st.info("Response body rỗng hoặc chưa parse được")
+
+    # Cấu hình AI model
+    st.markdown("### Cấu hình AI")
+    ai_model = st.selectbox(
+        "Chọn AI model",
+        ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview (Thinking)",
+         "Gemini 3 Flash Preview (Nhanh nhất)", "Deep Research Pro Preview (Nghiên cứu sâu)", "GPT-4o (OpenAI)"],
+        index=0
+    )
+    st.session_state.ai_model_select = ai_model
+
+    st.markdown("---")
+
+    # Thông tin hệ thống
+    st.markdown("### ℹ️ Thông tin hệ thống")
+    st.caption(f"Python: {sys.version.split()[0]}")
+    st.caption(f"Streamlit: {st.__version__}")
+
+    if "all_swagger_files" in st.session_state:
+        st.caption(f"Swagger files: {len(st.session_state.all_swagger_files)}")
+
+    st.markdown("---")
+
+    # Reset button trong sidebar
+    if st.button("🔄 Reset tất cả dữ liệu", type="secondary", use_container_width=True):
+        for key in list(st.session_state.keys()):
+            if key in defaults:
+                if isinstance(defaults[key], dict):
+                    st.session_state[key] = defaults[key].copy()
+                else:
+                    st.session_state[key] = defaults[key]
+        st.rerun()
+# ====================== HEADER CHÍNH ======================
+# st.title("🚀 API Test Automation Tool")
+# st.markdown("""
+# <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px; margin-bottom: 30px;">
+#     <h3 style="color: white; margin: 0;">📊 Excel → 🔗 cURL → 🤖 AI Testcases → 🧪 Postman → 📈 Report</h3>
+#     <p style="color: white; opacity: 0.9; margin: 5px 0 0 0;">Automated API testing workflow with AI-powered test generation</p>
+# </div>
+# """, unsafe_allow_html=True)
+# ====================== CONTAINER CHÍNH ======================
+main_container = st.container()
+with main_container:
+    # Map selected tab từ sidebar
+    if "📁 Từ Excel" in selected_tab:
+        tab_to_show = "excel"
+    elif "🔗 Paste cURL & AI" in selected_tab:
+        tab_to_show = "curl"
     else:
-        st.info("Bấm **Send** để xem response.")
+        tab_to_show = "heal"
 
-    # ====================== GEN TESTCASE THÔNG MINH VỚI BATCH ======================
-    st.markdown("### Gen Testcase")
-    detected_swagger = st.session_state.get("swagger_data")
-    detected_file = st.session_state.get("swagger_file")
-    if not detected_swagger and st.session_state.editor.get("url"):
-        full_url = st.session_state.editor["url"].strip()
-        method = st.session_state.editor["method"].lower()
-        detected_swagger, detected_file = st.session_state.detect_swagger_for_endpoint(
-            full_url, method)
-    resolved_schema = None
-    operation = None
-    current_path = ""
-    current_method = st.session_state.editor["method"].lower()
-    if detected_swagger and st.session_state.editor.get("url"):
-        current_path = urlparse(st.session_state.editor["url"]).path.lower()
-        for path, methods in detected_swagger.get("paths", {}).items():
-            if current_path == path.lower() or current_path.endswith(path.lower()):
-                if current_method in [m.lower() for m in methods.keys()]:
-                    operation = methods[current_method]
-                    break
-        if operation and operation.get("requestBody"):
-            json_schema = (operation["requestBody"].get("content", {}).get("application/json", {}).get("schema") or
-                           operation["requestBody"].get("content", {}).get("*/*", {}).get("schema"))
-            if json_schema:
-                resolved_schema = resolve_ref(json_schema, detected_swagger)
-    num_fields = len(resolved_schema.get("properties", {})
-                     ) if resolved_schema else 6
-    num_required = len(resolved_schema.get(
-        "required", [])) if resolved_schema else 0
-    important_fields = ["code", "name", "percentage",
-                        "amount", "vatRate", "statusSale", "description", "id"]
-    num_important = len([f for f in important_fields if f in resolved_schema.get(
-        "properties", {})]) if resolved_schema else 0
-    has_number_fields = any(schema.get("type") == "number" or schema.get("format") in [
-                            "int32", "double"] for schema in resolved_schema.get("properties", {}).values()) if resolved_schema else False
-    has_string_fields = any(schema.get("type") == "string" for schema in resolved_schema.get(
-        "properties", {}).values()) if resolved_schema else False
-    base_score = num_fields * 2
-    required_bonus = num_required * 4
-    important_bonus = num_important * 4
-    type_bonus = (6 if has_number_fields else 0) + \
-        (6 if has_string_fields else 0)
-    suggested_total = int(base_score + required_bonus +
-                          important_bonus + type_bonus)
-    suggested_total = max(20, min(60, suggested_total))
-    if detected_swagger:
-        st.info(f"🔍 Schema có **{num_fields} fields** (trong đó **{num_important} field quan trọng** như code, name, amount...) → "
-                f"**Đề xuất sinh {suggested_total} testcase** để bao quát đầy đủ validation thực tế")
-    else:
-        st.info(
-            "🔵 Không có Swagger → Đề xuất sinh **25 testcase** dựa trên request/response thực tế")
-        suggested_total = 25
+    # ==================== TAB 1: TỪ EXCEL ====================
+    if tab_to_show == "excel":
+        st.header("📁 Import từ Excel Testcases")
 
-    col_gen, col_info = st.columns([2, 3])
-    with col_gen:
-        gen_option = st.radio("Chọn cách sinh testcase",
-                              [f"Batch 1: Positive + Validation cơ bản (~{min(25, suggested_total)} case) – Nhanh nhất",
-                               f"Toàn bộ (~{suggested_total} case, tự động chia {max(1, (suggested_total-1)//25 + 1)} batch) – Bao quát nhất",
-                               "Tùy chỉnh số lượng"], index=1, key="gen_option_radio")
-        if "Tùy chỉnh" in gen_option:
-            target_total = st.number_input("Số testcase muốn sinh",
-                                           min_value=10,
-                                           max_value=100,  # Tăng lên
-                                           value=min(suggested_total, 100),
-                                           step=5,
-                                           key="custom_num_cases")
-
-            # Nếu cẫn max
-            # target_total = st.number_input("Số testcase muốn sinh",
-            #                    min_value=10,
-            #                    value=suggested_total,  # Không cần max_value
-            #                    step=5,
-            #                    key="custom_num_cases")
-        else:
-            target_total = suggested_total
-        if st.button("Gen Testcase", type="primary", key="gen_btn_curl", use_container_width=True):
-            if "curl_response" not in st.session_state:
-                st.warning(
-                    "Vui lòng bấm **Send** trước để có response thực tế!")
-                st.stop()
-            if "Batch 1" in gen_option:
-                batches = [
-                    (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
-            else:
-                num_batches = max(1, (target_total - 1) // 25 + 1)
-                batches = []
-                remaining = target_total
-                for i in range(num_batches):
-                    size = min(25, remaining)
-                    if i == 0:
-                        focus = "Positive cases + Validation cơ bản + Missing required fields"
-                    elif i == num_batches - 1:
-                        focus = "Negative nâng cao + Edge cases + Security + Các case sáng tạo"
-                    else:
-                        focus = "Negative cases + Boundary values + Invalid formats"
-                    batches.append((size, focus))
-                    remaining -= size
-            selected_model_name = st.session_state.get(
-                "ai_model_select", "Gemini 2.5 Pro (Ổn định)")
-            if "Grok" in selected_model_name:
-                api_key = st.secrets.get("XAI_API_KEY")
-                model = "grok-beta"
-            elif "Gemini 3 Pro Preview" in selected_model_name:
-                api_key = st.secrets.get("GEMINI_API_KEY")
-                model = "gemini-3-pro-preview"
-            elif "Gemini 3 Flash Preview" in selected_model_name:
-                api_key = st.secrets.get("GEMINI_API_KEY")
-                model = "gemini-3-flash-preview"
-            elif "Deep Research Pro Preview" in selected_model_name:
-                api_key = st.secrets.get("GEMINI_API_KEY")
-                model = "deep-research-pro-preview-12-2025"
-            elif "Gemini 2.5 Pro" in selected_model_name:
-                api_key = st.secrets.get("GEMINI_API_KEY")
-                model = "gemini-2.5-pro"
-            else:
-                api_key = st.secrets.get("OPENAI_API_KEY")
-                model = "gpt-4o"
-            if not api_key:
-                st.error(
-                    f"Không tìm thấy API key cho model {selected_model_name}")
-                st.stop()
-            body_raw = st.session_state.editor.get("body_raw", "")
-            body_parsed = None
-            if body_raw:
-                try:
-                    body_parsed = json.loads(body_raw)
-                except:
-                    body_parsed = body_raw
-            request_info = {
-                "method": st.session_state.editor["method"],
-                "url": st.session_state.editor["url"],
-                "headers": st.session_state.editor["headers"],
-                "body_raw": body_raw,
-                "body_parsed": body_parsed
-            }
-            response_info = {
-                "status_code": st.session_state.response_status_code,
-                "response_json": st.session_state.curl_response_json
-            }
-            all_testcases = []
-            for batch_idx, (batch_size, focus) in enumerate(batches):
-                st.markdown(
-                    f"### 🧠 Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
-                enhanced_prompt = f"""
-Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-Endpoint: {request_info['method'].upper()} {request_info['url']}
-Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-Tập trung batch này vào: {focus}
-Ưu tiên cao cho các validation thực tế:
-- code: không trùng, không rỗng, không ký tự đặc biệt
-- name: không rỗng, không chỉ khoảng trắng
-- percentage/amount/outPriceTax: không âm, hợp lý
-- vatRate/statusSale: giá trị hợp lệ (theo business)
-- description: có/không có đều được
-Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-- name: ngắn gọn, rõ ràng
-- description: chi tiết mục đích
-- type: Positive / Negative / Validation / Edge / Security
-- expected_status: mã HTTP chính xác
-- modified_request: chỉ ghi đè field thay đổi (body và headers)
-- expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
-Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
-"""
-                with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
-                    batch_testcases = generate_advanced_testcases_with_ai(
-                        request_info=request_info, response_info=response_info, api_key=api_key, model=model, extra_prompt=enhanced_prompt)
-                    if batch_testcases and isinstance(batch_testcases, list):
-                        all_testcases.extend(batch_testcases)
-                        st.success(
-                            f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
-                    else:
-                        st.error(
-                            f"Batch {batch_idx + 1} không sinh được testcase nào")
-            if all_testcases:
-                st.session_state.generated_testcases = all_testcases
-                st.success(
-                    f"🎉 HOÀN TẤT! Tổng cộng sinh được **{len(all_testcases)} testcase** chất lượng cao, bao quát đầy đủ!")
-                st.balloons()
-            else:
-                st.error("Không sinh được testcase nào từ tất cả batch.")
-
-    with col_info:
-        if st.session_state.get("swagger_data"):
-            st.success("🟢 **Có Swagger → AI dùng schema!**")
-        else:
-            st.info("🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
-        st.selectbox("Chọn AI model",
-                     ["Grok (xAI)", "Gemini 3 Pro Preview (Thinking)", "Gemini 3 Flash Preview (Nhanh nhất)",
-                      "Deep Research Pro Preview (Nghiên cứu sâu)", "Gemini 2.5 Pro (Ổn định)", "GPT-4o (OpenAI)"],
-                     key="ai_model_select", index=4)
-
-    # ====================== DANH SÁCH TESTCASE + NÚT TẠO COLLECTION BAN ĐẦU ======================
-    if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
-        testcases = st.session_state.generated_testcases
-        st.markdown(
-            f"### 📋 Danh sách **{len(testcases)} testcase** được sinh tự động (tổng từ tất cả batch)")
-
-        for idx, tc in enumerate(testcases, start=1):
-            ai_name = (tc.get('name') or "").strip() or f"Testcase {idx}"
-
-            # FIX: Loại bỏ phần "TCxx_" cũ (nếu AI sinh tên có TC01_, TC02_ ở mỗi batch)
-            cleaned_name = ai_name
-            if ai_name.lower().startswith("tc") and "_" in ai_name:
-                parts = ai_name.split("_", 1)
-                if len(parts) > 1 and parts[0].lower().startswith("tc") and parts[0][2:].isdigit():
-                    cleaned_name = parts[1].strip()  # Giữ phần tên sau "TCxx_"
-
-            # Luôn thêm STT toàn cục từ 01 đến cuối (không reset mỗi batch)
-            tc_name = f"TC{idx:02d}_{cleaned_name}"
-
-            tc_desc = tc.get('description', '')
-            tc_type = tc.get('type', 'Unknown')
-            badge = {"Positive": "🟢", "Negative": "🔴", "Validation": "🟡",
-                     "Edge": "🟠", "Security": "⚫"}.get(tc_type, "🔵")
-            with st.expander(f"{badge} {tc_name} — {tc_desc}", expanded=False):
-                st.write(f"**Type:** {tc_type}")
-                st.write(
-                    f"**Expected Status:** {tc.get('expected_status', 200)}")
-                if tc.get("modified_request"):
-                    st.json(tc["modified_request"], expanded=False)
-                if tc.get("expected_body"):
-                    st.json(tc["expected_body"], expanded=False)
-
-        st.markdown("---")
-        if st.button(f"Tạo Postman Collection ({len(testcases)} Testcases)", type="primary", use_container_width=True):
-            with st.spinner("Đang tạo Postman Collection..."):
-                collection = generate_postman_collection(
-                    testcases=testcases,
-                    base_method=st.session_state.editor["method"],
-                    base_url=st.session_state.editor["url"],
-                    base_headers=st.session_state.editor["headers"],
-                    response_sample=st.session_state.curl_response_json,
-                    request_body_sample=st.session_state.editor.get(
-                        "body_raw", {})
-                )
-                collection_json = json.dumps(
-                    collection, indent=2, ensure_ascii=False)
-                st.session_state.last_collection_json = collection_json
-
-                # Xuất expected responses từ AI
-                expected_responses = {
-                    "collection_name": collection["info"]["name"],
-                    "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "items": []
-                }
-                for idx, tc in enumerate(testcases, start=1):
-                    item = {
-                        "testcase_id": f"TC{idx:02d}",
-                        "name": tc.get("name", f"Testcase {idx}"),
-                        "description": tc.get("description", ""),
-                        "type": tc.get("type", "Unknown"),
-                        "expected_status": tc.get("expected_status", 200),
-                        "expected_response_body": tc.get("expected_body")
-                    }
-                    expected_responses["items"].append(item)
-                expected_json = json.dumps(
-                    expected_responses, indent=2, ensure_ascii=False)
-                expected_filename = f"expected_responses_{collection['info']['name']}.json"
-                st.download_button(
-                    label=f"⬇️ Tải Expected Responses JSON ({len(testcases)} items)",
-                    data=expected_json,
-                    file_name=expected_filename,
-                    mime="application/json",
-                    use_container_width=True
-                )
-
-                endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
-                    "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
-                file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(testcases)}_cases.json"
-
-                st.download_button(
-                    label=f"⬇️ Tải Postman Collection ({len(testcases)} requests)",
-                    data=collection_json,
-                    file_name=file_name,
-                    mime="application/json",
-                    use_container_width=True
-                )
-                st.success("Đã tạo thành công Postman Collection!")
-                st.balloons()
-    else:
-        st.info("Chưa có testcase nào được sinh. Vui lòng bấm 'Gen Testcase' trước.")
-    if st.button("⬇️ Export AI Testcases - Báo cáo Chuyên nghiệp", key="export_professional_report_btn"):
-        with st.spinner("Đang tạo báo cáo testcase chuyên nghiệp..."):
-            wb = Workbook()
-            ws_cover = wb.active
-            ws_cover.title = "Cover"
-
-            # ─── SHEET COVER ────────────────────────────────────────
-            title_font = Font(name='Calibri', size=20,
-                              bold=True, color="1F4E78")
-            subtitle_font = Font(name='Calibri', size=14, bold=True)
-            normal_font = Font(name='Calibri', size=11)
-
-            ws_cover['A2'] = "BÁO CÁO TESTCASE TỰ ĐỘNG"
-            ws_cover['A2'].font = title_font
-            ws_cover.merge_cells('A2:F2')
-            ws_cover['A2'].alignment = Alignment(
-                horizontal="center", vertical="center")
-
-            ws_cover['A4'] = "API Endpoint:"
-            ws_cover['B4'] = f"{st.session_state.editor['method']} {st.session_state.editor['url']}"
-            ws_cover['A4'].font = subtitle_font
-            ws_cover['B4'].font = normal_font
-
-            ws_cover['A5'] = "Ngày tạo:"
-            ws_cover['B5'] = datetime.now().strftime("%d/%m/%Y %H:%M")
-            ws_cover['A6'] = "Người tạo:"
-            ws_cover['B6'] = "Phạm Minh Đức"
-            ws_cover['A7'] = "Số lượng testcase:"
-            ws_cover['B7'] = len(st.session_state.generated_testcases)
-
-            for row in range(4, 8):
-                ws_cover[f'A{row}'].font = subtitle_font
-                ws_cover[f'B{row}'].font = normal_font
-
-            ws_cover.column_dimensions['A'].width = 20
-            ws_cover.column_dimensions['B'].width = 60
-
-            # ─── SHEET SUMMARY ──────────────────────────────────────
-            ws_summary = wb.create_sheet("Summary", 1)
-
-            ws_summary['A1'] = "THỐNG KÊ TESTCASE"
-            ws_summary['A1'].font = Font(bold=True, size=16, color="1F4E78")
-            ws_summary.merge_cells('A1:D1')
-            ws_summary['A1'].alignment = Alignment(horizontal="center")
-
-            headers_summary = ["Loại Testcase",
-                               "Số lượng", "Tỷ lệ (%)", "Mô tả ngắn"]
-            for col, h in enumerate(headers_summary, 1):
-                cell = ws_summary.cell(3, col, h)
-                cell.font = Font(bold=True)
-                cell.fill = PatternFill("solid", start_color="D9EAD3")
-                cell.alignment = Alignment(horizontal="center")
-
-            type_counts = {"Positive": 0, "Negative": 0,
-                           "Validation": 0, "Edge": 0, "Security": 0, "Other": 0}
-            for tc in st.session_state.generated_testcases:
-                t = tc.get("type", "Other")
-                type_counts[t] = type_counts.get(t, 0) + 1
-
-            total = len(st.session_state.generated_testcases)
-            row = 4
-            for t, cnt in type_counts.items():
-                if cnt == 0:
-                    continue
-                ws_summary[f'A{row}'] = t
-                ws_summary[f'B{row}'] = cnt
-                ws_summary[f'C{row}'] = f"{cnt / total * 100:.1f}%" if total > 0 else "0%"
-                ws_summary[f'D{row}'] = {
-                    "Positive": "Trường hợp thành công bình thường",
-                    "Negative": "Trường hợp lỗi dự kiến (4xx)",
-                    "Validation": "Kiểm tra validate input",
-                    "Edge": "Giá trị biên, max/min",
-                    "Security": "Kiểm tra bảo mật",
-                    "Other": "Các case khác"
-                }.get(t, "")
-                row += 1
-
-            # Format bảng Summary
-            tab = Table(displayName="SummaryTable", ref=f"A3:D{row-1}")
-            style = TableStyleInfo(name="TableStyleMedium9", showFirstColumn=False,
-                                   showLastColumn=False, showRowStripes=True, showColumnStripes=False)
-            tab.tableStyleInfo = style
-            ws_summary.add_table(tab)
-
-            ws_summary.column_dimensions['A'].width = 18
-            ws_summary.column_dimensions['B'].width = 12
-            ws_summary.column_dimensions['C'].width = 12
-            ws_summary.column_dimensions['D'].width = 45
-
-            # ─── SHEET TESTCASES ────────────────────────────────────
-            ws_tc = wb.create_sheet("Testcases", 2)
-
-            headers = [
-                "STT", "ID TC", "Tên Testcase", "Loại", "Priority", "Mô tả",
-                "Method", "Endpoint", "Headers", "Body", "Expected Status", "Expected Body"
-            ]
-
-            # Header style
-            header_fill = PatternFill(
-                start_color="4F81BD", end_color="4F81BD", fill_type="solid")
-            header_font = Font(bold=True, color="FFFFFF")
-
-            for col_num, header in enumerate(headers, 1):
-                cell = ws_tc.cell(1, col_num, header)
-                cell.fill = header_fill
-                cell.font = header_font
-                cell.alignment = Alignment(
-                    horizontal="center", vertical="center", wrap_text=True)
-                cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
-                                     top=Side(style='thin'), bottom=Side(style='thin'))
-
-            # Dữ liệu
-            priority_map = {
-                "Positive": "Medium", "Negative": "High", "Validation": "High",
-                "Edge": "Medium", "Security": "Critical", "Other": "Low"
-            }
-
-            for i, tc in enumerate(st.session_state.generated_testcases):
-                mod_req = tc.get("modified_request") or {}
-                body = mod_req.get("body", {}) if isinstance(
-                    mod_req, dict) else {}
-                headers_mod = mod_req.get(
-                    "headers", {}) if isinstance(mod_req, dict) else {}
-
-                tc_type = tc.get("type", "Other")
-                priority = priority_map.get(tc_type, "Low")
-
-                row_data = [
-                    i + 1,
-                    f"AI-{i+1:03d}",
-                    tc.get("name", "N/A"),
-                    tc_type,
-                    priority,
-                    tc.get("description", ""),
-                    st.session_state.editor["method"],
-                    st.session_state.editor["url"],
-                    json.dumps(headers_mod, ensure_ascii=False,
-                               indent=2) if headers_mod else "-",
-                    json.dumps(body, ensure_ascii=False,
-                               indent=2) if body else "-",
-                    tc.get("expected_status", 200),
-                    json.dumps(tc.get("expected_body", {}),
-                               ensure_ascii=False, indent=2)
-                ]
-
-                for col_idx, value in enumerate(row_data, 1):
-                    cell = ws_tc.cell(i + 2, col_idx, value)
-                    cell.alignment = Alignment(wrap_text=True, vertical="top")
-                    cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
-                                         top=Side(style='thin'), bottom=Side(style='thin'))
-
-                    # Màu nền theo loại
-                    if tc_type == "Positive":
-                        cell.fill = PatternFill(
-                            start_color="E2F0D9", fill_type="solid")
-                    elif tc_type in ["Negative", "Validation"]:
-                        cell.fill = PatternFill(
-                            start_color="FCE4D6", fill_type="solid")
-                    elif tc_type == "Security":
-                        cell.fill = PatternFill(
-                            start_color="FFD966", fill_type="solid")
-
-                    # Màu Expected Status
-                    if col_idx == 11:
-                        if value == 200:
-                            cell.fill = PatternFill(
-                                start_color="C6EFCE", fill_type="solid")
-                        elif 400 <= value < 500:
-                            cell.fill = PatternFill(
-                                start_color="FFC7CE", fill_type="solid")
-                        else:
-                            cell.fill = PatternFill(
-                                start_color="FFD966", fill_type="solid")
-
-            # Tự động width + freeze
-            col_widths = [6, 10, 25, 12, 10, 45, 8, 50, 30, 50, 12, 50]
-            for col, width in enumerate(col_widths, 1):
-                ws_tc.column_dimensions[get_column_letter(col)].width = width
-
-            ws_tc.freeze_panes = "A2"
-
-            # Thêm Table style cho dễ filter
-            tab_ref = f"A1:L{len(st.session_state.generated_testcases)+1}"
-            tab_tc = Table(displayName="TestcasesTable", ref=tab_ref)
-            tab_tc.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showFirstColumn=False,
-                                                   showLastColumn=False, showRowStripes=True, showColumnStripes=False)
-            ws_tc.add_table(tab_tc)
-
-            # ─── LƯU FILE ───────────────────────────────────────────
-            excel_buffer = io.BytesIO()
-            wb.save(excel_buffer)
-            excel_buffer.seek(0)
-
-            st.download_button(
-                label="⬇️ Tải Báo cáo Testcase Chuyên nghiệp (.xlsx)",
-                data=excel_buffer,
-                file_name=f"Testcase_Report_AI_{st.session_state.editor['method']}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True
+        with st.container():
+            st.markdown("### 1️⃣ Upload File Excel")
+            uploaded_file = st.file_uploader(
+                "Kéo thả hoặc chọn file Excel testcase",
+                type=["xlsx"],
+                help="File Excel cần có các cột: Mã trường hợp kiểm thử, Mục đích kiểm thử, Method, Endpoint, Headers, Body Type, Body, Code trả về mong muốn"
             )
 
-        st.success(
-            "Đã tạo báo cáo chuyên nghiệp! File có trang bìa, summary, bảng filter, màu sắc phân loại rõ ràng.")
-    # ====================== RUN POSTMAN COLLECTION ======================
-    st.markdown("## Run Postman Collection")
+        if uploaded_file:
+            with st.container():
+                col1, col2 = st.columns([3, 1])
+                with col1:
+                    st.success(f"✅ Đã upload: **{uploaded_file.name}**")
+                with col2:
+                    if st.button("📊 Xem Preview", use_container_width=True):
+                        st.session_state.show_excel_preview = True
 
-    run_key = f"run_collection_btn_{st.session_state.get('editor_version', 0)}"
+            if st.session_state.get("show_excel_preview", False):
+                with st.expander("📋 Preview Data Excel", expanded=True):
+                    df = pd.read_excel(uploaded_file)
+                    df.columns = df.columns.str.strip()
+                    COLUMN_MAP = {
+                        "Mã trường hợp kiểm thử": "tc_id",
+                        "Mục đích kiểm thử": "description",
+                        "Method": "method",
+                        "Endpoint": "endpoint",
+                        "Headers": "headers",
+                        "Body Type": "body_type",
+                        "Body": "body",
+                        "Code trả về mong muốn": "expected_status",
+                    }
+                    df = df.rename(columns=COLUMN_MAP)
+                    df["expected_status"] = pd.to_numeric(
+                        df["expected_status"], errors="coerce").fillna(200).astype(int)
+                    st.dataframe(df, use_container_width=True)
 
-    if st.button("Run Collection", type="secondary", use_container_width=True, key=run_key):
-        if "last_collection_json" not in st.session_state or not st.session_state.last_collection_json:
-            st.error(
-                "❌ Chưa có collection để chạy!\nVui lòng bấm nút **Tạo Postman Collection** trước.")
-            st.stop()
+            with st.container():
+                st.markdown("### 2️⃣ Chọn Testcase để Thực thi")
 
-        collection_content = st.session_state.last_collection_json
+                if "df" not in locals():
+                    df = pd.read_excel(uploaded_file)
+                    df.columns = df.columns.str.strip()
+                    df = df.rename(columns=COLUMN_MAP)
 
-        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
-            try:
-                with tempfile.TemporaryDirectory() as tmp_dir:
-                    collection_path = os.path.join(tmp_dir, "collection.json")
-                    json_report_path = os.path.join(tmp_dir, "report.json")
-                    html_report_path = os.path.join(tmp_dir, "report.html")
+                col1, col2 = st.columns([2, 1])
+                with col1:
+                    selected_tc = st.selectbox(
+                        "Chọn testcase theo ID",
+                        df["tc_id"].tolist(),
+                        index=0 if "current_tc" not in st.session_state else df["tc_id"].tolist().index(
+                            st.session_state.current_tc) if st.session_state.current_tc in df["tc_id"].tolist() else 0
+                    )
 
-                    with open(collection_path, "w", encoding="utf-8") as f:
-                        f.write(collection_content)
+                with col2:
+                    st.metric("Tổng testcases", len(df))
 
-                    npx_path = r"C:\Program Files\nodejs\npx.cmd"  # Chỉnh lại nếu cần
-                    cmd = [
-                        npx_path,
-                        "newman", "run", collection_path,
-                        "--reporters", "cli,json,htmlextra",
-                        "--reporter-json-export", json_report_path,
-                        "--reporter-json-include-body",
-                        "--reporter-json-include-request-body",
-                        "--reporter-htmlextra-export", html_report_path,
-                        "--reporter-htmlextra-logs",
-                        "--reporter-htmlextra-show-request-body",
-                        "--reporter-htmlextra-show-response-body",
-                        "--suppress-exit-code",
-                        "--timeout-request", "30000"
-                    ]
+                if st.session_state.current_tc != selected_tc:
+                    st.session_state.current_tc = selected_tc
+                    st.session_state.response_json_excel = None
+                    st.session_state.response_status_code = None
+                    st.session_state.dynamic_configs = {}
+                    st.session_state.header_configs = {}
 
-                    result = sp.run(cmd, capture_output=True,
-                                    text=True, timeout=600)
+                row = df[df["tc_id"] == selected_tc].iloc[0]
 
-                    if result.stdout:
-                        with st.expander("📋 Newman CLI Output", expanded=False):
-                            st.code(result.stdout, language="bash")
+                # Hiển thị thông tin testcase
+                with st.container():
+                    st.markdown("#### 📝 Thông tin Testcase")
+                    info_cols = st.columns(4)
+                    with info_cols[0]:
+                        st.metric("Method", row["method"])
+                    with info_cols[1]:
+                        st.metric("Expected Status", row["expected_status"])
+                    with info_cols[2]:
+                        st.metric("Body Type", row.get("body_type", "none"))
+                    with info_cols[3]:
+                        st.metric("Endpoint", row["endpoint"][:30] + "..." if len(
+                            row["endpoint"]) > 30 else row["endpoint"])
 
-                    if result.stderr:
-                        with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
-                            st.code(result.stderr, language="bash")
+                # Thực thi API
+                with st.container():
+                    st.markdown("### 3️⃣ Thực thi API")
+                    col1, col2, col3 = st.columns([1, 1, 2])
 
-                    if os.path.exists(json_report_path):
-                        with open(json_report_path, "r", encoding="utf-8") as f:
-                            report = json.load(f)
-                        st.session_state.newman_report = report
+                    with col1:
+                        if st.button("▶️ Chạy API", type="primary", use_container_width=True, key="run_excel"):
+                            try:
+                                headers = parse_headers(
+                                    row.get("headers"), row.get("body_type"))
+                                mode, body = parse_body(
+                                    row.get("body_type"), row.get("body"))
+                                kwargs = {"method": row["method"], "url": row["endpoint"],
+                                          "headers": headers, "timeout": 15}
+                                if mode == "json":
+                                    kwargs["json"] = body
+                                elif mode == "data":
+                                    kwargs["data"] = body
+                                response = requests.request(**kwargs)
+                                st.session_state.response_status_code = response.status_code
+                                try:
+                                    resp_json = response.json()
+                                    st.session_state.response_json_excel = resp_json
+                                except:
+                                    st.session_state.response_json_excel = {
+                                        "error": response.text}
+                                if response.status_code != row["expected_status"]:
+                                    st.warning(
+                                        f"⚠️ Mã trạng thái không khớp: nhận {response.status_code}, mong đợi {row['expected_status']}")
+                            except Exception as e:
+                                st.error(str(e))
 
-                    if os.path.exists(html_report_path):
-                        with open(html_report_path, "r", encoding="utf-8") as f:
-                            html_content = f.read()
-                        st.session_state.html_report_content = html_content
+                    with col2:
+                        if st.button("🔄 Reset kết quả", type="secondary", use_container_width=True):
+                            st.session_state.response_json_excel = None
+                            st.session_state.response_status_code = None
 
-                        st.markdown(
-                            "### 📊 Báo cáo chi tiết Newman (htmlextra)")
-                        st.components.v1.html(
-                            html_content, height=1000, scrolling=True)
+                    if st.session_state.response_status_code:
+                        with col3:
+                            status_color = "green" if st.session_state.response_status_code == row[
+                                "expected_status"] else "red"
+                            st.markdown(f"""
+                            <div style="background-color: {status_color}20; padding: 10px; border-radius: 5px; border-left: 5px solid {status_color};">
+                                <strong>Status:</strong> <span style="color: {status_color}; font-weight: bold;">{st.session_state.response_status_code}</span> |
+                                <strong>Expected:</strong> {row["expected_status"]} |
+                                <strong>Match:</strong> {"✅" if st.session_state.response_status_code == row["expected_status"] else "❌"}
+                            </div>
+                            """, unsafe_allow_html=True)
 
-                        # Tự động parse và lưu file actual tạm
-                        with st.spinner("Tự động trích xuất và lưu actual responses tạm..."):
-                            soup = BeautifulSoup(html_content, 'html.parser')
-                            code_tags = soup.find_all(
-                                'code', class_='prettyPrint')
+                # Hiển thị kết quả
+                if st.session_state.response_json_excel is not None:
+                    with st.container():
+                        st.markdown("#### 📥 Response từ API")
+                        tab1, tab2 = st.tabs(
+                            ["📊 JSON Response", "📋 Raw Response"])
 
-                            actual_responses = {
-                                "collection_name": "Unknown",
-                                "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                "items": []
+                        with tab1:
+                            st.json(
+                                st.session_state.response_json_excel, expanded=False)
+
+                        with tab2:
+                            st.code(json.dumps(
+                                st.session_state.response_json_excel, indent=2), language="json")
+
+                    # Dynamic config và Header config
+                    with st.container():
+                        st.markdown("### 4️⃣ Cấu hình động & Headers")
+                        config_tabs = st.tabs(
+                            ["⚙️ Dynamic Config", "📋 Header Config"])
+
+                        with config_tabs[0]:
+                            render_dynamic_config(row, row.get(
+                                "body"), row.get("body_type"), selected_tc, df)
+
+                        with config_tabs[1]:
+                            render_header_config(row.get("headers"), row.get(
+                                "body_type"), selected_tc, df)
+
+                    # Assertions
+                    with st.container():
+                        st.markdown("### 5️⃣ Assertions & Scripts")
+                        render_assertion_ui(row, st.session_state.response_json_excel,
+                                            row["expected_status"], prefix="excel")
+
+                        assertions_current = st.session_state.get(
+                            "assertions_excel", {})
+                        if assertions_current:
+                            script_tabs = st.tabs(
+                                ["📜 Pre-request Script", "🧪 Test Script"])
+
+                            with script_tabs[0]:
+                                pre_script = generate_pre_request_script(row, st.session_state.dynamic_configs, st.session_state.header_configs,
+                                                                         save_to_collection=st.session_state.save_to_collection,
+                                                                         collection_var_name=st.session_state.collection_var_name)
+                                st.code(pre_script, language="javascript")
+                                st.download_button("⬇️ Tải Pre-request Script", pre_script,
+                                                   file_name=f"pre_request_{selected_tc}.js",
+                                                   mime="text/javascript")
+
+                            with script_tabs[1]:
+                                test_script = generate_postman_test(
+                                    assertions_current, st.session_state.get("selected_status_excel", 200))
+                                st.code(test_script, language="javascript")
+                                st.download_button("⬇️ Tải Test Script", test_script,
+                                                   file_name=f"test_{selected_tc}.js",
+                                                   mime="text/javascript")
+                        else:
+                            st.info(
+                                "ℹ️ Chưa có assertions nào được cấu hình. Hãy thêm assertions ở trên.")
+
+        else:
+            with st.container():
+                st.info("""
+                ### 📋 Hướng dẫn sử dụng
+                1. **Upload file Excel** chứa testcases
+                2. **Chọn testcase** từ danh sách
+                3. **Chạy API** để lấy response thực tế
+                4. **Cấu hình dynamic values và headers**
+                5. **Thêm assertions** và generate Postman scripts
+                6. **Tải về scripts** để sử dụng trong Postman
+                """)
+
+    # ==================== TAB 2: PASTE cURL + AI ====================
+    elif tab_to_show == "curl":
+        st.header("🔗 cURL to AI Testcases Generator")
+
+        # Container 1: Nhập cURL
+        with st.container():
+            st.markdown("### 1️⃣ Nhập cURL Command")
+            col1, col2 = st.columns([3, 1])
+            st.markdown('<div style="padding-top: 40px;"></div>',
+                        unsafe_allow_html=True)
+            with col1:
+
+                curl_input = st.text_area(
+                    "Paste cURL command vào đây",
+                    height=200,
+                    placeholder="curl -X POST https://api.example.com/users \\\n -H 'Content-Type: application/json' \\\n -d '{\"name\": \"John\", \"email\": \"john@example.com\"}'",
+                    key="curl_input_area"
+                )
+
+            with col2:
+                st.markdown("###")
+
+                if st.button("🔍 Parse cURL", type="primary", use_container_width=True, disabled=not curl_input.strip()):
+                    if curl_input.strip():
+                        try:
+                            parsed = parse_curl_command(curl_input)
+                            base_url = parsed["url"]
+                            query_params = {}
+                            if "?" in parsed["url"]:
+                                base_url, query_str = parsed["url"].split(
+                                    "?", 1)
+                                parsed_qs = parse_qs(query_str)
+                                query_params = {k: v[0] if len(
+                                    v) == 1 else v for k, v in parsed_qs.items()}
+                            st.session_state.editor = {
+                                "method": parsed["method"], "url": base_url, "query_params": query_params,
+                                "headers": parsed["headers"].copy(), "body_type": parsed.get("body_type", "none")
+                            }
+                            if parsed.get("formdata"):
+                                st.session_state.editor["body_formdata"] = parsed["formdata"]
+                                st.session_state.editor["body_type"] = "form-data"
+                            elif parsed.get("urlencoded"):
+                                st.session_state.editor["body_urlencoded"] = parsed["urlencoded"]
+                                st.session_state.editor["body_type"] = "urlencoded"
+                            elif parsed.get("json") is not None:
+                                st.session_state.editor["body_raw"] = json.dumps(
+                                    parsed["json"], ensure_ascii=False, indent=2)
+                                st.session_state.editor["body_type"] = "raw"
+                            elif parsed.get("data"):
+                                st.session_state.editor["body_raw"] = parsed["data"]
+                                st.session_state.editor["body_type"] = "raw"
+                            st.session_state.editor_version += 1
+                            st.success(
+                                "Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Lỗi khi parse cURL: {e}")
+                    else:
+                        st.warning("Vui lòng paste một lệnh cURL hợp lệ")
+
+                if st.button("🗑️ Clear Editor", type="secondary", use_container_width=True):
+                    st.session_state.editor = {
+                        "method": "GET", "url": "", "query_params": {}, "headers": {}, "body_type": "none",
+                        "body_formdata": {}, "body_urlencoded": {}, "body_raw": ""
+                    }
+                    keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response", "curl_response_json",
+                                     "response_status_code", "generated_testcases", "last_collection_json"]
+                    for key in keys_to_reset:
+                        if key in st.session_state:
+                            del st.session_state[key]
+                    st.session_state.editor_version += 1
+                    st.session_state.swagger_data = None
+                    st.session_state.swagger_file = None
+                    st.success("Đã xóa sạch editor và dữ liệu liên quan!")
+                    st.rerun()
+        st.markdown("---")
+        # Container 2: Request Editor
+        if st.session_state.get("editor", {}).get("url"):
+            with st.container():
+                st.subheader("2. Request Editor")
+
+                # Dùng 3 cột: Method | URL (rộng) | Send (nút)
+                col_method, col_url, col_send = st.columns(
+                    [1, 5, 1.2])  # Tỷ lệ: nhỏ - lớn - vừa
+
+                with col_method:
+                    st.session_state.editor["method"] = st.selectbox(
+                        "Method",
+                        ["GET", "POST", "PUT", "PATCH",
+                            "DELETE", "HEAD", "OPTIONS"],
+                        index=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].index(
+                            st.session_state.editor["method"]
+                        ),
+                        key="method_select",
+                        label_visibility="visible"  # giữ label để rõ ràng
+                    )
+
+                with col_url:
+                    st.session_state.editor["url"] = st.text_input(
+                        "URL",
+                        value=st.session_state.editor["url"],
+                        placeholder="https://api.example.com/endpoint",
+                        key="url_input",
+                        label_visibility="visible"
+                    )
+
+                with col_send:
+                    # Dùng container để nút nằm dưới cùng hàng, căn chỉnh đẹp
+                    # khoảng cách nhỏ để nút thẳng hàng
+                    st.markdown("<div style='height: 28px;'></div>",
+                                unsafe_allow_html=True)
+                    if st.button("Send Request", type="primary", use_container_width=True, key="send_request"):
+                        try:
+                            url_input = st.session_state.editor["url"].strip()
+                            if not url_input:
+                                st.error(
+                                    "Vui lòng nhập URL trước khi gửi request! (Ví dụ: https://api.example.com/users)")
+                                st.stop()
+
+                            # Tự động thêm https:// nếu thiếu scheme
+                            if not url_input.lower().startswith(('http://', 'https://')):
+                                url_input = 'https://' + url_input.lstrip('/')
+                                st.info(
+                                    f"Đã tự động thêm https:// → URL cuối: **{url_input}**")
+
+                            full_url = url_input
+
+                            # Thêm query params nếu có
+                            if st.session_state.editor.get("query_params"):
+                                full_url += ("?" if "?" not in full_url else "&") + \
+                                    urlencode(
+                                        st.session_state.editor["query_params"], doseq=True)
+
+                            # Hiển thị URL cuối (có thể bỏ nếu không cần)
+                            # st.info(f"Đang gửi request tới: **{full_url}**")
+
+                            headers = st.session_state.editor["headers"].copy()
+                            body_type = st.session_state.editor["body_type"]
+                            kwargs = {
+                                "method": st.session_state.editor["method"].upper(),
+                                "url": full_url,
+                                "headers": headers,
+                                "timeout": 60
                             }
 
-                            title_tag = soup.find('title') or soup.find(
-                                'h1') or soup.find('h2')
-                            if title_tag:
-                                actual_responses["collection_name"] = title_tag.get_text(
-                                    strip=True)
+                            has_file = False
 
-                            request_index = 0
-                            for code_tag in code_tags:
-                                body_text = code_tag.get_text(
-                                    strip=False).strip()
+                            if body_type == "none":
+                                pass
+
+                            elif body_type == "form-data":
+                                form_data_dict = st.session_state.editor["body_formdata"].copy(
+                                )
+                                files = {}
+                                data = {}
+                                for key, item in form_data_dict.items():
+                                    field_type = item.get("type", "Text")
+                                    if field_type == "File":
+                                        uploaded_file = item.get(
+                                            "uploaded_file")
+                                        if uploaded_file is not None:
+                                            files[key] = (uploaded_file.name, uploaded_file.getvalue(),
+                                                          uploaded_file.type or 'application/octet-stream')
+                                            has_file = True
+                                        else:
+                                            files[key] = (
+                                                '', '', 'application/octet-stream')
+                                    else:
+                                        data[key] = item.get("value", "")
+                                if files:
+                                    kwargs["files"] = files
+                                if data:
+                                    kwargs["data"] = data
+                                headers.pop("Content-Type", None)
+
+                            elif body_type == "x-www-form-urlencoded":
+                                kwargs["data"] = urlencode(
+                                    st.session_state.editor["body_urlencoded"])
+
+                            elif body_type == "raw":
+                                raw_body = st.session_state.editor["body_raw"].strip(
+                                )
+                                if raw_body:
+                                    content_type = headers.get(
+                                        "Content-Type", "").lower()
+                                    if "application/json" in content_type or raw_body.startswith(("{", "[")):
+                                        try:
+                                            kwargs["json"] = json.loads(
+                                                raw_body)
+                                        except json.JSONDecodeError as e:
+                                            st.error(
+                                                f"JSON body không hợp lệ: {e}")
+                                            st.stop()
+                                    else:
+                                        kwargs["data"] = raw_body
+
+                            # Gửi request
+                            response = requests.request(**kwargs)
+                            st.session_state.curl_response = response
+                            st.session_state.response_status_code = response.status_code
+
+                            content_type_resp = response.headers.get(
+                                'content-type', '')
+                            if 'application/json' in content_type_resp:
                                 try:
-                                    body_json = json.loads(body_text)
-                                except json.JSONDecodeError:
-                                    body_json = {"raw_text": body_text}
-
-                                parent = code_tag.find_parent(
-                                    'div', class_='card-body')
-                                request_name = "Response Body"
-                                if parent:
-                                    title = parent.find(
-                                        'h5', class_='card-title')
-                                    if title:
-                                        request_name = title.get_text(
-                                            strip=True)
-
-                                actual_responses["items"].append({
-                                    "request_name": request_name,
-                                    "index": request_index,
-                                    "response_body": body_json
-                                })
-                                request_index += 1
-
-                            if actual_responses["items"]:
-                                temp_dir = tempfile.gettempdir()
-                                temp_filename = f"actual_responses_temp_{int(time.time())}.json"
-                                temp_path = os.path.join(
-                                    temp_dir, temp_filename)
-
-                                with open(temp_path, "w", encoding="utf-8") as f:
-                                    json.dump(actual_responses, f,
-                                              indent=2, ensure_ascii=False)
-
-                                st.session_state.actual_responses_temp_path = temp_path
-                                st.success(
-                                    f"Đã tự động lưu actual responses tạm: **{temp_filename}** ({len(actual_responses['items'])} items)")
-
+                                    st.session_state.curl_response_json = response.json()
+                                    st.session_state.is_json_response = True
+                                except:
+                                    st.session_state.curl_response_json = response.text
+                                    st.session_state.is_json_response = False
                             else:
-                                st.warning(
-                                    "Không trích xuất được response từ HTML.")
+                                st.session_state.curl_response_json = response.text
+                                st.session_state.is_json_response = False
+
+                            st.success(
+                                f"Thành công! Status code: **{response.status_code}**")
+                            if has_file:
+                                st.info(
+                                    "File đã được gửi dưới dạng multipart/form-data (có binary)")
+                            # Merge Field Intelligence khi có body JSON từ request đã gửi
+                            if st.session_state.get("is_json_response", False) and isinstance(st.session_state.curl_response_json, dict):
+                                # Lấy body_example từ request (body mà user đã nhập)
+                                body_example = st.session_state.editor.get(
+                                    "body_parsed", {})
+                                if not body_example and st.session_state.editor.get("body_raw"):
+                                    try:
+                                        body_example = json.loads(
+                                            st.session_state.editor["body_raw"])
+                                    except:
+                                        pass
+
+                                merged_fields = merge_schema_and_body(  # hàm bạn đã thêm vào utils.py
+                                    st.session_state.get("swagger_data"),
+                                    st.session_state.editor["method"].lower(),
+                                    st.session_state.editor["url"],
+                                    body_example
+                                )
+
+                                # Giữ lại mô tả cũ của user nếu có (description & ai_hint)
+                                old_fields = st.session_state.get(
+                                    "field_intelligence", {})
+                                for path, data in merged_fields.items():
+                                    if path in old_fields:
+                                        data["description"] = old_fields[path].get(
+                                            "description", "")
+                                        data["ai_hint"] = old_fields[path].get(
+                                            "ai_hint", "")
+
+                                st.session_state.field_intelligence = merged_fields
+                            #     st.success(
+                            #         "Đã parse và merge fields từ body/schema (bạn có thể chỉnh mô tả ở phần 3.5 nếu bật toggle)")
+                            # # Detect Swagger (giữ nguyên logic)
+                            url_for_detect = st.session_state.editor["url"]
+                            method_for_detect = st.session_state.editor["method"].upper(
+                            )
+                            # Trong phần send request, kiểm tra Swagger detection
+                            if url_for_detect and url_for_detect.strip():
+                                # Debug: hiển thị thông tin endpoint
+                                parsed_url = urlparse(url_for_detect)
+                                endpoint_path = parsed_url.path
+                                # st.info(
+                                #     f"Debug - Đang tìm Swagger cho: {endpoint_path} ({method_for_detect})")
+
+                                # In ra tất cả paths từ Swagger files để debug
+                                # with st.expander("🔍 Debug Swagger Paths", expanded=False):
+                                #     st.write(
+                                #         "### Các paths có trong Swagger files:")
+                                #     for swagger_file, swagger_data in st.session_state.swagger_files.items():
+                                #         if 'paths' in swagger_data:
+                                #             st.write(
+                                #                 f"**File: {swagger_file}**")
+                                #             paths = list(swagger_data['paths'].keys())[
+                                #                 :20]  # Hiển thị 20 paths đầu
+                                #             for path in paths:
+                                #                 st.write(f"- {path}")
+                                #             if len(swagger_data['paths']) > 20:
+                                #                 st.write(
+                                #                     f"... và {len(swagger_data['paths']) - 20} paths khác")
+
+                                swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
+                                    url_for_detect, method_for_detect
+                                )
+
+                                if swagger_data:
+                                    st.session_state.swagger_data = swagger_data
+                                    st.session_state.swagger_file = swagger_file
+                                    st.success(
+                                        f"Đã detect Swagger thành công từ file: **{swagger_file}**")
+                                else:
+                                    st.session_state.swagger_data = None
+                                    st.session_state.swagger_file = None
+                                    st.warning(
+                                        "Không match được Swagger nào cho endpoint này")
+                                # TỰ ĐỘNG reset field intelligence khi có response mới
+                                if "field_intelligence" in st.session_state:
+                                    del st.session_state.field_intelligence
+                                    st.session_state.show_field_intelligence = False  # Tắt toggle
+
+                        except requests.exceptions.MissingSchema:
+                            st.error(
+                                "URL không hợp lệ (thiếu http/https). Vui lòng kiểm tra và nhập URL đầy đủ!")
+                        except requests.exceptions.RequestException as req_err:
+                            st.error(
+                                f"Lỗi kết nối hoặc request: {str(req_err)}")
+                        except Exception as e:
+                            st.error(
+                                f"Lỗi không xác định khi gửi request: {str(e)}")
+                            import traceback
+                            st.code(traceback.format_exc(), language="python")
+                # Tabs cho Params, Headers, Body
+                editor_tabs = st.tabs(
+                    ["Query Params", "Headers", "Body"])
+
+                with editor_tabs[0]:
+                    if "query_params" not in st.session_state.editor:
+                        st.session_state.editor["query_params"] = {}
+                    query_params = st.session_state.editor["query_params"]
+                    if query_params:
+                        params_df = pd.DataFrame(
+                            {"Key": list(query_params.keys()), "Value": list(query_params.values())})
+                    else:
+                        params_df = pd.DataFrame(columns=["Key", "Value"])
+                    edited_params = st.data_editor(
+                        params_df, num_rows="dynamic", key=f"params_editor_{st.session_state.editor_version}")
+                    new_params = {}
+                    for _, row in edited_params.iterrows():
+                        key = str(row["Key"]).strip() if pd.notna(
+                            row["Key"]) else ""
+                        if key:
+                            value = str(row["Value"]) if pd.notna(
+                                row["Value"]) else ""
+                            new_params[key] = value
+                    st.session_state.editor["query_params"] = new_params
+
+                with editor_tabs[1]:
+                    if "headers" not in st.session_state.editor:
+                        st.session_state.editor["headers"] = {}
+                    headers = st.session_state.editor["headers"]
+                    if headers:
+                        headers_df = pd.DataFrame(
+                            {"Key": list(headers.keys()), "Value": list(headers.values())})
+                    else:
+                        headers_df = pd.DataFrame(columns=["Key", "Value"])
+                    edited_headers = st.data_editor(
+                        headers_df, num_rows="dynamic", key=f"headers_editor_{st.session_state.editor_version}")
+                    new_headers = {}
+                    for _, row in edited_headers.iterrows():
+                        key = str(row["Key"]).strip() if pd.notna(
+                            row["Key"]) else ""
+                        if key:
+                            value = str(row["Value"]) if pd.notna(
+                                row["Value"]) else ""
+                            new_headers[key] = value
+                    st.session_state.editor["headers"] = new_headers
+
+                with editor_tabs[2]:
+                    if "body_type" not in st.session_state.editor:
+                        st.session_state.editor["body_type"] = "none"
+                    if "body_formdata" not in st.session_state.editor:
+                        st.session_state.editor["body_formdata"] = {}
+                    if "body_urlencoded" not in st.session_state.editor:
+                        st.session_state.editor["body_urlencoded"] = {}
+                    if "body_raw" not in st.session_state.editor:
+                        st.session_state.editor["body_raw"] = ""
+                    current_body_type = st.session_state.editor["body_type"]
+                    body_options = ["none", "form-data",
+                                    "x-www-form-urlencoded", "raw"]
+                    body_type = st.radio("Body", options=body_options, index=body_options.index(current_body_type),
+                                         horizontal=True, key=f"body_type_radio_{st.session_state.editor_version}")
+                    st.session_state.editor["body_type"] = body_type
+                    if body_type == "none":
+                        st.info("No body")
+                    elif body_type == "form-data":
+                        st.markdown("**multipart/form-data**")
+                        form_data_dict = st.session_state.editor["body_formdata"]
+                        if form_data_dict:
+                            rows = []
+                            for key, item in form_data_dict.items():
+                                rows.append({"Key": key, "Value": item.get("value", ""), "Type": item.get(
+                                    "type", "Text"), "Description": item.get("desc", "")})
+                            form_df = pd.DataFrame(rows)
+                        else:
+                            form_df = pd.DataFrame(
+                                columns=["Key", "Value", "Type", "Description"])
+                        edited_form = st.data_editor(form_df, num_rows="dynamic", key=f"form_editor_{st.session_state.editor_version}",
+                                                     column_config={
+                                                         "Key": st.column_config.TextColumn("Key", required=True),
+                                                         "Value": st.column_config.TextColumn("Value"),
+                                                         "Type": st.column_config.SelectboxColumn("Type", options=["Text", "File"], required=True),
+                                                         "Description": st.column_config.TextColumn("Description")
+                        })
+                        uploader_container = st.container()
+                        new_form = {}
+                        with uploader_container:
+                            for idx, row in edited_form.iterrows():
+                                key = str(row["Key"]).strip()
+                                if not key:
+                                    continue
+                                field_type = row["Type"]
+                                desc = row.get("Description", "")
+                                if field_type == "Text":
+                                    value = str(row["Value"]) if pd.notna(
+                                        row["Value"]) else ""
+                                    new_form[key] = {"value": value,
+                                                     "type": "Text", "desc": desc}
+                                else:
+                                    st.markdown(
+                                        f"**Upload file cho field: `{key}`**")
+                                    uploaded_file = st.file_uploader(f"Chọn file cho {key}",
+                                                                     key=f"uploader_{st.session_state.editor_version}_{idx}_{key}",
+                                                                     label_visibility="collapsed")
+                                    if uploaded_file is not None:
+                                        file_key = f"uploaded_file_{idx}_{key}"
+                                        st.session_state[file_key] = uploaded_file
+                                        new_form[key] = {
+                                            "value": uploaded_file.name, "type": "File", "desc": desc, "uploaded_file": uploaded_file
+                                        }
+                                        st.success(
+                                            f"✅ Đã chọn: {uploaded_file.name} ({uploaded_file.size} bytes)")
+                                    else:
+                                        old_item = form_data_dict.get(key, {})
+                                        if old_item.get("type") == "File" and "uploaded_file" in old_item:
+                                            new_form[key] = old_item
+                                            st.info(
+                                                f"Đang dùng file đã upload trước: {old_item['value']}")
+                                        else:
+                                            new_form[key] = {"value": "",
+                                                             "type": "File", "desc": desc}
+                                            st.warning("Chưa chọn file")
+                        st.session_state.editor["body_formdata"] = new_form
+                    elif body_type == "x-www-form-urlencoded":
+                        st.markdown("**x-www-form-urlencoded**")
+                        urlencoded = st.session_state.editor["body_urlencoded"]
+                        if urlencoded:
+                            urlenc_df = pd.DataFrame(
+                                {"Key": list(urlencoded.keys()), "Value": list(urlencoded.values())})
+                        else:
+                            urlenc_df = pd.DataFrame(columns=["Key", "Value"])
+                        edited_urlenc = st.data_editor(
+                            urlenc_df, num_rows="dynamic", key=f"urlenc_editor_{st.session_state.editor_version}")
+                        new_urlenc = {}
+                        for _, row in edited_urlenc.iterrows():
+                            key = str(row["Key"]).strip() if pd.notna(
+                                row["Key"]) else ""
+                            if key:
+                                value = str(row["Value"]) if pd.notna(
+                                    row["Value"]) else ""
+                                new_urlenc[key] = value
+                        st.session_state.editor["body_urlencoded"] = new_urlenc
+                    elif body_type == "raw":
+                        st.markdown("**Raw body**")
+                        content_type = st.session_state.editor["headers"].get(
+                            "Content-Type", "").lower()
+                        lang = "json" if "json" in content_type else "text"
+                        st.session_state.editor["body_raw"] = st.text_area("Raw body", value=st.session_state.editor["body_raw"],
+                                                                           height=300, key=f"raw_body_{st.session_state.editor_version}")
+
+        st.markdown("---")
+        # Container 3: Response Viewer
+
+        if "curl_response" in st.session_state and st.session_state.curl_response is not None:
+            with st.container():
+                st.markdown("### 3️⃣ API Response")
+
+                # Response metrics
+                response = st.session_state.curl_response
+                col1, col2, col3, col4 = st.columns(4)
+                with col1:
+                    status_color = "green" if 200 <= response.status_code < 300 else "orange" if 300 <= response.status_code < 400 else "red"
+                    st.markdown(f"""
+                    <div style="text-align: center;">
+                        <div style="font-size: 18px; color: #FFFFFF;">Status Code</div>
+                        <div style="font-size: 40px; font-weight: bold; color: {status_color};">
+                            {response.status_code}
+                        </div>
+                        
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                with col2:
+                    elapsed = response.elapsed.total_seconds()
+                    st.metric("Response Time", f"{elapsed:.2f}s")
+
+                with col3:
+                    size = len(response.content) if response.content else 0
+                    st.metric("Response Size", f"{size:,} bytes")
+
+                with col4:
+                    content_type = response.headers.get(
+                        'content-type', 'unknown').split(';')[0]
+                    st.metric("Content Type", content_type)
+
+                # Response body tabs
+                resp_tabs = st.tabs(
+                    ["Formatted JSON", "Raw Response", "Headers"])
+
+                with resp_tabs[0]:
+                    if st.session_state.get("is_json_response", False):
+                        st.json(st.session_state.curl_response_json,
+                                expanded=False)
+                    else:
+                        st.info("Response không phải JSON format")
+
+                with resp_tabs[1]:
+                    st.code(st.session_state.curl_response_json if st.session_state.get(
+                        "is_json_response") else str(st.session_state.curl_response_json))
+
+                with resp_tabs[2]:
+                    headers_dict = dict(response.headers)
+                    st.json(headers_dict, expanded=False)
+
+        st.markdown("---")
+        # Container 3.5: Field Intelligence Editor (giữ nguyên giao diện)
+        with st.container():
+            st.subheader(
+                "3.5 Mô tả field cho AI")
+
+            # Toggle để bật/tắt Field Intelligence
+            col_toggle, col_info = st.columns([1, 3])
+            with col_toggle:
+                show_field_intelligence = st.toggle(
+                    "Bật Field Intelligence",
+                    value=st.session_state.get(
+                        "show_field_intelligence", False),
+                    help="Bật để nhập mô tả business và rule cho từng field"
+                )
+                st.session_state.show_field_intelligence = show_field_intelligence
+
+            with col_info:
+                if show_field_intelligence:
+                    st.info("""
+                    **📝 Cách sử dụng Field Intelligence:**
+                    1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
+                    2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
+                    
+                    **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
+                    """)
+
+            if show_field_intelligence:
+                # Kiểm tra và tạo field_intelligence nếu chưa có
+                if not st.session_state.get("field_intelligence") and st.session_state.get("curl_response_json"):
+                    with st.spinner("Đang phân tích fields từ response và Swagger..."):
+                        # Lấy body từ request
+                        body_example = None
+                        if st.session_state.editor.get("body_raw"):
+                            try:
+                                body_example = json.loads(
+                                    st.session_state.editor["body_raw"])
+                            except:
+                                body_example = st.session_state.editor.get(
+                                    "body_parsed", {})
+
+                        # Merge schema và body
+                        merged_fields = merge_schema_and_body(
+                            st.session_state.get("swagger_data"),
+                            st.session_state.editor["method"].lower(),
+                            st.session_state.editor["url"],
+                            body_example
+                        )
+
+                        # Thêm cả fields từ response nếu có
+                        if st.session_state.get("is_json_response", False):
+                            response_fields = flatten_json(
+                                st.session_state.curl_response_json)
+                            for path, value in response_fields.items():
+                                if path not in merged_fields:
+                                    # Xác định kiểu từ giá trị
+                                    if isinstance(value, bool):
+                                        field_type = 'boolean'
+                                    elif isinstance(value, (int, float)):
+                                        field_type = 'number'
+                                    elif isinstance(value, str):
+                                        field_type = 'string'
+                                    elif isinstance(value, list):
+                                        field_type = 'array'
+                                    elif isinstance(value, dict):
+                                        field_type = 'object'
+                                    else:
+                                        field_type = 'unknown'
+
+                                    merged_fields[path] = {
+                                        "type": field_type,
+                                        "required": False,
+                                        "format": "",
+                                        "enum": [],
+                                        "min": None,
+                                        "max": None,
+                                        "example": value,
+                                        "description": "",
+                                        "ai_hint": ""
+                                    }
+
+                        st.session_state.field_intelligence = merged_fields
+                        st.success(
+                            f"Đã phân tích được {len(merged_fields)} fields")
+
+                        # Khởi tạo edited_data trong session state
+                        st.session_state.field_intelligence_edited = merged_fields.copy()
+
+                # Hiển thị editor
+                if st.session_state.get("field_intelligence"):
+                    # Tạo DataFrame từ edited data (nếu có), nếu không thì từ gốc
+                    if "field_intelligence_edited" not in st.session_state:
+                        st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
+
+                    # Chuyển dict thành DataFrame (chuyển enum list thành string)
+                    field_list = []
+                    for path, data in st.session_state.field_intelligence_edited.items():
+                        row = {"Path": path}
+
+                        # Tạo bản sao để không ảnh hưởng dữ liệu gốc
+                        data_copy = data.copy()
+
+                        # Chuyển enum list thành string
+                        if "enum" in data_copy and isinstance(data_copy["enum"], list):
+                            data_copy["enum"] = ", ".join(
+                                str(v) for v in data_copy["enum"])
+
+                        # Chuyển None thành empty string
+                        for key in data_copy:
+                            if data_copy[key] is None:
+                                data_copy[key] = ""
+
+                        row.update(data_copy)
+                        field_list.append(row)
+
+                    if field_list:
+                        field_df = pd.DataFrame(field_list)
+
+                        # Tạo tabs cho các loại field
+                        tab_request, tab_response = st.tabs(
+                            ["Các trường trong body", "Các trường trong response"])
+
+                        with tab_request:
+                            # Lọc fields từ request (dựa trên path hoặc logic)
+                            request_fields = [f for f in field_list
+                                              if not f["Path"].startswith("response")
+                                              and not f["Path"].startswith("data.")]
+
+                            if request_fields:
+                                request_df = pd.DataFrame(request_fields)
+
+                                # Sử dụng một key cố định để tránh reset
+                                edited_request_df = st.data_editor(
+                                    request_df,
+                                    column_config={
+                                        "Path": st.column_config.TextColumn("Tên trường", disabled=True),
+                                        "type": st.column_config.TextColumn("Kiểu dữ liệu", disabled=True),
+                                        "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
+                                        "format": st.column_config.TextColumn("Định dạng"),
+                                        "enum": st.column_config.TextColumn("Tập hợp các giá trị cho phép"),
+                                        "min": st.column_config.NumberColumn("Min"),
+                                        "max": st.column_config.NumberColumn("Max"),
+                                        "example": st.column_config.TextColumn("Ví dụ"),
+                                        "description": st.column_config.TextColumn(
+                                            "Mô tả ý nghĩa",
+                                            help="Mô tả ý nghĩa business của field"
+                                        ),
+                                        "ai_hint": st.column_config.TextColumn(
+                                            "Mô tả cho AI",
+                                            help="Rule, constraint, validation cho AI"
+                                        )
+                                    },
+                                    column_order=["Path", "type", "required", "format", "enum",
+                                                  "min", "max", "example", "description", "ai_hint"],
+                                    num_rows="fixed",
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    key="request_fields_editor_fixed"  # Key cố định
+                                )
+
+                                # Nút để lưu thay đổi (chỉ khi người dùng muốn)
+                                col_save, col_reset = st.columns(2)
+                                with col_save:
+                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True):
+                                        # Cập nhật session state khi người dùng bấm lưu
+                                        for _, row in edited_request_df.iterrows():
+                                            path = row["Path"]
+                                            if path in st.session_state.field_intelligence_edited:
+                                                # Parse enum từ string về list
+                                                enum_str = str(row["enum"]) if pd.notna(
+                                                    row["enum"]) else ""
+                                                enum_list = [
+                                                    e.strip() for e in enum_str.split(",") if e.strip()]
+
+                                                st.session_state.field_intelligence_edited[path].update({
+                                                    "required": bool(row["required"]),
+                                                    "format": str(row["format"]) if pd.notna(row["format"]) else "",
+                                                    "enum": enum_list,
+                                                    "min": row["min"] if pd.notna(row["min"]) else None,
+                                                    "max": row["max"] if pd.notna(row["max"]) else None,
+                                                    "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                    "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                                })
+                                        st.success(
+                                            "✅ Đã lưu thay đổi request fields")
+                                        st.rerun()
+
+                                with col_reset:
+                                    if st.button("↩️ Hoàn tác Request Fields", type="secondary", use_container_width=True):
+                                        # Reset về giá trị gốc
+                                        st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
+                                        st.success(
+                                            "✅ Đã hoàn tác về giá trị gốc")
+                                        st.rerun()
+
+                                st.caption(
+                                    "💡 Chỉnh sửa xong, bấm 'Lưu thay đổi' để lưu. AI sẽ dùng khi bạn gen testcase.")
+                            else:
+                                st.info(
+                                    "Chưa có request fields. Hãy send request với body để phân tích.")
+
+                        with tab_response:
+                            # Lọc fields từ response
+                            response_fields = [f for f in field_list
+                                               if f["Path"].startswith(("response", "data.", "result.", "items."))]
+
+                            if response_fields:
+                                response_df = pd.DataFrame(response_fields)
+
+                                edited_response_df = st.data_editor(
+                                    response_df,
+                                    column_config={
+                                        "Path": st.column_config.TextColumn("Field Path", disabled=True),
+                                        "type": st.column_config.TextColumn("Type", disabled=True),
+                                        "example": st.column_config.TextColumn("Example Value", disabled=True),
+                                        "description": st.column_config.TextColumn(
+                                            "Response Field Meaning",
+                                            help="Ý nghĩa của field trong response"
+                                        ),
+                                        "ai_hint": st.column_config.TextColumn(
+                                            "AI Validation Rule",
+                                            help="Rule để validate response field"
+                                        )
+                                    },
+                                    column_order=[
+                                        "Path", "type", "example", "description", "ai_hint"],
+                                    num_rows="fixed",
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    key="response_fields_editor_fixed"  # Key cố định
+                                )
+
+                                # Nút để lưu thay đổi
+                                col_save2, col_reset2 = st.columns(2)
+                                with col_save2:
+                                    if st.button("💾 Lưu thay đổi Response Fields", type="secondary", use_container_width=True):
+                                        for _, row in edited_response_df.iterrows():
+                                            path = row["Path"]
+                                            if path in st.session_state.field_intelligence_edited:
+                                                st.session_state.field_intelligence_edited[path].update({
+                                                    "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                    "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                                })
+                                        st.success(
+                                            "✅ Đã lưu thay đổi response fields")
+                                        st.rerun()
+
+                                with col_reset2:
+                                    if st.button("↩️ Hoàn tác Response Fields", type="secondary", use_container_width=True):
+                                        # Reset về giá trị gốc
+                                        st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
+                                        st.success(
+                                            "✅ Đã hoàn tác về giá trị gốc")
+                                        st.rerun()
+                            else:
+                                st.info(
+                                    "Chưa có response fields. Hãy send request để nhận response.")
+
+                        # Nút reset tất cả (giữ lại)
+                        if st.button("🔄 Reset tất cả về mặc định", type="secondary", use_container_width=True):
+                            st.session_state.field_intelligence = {}
+                            st.session_state.field_intelligence_edited = {}
+                            st.rerun()
+
+                        st.caption(
+                            f"📊 Tổng: {len(field_list)} fields | Chỉnh sửa → Lưu → AI sẽ dùng khi gen testcase")
 
                     else:
-                        st.warning("Không tạo được báo cáo HTML.")
+                        st.info(
+                            "Chưa có field intelligence. Hãy send request trước.")
+                else:
+                    st.info("Bật toggle và send request để phân tích fields.")
 
-                    st.success("✓ Đã chạy collection xong!")
+                # Phần upload field config (tùy chọn)
+                uploaded_field_config = st.file_uploader(
+                    "📁 Upload Field Intelligence Config (JSON) - Tùy chọn",
+                    type=["json"],
+                    help="Upload file config field intelligence đã lưu trước đó",
+                    key="field_config_uploader"
+                )
 
-            except Exception as e:
-                st.error(f"Lỗi khi chạy Newman: {str(e)}")
-                import traceback
-                st.code(traceback.format_exc())
+                if uploaded_field_config:
+                    try:
+                        field_config = json.loads(uploaded_field_config.read())
+                        if "fields" in field_config:
+                            st.session_state.field_intelligence = field_config["fields"]
+                            st.session_state.field_intelligence_edited = field_config["fields"].copy(
+                            )
+                            st.success(
+                                f"Đã load {len(field_config['fields'])} fields từ config file")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"Lỗi khi đọc file config: {e}")
+                st.markdown("---")
+        # Container 4: AI Testcase Generation
+        with st.container():
+            st.markdown("### 4️⃣ AI Testcase Generation")
 
-    # ====================== TẠO COLLECTION SELF-HEALED ======================
-    if st.session_state.get("actual_responses_temp_path"):
-        st.markdown("### Tạo Collection Self-Healing (Dùng actual từ file tạm)")
+            # Swagger detection info
+            if st.session_state.get("swagger_data"):
+                st.success(
+                    f"🟢 **Swagger detected:** {st.session_state.get('swagger_file', 'Unknown')}")
+            else:
+                st.info(
+                    "🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
 
-        fix_key = f"fix_collection_btn_{st.session_state.get('editor_version', 0)}"
+            # Generation options
+            col_gen, col_config = st.columns([2, 1])
 
-        if st.button("Tạo & Tải Collection Đã Sửa", type="primary", use_container_width=True, key=fix_key):
-            if "generated_testcases" not in st.session_state or not st.session_state.generated_testcases:
-                st.error("Chưa có testcase gốc nào! Vui lòng sinh testcase trước.")
-                st.stop()
+            with col_gen:
+                st.markdown("#### Chọn chiến lược sinh testcase")
+                gen_option = st.radio(
+                    "Chọn chiến lược sinh testcase:",
+                    [
+                        "Batch 1: Positive + Validation cơ bản (Nhanh nhất)",
+                        "Toàn bộ: Bao quát đầy đủ các trường hợp",
+                        "Tùy chỉnh số lượng"
+                    ],
+                    index=1
+                )
 
-            temp_path = st.session_state.get("actual_responses_temp_path")
-            if not temp_path or not os.path.exists(temp_path):
-                st.error(
-                    "Không tìm thấy file actual tạm. Hãy chạy collection lại.")
-                st.stop()
+                if "Tùy chỉnh" in gen_option:
+                    target_total = st.slider(
+                        "Số testcase muốn sinh", 10, 100, 25, 5)
+                else:
+                    target_total = st.session_state.get("suggested_total", 25)
 
-            with st.spinner("Đang sửa bằng actual từ file tạm..."):
-                try:
-                    with open(temp_path, "r", encoding="utf-8") as f:
-                        actual_data = json.load(f)
-
-                    actual_responses_list = []
-                    for item in actual_data.get("items", []):
-                        if "Response Body" in item.get("request_name", ""):
-                            body = item.get("response_body", {})
-                            # Suy luận status từ body để xử lý 401, 500, 502
-                            msg_code = (body.get("message", [{}])[
-                                        0] or {}).get("code", "")
-                            if "UNAUTHORIZED" in msg_code.upper() or "TOKEN" in msg_code.upper():
-                                status = 401
-                            elif "INTERNAL" in msg_code.upper() or "SERVER_ERROR" in msg_code.upper():
-                                status = 500
-                            elif "BAD_GATEWAY" in msg_code.upper() or "502" in str(body):
-                                status = 502
-                            elif "SUCCESS" in msg_code:
-                                status = 200
-                            else:
-                                status = 400  # fallback
-                            actual_responses_list.append(
-                                {"status": status, "body": body})
-
-                    if not actual_responses_list:
-                        st.error("File tạm không có response body nào.")
+                # Tìm phần code này trong Container 4 (AI Testcase Generation):
+                if st.button("Tạo Testcases với AI", type="primary", use_container_width=True):
+                    if "curl_response" not in st.session_state:
+                        st.warning(
+                            "Vui lòng bấm **Send** trước để có response thực tế!")
                         st.stop()
 
-                    st.info(
-                        f"Đọc từ file tạm: **{len(actual_responses_list)}** actual responses")
+                    # Định nghĩa request_info và response_info TRƯỚC
+                    body_raw = st.session_state.editor.get("body_raw", "")
+                    body_parsed = None
+                    if body_raw:
+                        try:
+                            body_parsed = json.loads(body_raw)
+                        except:
+                            body_parsed = body_raw
 
-                    # Heal theo thứ tự
-                    fixed_testcases = []
-                    healed_count = 0
+                    request_info = {
+                        "method": st.session_state.editor["method"],
+                        "url": st.session_state.editor["url"],
+                        "headers": st.session_state.editor["headers"],
+                        "body_raw": body_raw,
+                        "body_parsed": body_parsed
+                    }
+                    response_info = {
+                        "status_code": st.session_state.response_status_code,
+                        "response_json": st.session_state.curl_response_json
+                    }
 
-                    for idx, tc in enumerate(st.session_state.generated_testcases):
-                        tc_copy = tc.copy()
-                        if idx < len(actual_responses_list):
-                            real = actual_responses_list[idx]
-                            tc_copy["expected_status"] = real["status"]
-                            tc_copy["expected_body"] = real["body"]
-                            tc_copy["_healed"] = True
-                            healed_count += 1
-                        else:
-                            tc_copy["_healed"] = False
+                    # TỰ ĐỘNG xây dựng field spec từ field_intelligence_edited
+                    field_spec_str = ""
+                    if "field_intelligence_edited" in st.session_state and st.session_state.field_intelligence_edited:
+                        # Chỉ lấy request fields (bỏ response fields)
+                        request_fields = {}
+                        for path, data in st.session_state.field_intelligence_edited.items():
+                            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                                request_fields[path] = data
 
-                        fixed_testcases.append(tc_copy)
+                        if request_fields:
+                            field_spec_str = "=== FIELD INTELLIGENCE (từ phần 3.5) ===\n"
+                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
 
-                    st.success(
-                        f"Đã self-heal **{healed_count}/{len(fixed_testcases)}** testcase!")
+                            for path, data in request_fields.items():
+                                field_spec_str += f"• {path}:\n"
+                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
+                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
+                                if data.get('format'):
+                                    field_spec_str += f"  Format: {data['format']}\n"
+                                if data.get('enum'):
+                                    field_spec_str += f"  Enum: {data['enum']}\n"
+                                if data.get('min') is not None:
+                                    field_spec_str += f"  Min: {data['min']}\n"
+                                if data.get('max') is not None:
+                                    field_spec_str += f"  Max: {data['max']}\n"
+                                if data.get('example'):
+                                    field_spec_str += f"  Example: {data['example']}\n"
+                                if data.get('description'):
+                                    field_spec_str += f"  Description: {data['description']}\n"
+                                if data.get('ai_hint'):
+                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
+                                field_spec_str += "\n"
 
-                    healed_collection = generate_postman_collection(
-                        testcases=fixed_testcases,
-                        base_method=st.session_state.editor["method"],
-                        base_url=st.session_state.editor["url"],
-                        base_headers=st.session_state.editor["headers"],
-                        response_sample=None,
-                        request_body_sample=st.session_state.editor.get(
-                            "body_raw", {})
-                    )
+                            field_spec_str += "Rules từ Field Intelligence:\n"
+                            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+                            field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
+                            field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
+                            field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
+                            field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
 
-                    collection_json = json.dumps(
-                        healed_collection, indent=2, ensure_ascii=False)
-                    st.session_state.last_fixed_collection_json = collection_json
+                            st.info(
+                                f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence (đã chỉnh sửa)")
 
-                    file_name = f"SELF_HEALED_{st.session_state.editor['method']}_warehouse_create_{len(fixed_testcases)}_healed.json"
+                    # Phần còn lại giữ nguyên
+                    if "Batch 1" in gen_option:
+                        batches = [
+                            (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
+                    else:
+                        num_batches = max(1, (target_total - 1) // 25 + 1)
+                        batches = []
+                        remaining = target_total
+                        for i in range(num_batches):
+                            size = min(25, remaining)
+                            if i == 0:
+                                focus = "Positive cases + Validation cơ bản + Missing required fields"
+                            elif i == num_batches - 1:
+                                focus = "Negative nâng cao + Edge cases + Security + Các case sáng tạo"
+                            else:
+                                focus = "Negative cases + Boundary values + Invalid formats"
+                            batches.append((size, focus))
+                            remaining -= size
 
-                    st.download_button(
-                        label=f"⬇️ Tải Collection Self-Healed ({len(fixed_testcases)} requests)",
-                        data=collection_json,
-                        file_name=file_name,
-                        mime="application/json",
-                        use_container_width=True
-                    )
+                    # Lấy API key và model
+                    selected_model_name = st.session_state.get(
+                        "ai_model_select", "Gemini 2.5 Pro (Ổn định)")
+                    if "Grok" in selected_model_name:
+                        api_key = st.secrets.get("XAI_API_KEY")
+                        model = "grok-beta"
+                    elif "Gemini 3 Pro Preview" in selected_model_name:
+                        api_key = st.secrets.get("GEMINI_API_KEY")
+                        model = "gemini-3-pro-preview"
+                    elif "Gemini 3 Flash Preview" in selected_model_name:
+                        api_key = st.secrets.get("GEMINI_API_KEY")
+                        model = "gemini-3-flash-preview"
+                    elif "Deep Research Pro Preview" in selected_model_name:
+                        api_key = st.secrets.get("GEMINI_API_KEY")
+                        model = "deep-research-pro-preview-12-2025"
+                    elif "Gemini 2.5 Pro" in selected_model_name:
+                        api_key = st.secrets.get("GEMINI_API_KEY")
+                        model = "gemini-2.5-pro"
+                    else:
+                        api_key = st.secrets.get("OPENAI_API_KEY")
+                        model = "gpt-4o"
 
-                    st.balloons()
+                    if not api_key:
+                        st.error(
+                            f"Không tìm thấy API key cho model {selected_model_name}")
+                        st.stop()
 
-                except Exception as e:
-                    st.error(f"Lỗi khi self-heal: {str(e)}")
-                    import traceback
-                    st.code(traceback.format_exc())
-
-    # ====================== CẤU HÌNH THỦ CÔNG & GENERATE SCRIPT ======================
-    st.subheader("Cấu hình thủ công & Generate Postman Script")
-    body_raw_dummy = st.session_state.editor.get("body_raw", "")
-    row_dummy = {"body": body_raw_dummy}
-    render_dynamic_config(row_dummy, body_raw_dummy,
-                          "json", "cURL", pd.DataFrame())
-    render_assertion_ui(row_dummy, st.session_state.get(
-        "curl_response_json"), 200, prefix="curl")
-    pre_script = generate_pre_request_script(
-        row_dummy, st.session_state.dynamic_configs, st.session_state.header_configs)
-    if "let body =" in pre_script or "pm.request.headers.upsert" in pre_script:
-        st.markdown("### Pre-request Script")
-        st.code(pre_script, language="javascript")
-        st.download_button("⬇️ Tải Pre-request Script", pre_script,
-                           file_name="pre_request_curl.js", mime="text/javascript")
-    else:
-        st.info("Chưa có giá trị động nào được cấu hình → Pre-request Script trống")
-    assertions_current = st.session_state.get("assertions_curl", {})
-    if assertions_current:
-        test_script = generate_postman_test(
-            assertions_current, st.session_state.get("selected_status_curl", 200))
-        st.markdown("### Test Script")
-        st.code(test_script, language="javascript")
-        st.download_button("⬇️ Tải Test Script", test_script,
-                           file_name="test_curl.js", mime="text/javascript")
-    else:
-        st.info("Chưa có assertion nào → Test Script trống")
-# ────────────────────────────────────────────────
-#          TAB 3: Run & Heal Uploaded Collection
-# ────────────────────────────────────────────────
-with tab3:
-    st.header("Run & Self-Heal Postman Collection (từ file upload)")
-
-    st.markdown(
-        "Upload file **Postman Collection JSON** (.json) để chạy với Newman và tự động heal dựa trên actual responses thực tế. "
-        "File report.html và actual responses sẽ được lưu vào thư mục Temp để mở trực tiếp theo dõi."
-    )
-
-    uploaded_coll_file = st.file_uploader(
-        "Chọn file Collection JSON",
-        type=["json"],
-        accept_multiple_files=False,
-        key="tab3_uploader"
-    )
-
-    current_coll_json = None
-    current_coll_name = "Unknown"
-
-    if uploaded_coll_file is not None:
-        try:
-            current_coll_json = uploaded_coll_file.read().decode("utf-8")
-            coll_data = json.loads(current_coll_json)
-
-            if "info" not in coll_data or "item" not in coll_data:
-                st.error(
-                    "File không phải là Postman Collection hợp lệ (thiếu 'info' hoặc 'item').")
-                current_coll_json = None
-            else:
-                current_coll_name = coll_data.get(
-                    "info", {}).get("name", "Unnamed Collection")
-                item_count = 0
-                if isinstance(coll_data["item"], list):
-                    for it in coll_data["item"]:
-                        if "item" in it:
-                            item_count += len(it["item"])
-                        else:
-                            item_count += 1
-                st.success(
-                    f"Đã upload thành công: **{current_coll_name}** ({item_count} request)")
-                st.session_state.tab3_collection_json = current_coll_json
-                st.session_state.tab3_collection_name = current_coll_name
-
-        except Exception as e:
-            st.error(f"Không đọc được file JSON: {str(e)}")
-            current_coll_json = None
-
-    elif "tab3_collection_json" in st.session_state:
-        current_coll_json = st.session_state.tab3_collection_json
-        current_coll_name = st.session_state.get(
-            "tab3_collection_name", "Unnamed Collection")
-        st.info(
-            f"Đang dùng collection đã upload trước: **{current_coll_name}**")
-
-    if not current_coll_json:
-        st.info("Vui lòng upload file collection trước.")
-    else:
-        # Nút Run luôn hiển thị
-        if st.button("▶️ Run Collection với Newman", type="primary", use_container_width=True, key="tab3_run_btn"):
-            with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
-                try:
-                    if "tab3_temp_dir" not in st.session_state:
-                        st.session_state.tab3_temp_dir = tempfile.mkdtemp(
-                            prefix="newman_tab3_")
-
-                    tmp_dir = st.session_state.tab3_temp_dir
-                    coll_path = os.path.join(
-                        tmp_dir, "uploaded_collection.json")
-                    json_rep_path = os.path.join(tmp_dir, "newman_report.json")
-                    html_rep_path = os.path.join(tmp_dir, "report.html")
-
-                    with open(coll_path, "w", encoding="utf-8") as f:
-                        f.write(current_coll_json)
-
-                    npx_path = r"C:\Program Files\nodejs\npx.cmd"  # chỉnh nếu cần
-                    cmd = [
-                        npx_path, "newman", "run", coll_path,
-                        "--reporters", "cli,json,htmlextra",
-                        "--reporter-json-export", json_rep_path,
-                        "--reporter-htmlextra-export", html_rep_path,
-                        "--reporter-htmlextra-logs",
-                        "--reporter-htmlextra-show-request-body",
-                        "--reporter-htmlextra-show-response-body",
-                        "--suppress-exit-code",
-                        "--timeout-request", "60000",
-                    ]
-
-                    result = sp.run(cmd, capture_output=True,
-                                    text=True, timeout=900)
-
-                    if result.stdout:
-                        with st.expander("Newman CLI Output"):
-                            st.code(result.stdout, "bash")
-
-                    if result.stderr:
-                        with st.expander("Warnings / Errors"):
-                            st.code(result.stderr, "bash")
-
-                    st.info(f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
-                    st.markdown(
-                        f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
-
-                    if os.path.exists(html_rep_path):
-                        with open(html_rep_path, "r", encoding="utf-8") as f:
-                            html_content = f.read()
-                        st.session_state.tab3_html_report = html_content
-
+                    all_testcases = []
+                    for batch_idx, (batch_size, focus) in enumerate(batches):
                         st.markdown(
-                            "### 📊 Báo cáo chi tiết Newman (htmlextra)")
-                        st.components.v1.html(
-                            html_content, height=1000, scrolling=True)
+                            f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
 
-                        st.success(
-                            f"✅ File report.html đã lưu tại: **{html_rep_path}**")
-                        st.markdown(
-                            f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+                        # Thêm vào enhanced_prompt
+                        enhanced_prompt = f"""
+                Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+                Endpoint: {request_info['method'].upper()} {request_info['url']}
+                Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+                Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+                Tập trung batch này vào: {focus}
+                Ưu tiên cao cho các validation thực tế:
+                - code: không trùng, không rỗng, không ký tự đặc biệt
+                - name: không rỗng, không chỉ khoảng trắng
+                - percentage/amount/outPriceTax: không âm, hợp lý
+                - vatRate/statusSale: giá trị hợp lệ (theo business)
+                - description: có/không có đều được
 
-                        # Parse pass % và assertion details (giữ nguyên)
-                        with st.spinner("Đang trích xuất tỉ lệ pass và chi tiết assertion..."):
-                            soup = BeautifulSoup(html_content, 'html.parser')
-                            pass_dict = {}
-                            assertion_details = {}
+                {field_spec_str}  # <--- Phần Field Intelligence
 
-                            cards = soup.find_all("div", class_="card")
-                            for card in cards:
-                                header = card.find("div", class_="card-header")
-                                if not header:
-                                    continue
-                                a_tag = header.find("a")
-                                if not a_tag:
-                                    continue
-                                raw_name = a_tag.get_text(strip=True)
-                                if "Iteration" in raw_name:
-                                    parts = raw_name.split(" - ")
-                                    raw_name = " - ".join(parts[2:]).strip() if len(
-                                        parts) >= 3 else parts[1].strip()
-                                clean_name = raw_name.strip()
-                                if not clean_name:
-                                    continue
+                Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+                - name: ngắn gọn, rõ ràng
+                - description: chi tiết mục đích
+                - type: Positive / Negative / Validation / Edge / Security
+                - expected_status: mã HTTP chính xác
+                - modified_request: chỉ ghi đè field thay đổi (body và headers)
+                - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+                Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
+                """
 
-                                percent_tag = card.find(
-                                    'h5', attrs={'style': lambda s: s and 'padding-top:5px;' in s})
-                                if percent_tag:
-                                    strong = percent_tag.find('strong')
-                                    if strong:
-                                        pct_text = strong.get_text(
-                                            strip=True).replace('%', '').strip()
-                                        try:
-                                            pct = float(pct_text)
-                                            pass_dict[clean_name] = pct
-                                        except:
-                                            pass
-
-                                table = card.find('table', class_='datatable')
-                                if table:
-                                    tfoot = table.find('tfoot')
-                                    if tfoot:
-                                        tds = tfoot.find_all('td')
-                                        if len(tds) >= 4:
-                                            try:
-                                                passed = int(
-                                                    tds[1].get_text(strip=True))
-                                                failed = int(
-                                                    tds[2].get_text(strip=True))
-                                                skipped = int(
-                                                    tds[3].get_text(strip=True))
-                                                total = passed + failed + skipped
-                                                assertion_details[clean_name] = {
-                                                    "passed": passed, "failed": failed, "skipped": skipped, "total": total
-                                                }
-                                            except:
-                                                pass
-
-                            st.session_state.tab3_pass_dict = pass_dict
-                            st.session_state.tab3_assertion_details = assertion_details
-
-                            if pass_dict:
-                                pass_data = [{"Request Name": name, "Pass %": pct}
-                                             for name, pct in pass_dict.items()]
-                                df_pass = pd.DataFrame(pass_data)
-                                st.subheader(
-                                    "📊 Tỉ lệ Pass Assertion từng Request")
-                                st.dataframe(df_pass.style.format(
-                                    {"Pass %": "{:.1f} %"}))
-                                valid_pcts = df_pass["Pass %"].dropna()
-                                if not valid_pcts.empty:
-                                    st.metric("Trung bình Pass",
-                                              f"{valid_pcts.mean():.1f} %")
-
-                            if assertion_details:
-                                detail_data = [{"Request Name": name, "Passed": d["passed"], "Failed": d["failed"],
-                                                "Skipped": d["skipped"], "Total": d["total"]} for name, d in assertion_details.items()]
-                                df_detail = pd.DataFrame(detail_data)
-                                st.subheader(
-                                    "📊 Chi tiết Passed / Failed / Skipped từng Request")
-                                st.dataframe(df_detail)
-
-                        # Nút tải report.html
-                        with open(html_rep_path, "rb") as f_html:
-                            st.download_button(
-                                label="Tải report.html về máy",
-                                data=f_html,
-                                file_name=f"newman_report_{int(time.time())}.html",
-                                mime="text/html",
-                                use_container_width=True
+                        with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
+                            # Gọi AI với field_intelligence
+                            batch_testcases = generate_advanced_testcases_with_ai(
+                                request_info=request_info,
+                                response_info=response_info,
+                                api_key=api_key,
+                                model=model,
+                                extra_prompt=enhanced_prompt,
+                                field_intelligence=request_fields if 'request_fields' in locals(
+                                ) and request_fields else None
                             )
+                            if batch_testcases and isinstance(batch_testcases, list):
+                                all_testcases.extend(batch_testcases)
+                                st.success(
+                                    f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
+                            else:
+                                st.error(
+                                    f"Batch {batch_idx + 1} không sinh được testcase nào")
 
-                    # Trích xuất actual responses
-                    with st.spinner("Tự động trích xuất và lưu actual responses..."):
-                        soup = BeautifulSoup(html_content, 'html.parser')
-                        code_tags = soup.find_all('code', class_='prettyPrint')
+                    if all_testcases:
+                        st.session_state.generated_testcases = all_testcases
+                        st.success(
+                            f"🎉 HOÀN TẤT! Tổng cộng sinh được **{len(all_testcases)} testcase** chất lượng cao, bao quát đầy đủ!")
+                        st.balloons()
+                    else:
+                        st.error(
+                            "Không sinh được testcase nào từ tất cả batch.")
 
-                        actual_responses = {
-                            "collection_name": current_coll_name,
+                    with col_config:
+                        st.selectbox(
+                            "Model AI đã chọn",
+                            ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
+                                "Gemini 3 Flash Preview", "GPT-4o"],
+                            key="ai_model_display",
+                            disabled=True
+                        )
+            # st.caption(
+            #     f"Selected: {st.session_state.get('ai_model_select', 'Gemini 2.5 Pro')}")
+        st.markdown("---")
+        # Container 5: Generated Testcases List
+        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
+            with st.container():
+                st.subheader(
+                    f"Generated Testcases ({len(st.session_state.generated_testcases)} cases)")
+
+                # Thống kê loại testcase (không icon)
+                type_counts = {}
+                for tc in st.session_state.generated_testcases:
+                    t = tc.get("type", "Other")
+                    type_counts[t] = type_counts.get(t, 0) + 1
+
+                if type_counts:
+                    cols = st.columns(len(type_counts))
+                    for col, (t, cnt) in zip(cols, type_counts.items()):
+                        with col:
+                            st.metric(t.capitalize(), cnt)
+
+                st.markdown("---")
+
+                # Danh sách testcase
+                for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
+                    # Lấy và làm sạch tên
+                    original_name = tc.get('name', f"Testcase {idx}").strip()
+                    cleaned_name = original_name
+
+                    # Loại bỏ tiền tố TCxx_ hoặc Testcase xx_ cũ nếu có
+                    if '_' in original_name:
+                        parts = original_name.split('_', 1)
+                        if len(parts) > 1:
+                            prefix = parts[0].lower()
+                            if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
+                                    (prefix.startswith('testcase') and prefix[8:].isdigit()):
+                                cleaned_name = parts[1].strip()
+
+                    # Đánh số lại theo thứ tự toàn cục
+                    tc_name = f"TC{idx:02d}_{cleaned_name}"
+
+                    tc_type = tc.get('type', 'Unknown')
+
+                    with st.expander(tc_name, expanded=False):
+                        col1, col2 = st.columns([1, 2])
+                        with col1:
+                            st.write(f"**Type:** {tc_type}")
+                            st.write(
+                                f"**Expected Status:** {tc.get('expected_status', 200)}")
+
+                        with col2:
+                            if tc.get("modified_request"):
+                                st.markdown("**Modified Request**")
+                                st.json(tc["modified_request"], expanded=False)
+
+                            if tc.get("expected_body"):
+                                st.markdown("**Expected Body**")
+                                st.json(tc["expected_body"], expanded=False)
+
+                # Action buttons
+                # col1, col2 = st.columns(2)
+                # with col1:
+                if st.button("Tạo Postman Collection", type="primary", use_container_width=True):
+                    with st.spinner("Đang tạo Postman Collection..."):
+                        collection = generate_postman_collection(
+                            testcases=st.session_state.generated_testcases,
+                            base_method=st.session_state.editor["method"],
+                            base_url=st.session_state.editor["url"],
+                            base_headers=st.session_state.editor["headers"],
+                            response_sample=st.session_state.curl_response_json,
+                            request_body_sample=st.session_state.editor.get(
+                                "body_raw", {})
+                        )
+                        collection_json = json.dumps(
+                            collection, indent=2, ensure_ascii=False)
+                        st.session_state.last_collection_json = collection_json
+
+                        # Xuất expected responses từ AI
+                        expected_responses = {
+                            "collection_name": collection["info"]["name"],
                             "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
                             "items": []
                         }
+                        for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
+                            item = {
+                                "testcase_id": f"TC{idx:02d}",
+                                "name": tc.get("name", f"Testcase {idx}"),
+                                "description": tc.get("description", ""),
+                                "type": tc.get("type", "Unknown"),
+                                "expected_status": tc.get("expected_status", 200),
+                                "expected_response_body": tc.get("expected_body")
+                            }
+                            expected_responses["items"].append(item)
+                        expected_json = json.dumps(
+                            expected_responses, indent=2, ensure_ascii=False)
+                        expected_filename = f"expected_responses_{collection['info']['name']}.json"
+                        st.download_button(
+                            label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
+                            data=expected_json,
+                            file_name=expected_filename,
+                            mime="application/json",
+                            use_container_width=True
+                        )
 
-                        title_tag = soup.find('title') or soup.find(
-                            'h1') or soup.find('h2')
-                        if title_tag:
-                            actual_responses["collection_name"] = title_tag.get_text(
-                                strip=True)
+                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                            "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
+                        file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(st.session_state.generated_testcases)}_cases.json"
 
-                        request_index = 0
-                        for code_tag in code_tags:
-                            body_text = code_tag.get_text(strip=False).strip()
-                            try:
-                                body_json = json.loads(body_text)
-                            except json.JSONDecodeError:
-                                body_json = {"raw_text": body_text}
+                        st.download_button(
+                            label=f"⬇️ Tải Postman Collection ({len(st.session_state.generated_testcases)} requests)",
+                            data=collection_json,
+                            file_name=file_name,
+                            mime="application/json",
+                            use_container_width=True
+                        )
+                        st.success("Đã tạo thành công Postman Collection!")
+                        st.balloons()
 
-                            parent = code_tag.find_parent(
-                                'div', class_='card-body')
-                            request_name = "Response Body"
-                            if parent:
-                                title = parent.find('h5', class_='card-title')
-                                if title:
-                                    request_name = title.get_text(strip=True)
+                # with col2:
+                    # if st.button("Tải Testcase Excel Vip Pro", type="secondary", use_container_width=True):
+                    #     with st.spinner("Đang tạo báo cáo testcase chuyên nghiệp..."):
+                    #         wb = Workbook()
+                    #         ws_cover = wb.active
+                    #         ws_cover.title = "Cover"
 
-                            actual_responses["items"].append({
-                                "request_name": request_name,
-                                "index": request_index,
-                                "response_body": body_json
-                            })
-                            request_index += 1
+                    #         # ─── SHEET COVER ────────────────────────────────────────
+                    #         title_font = Font(name='Calibri', size=20,
+                    #                           bold=True, color="1F4E78")
+                    #         subtitle_font = Font(
+                    #             name='Calibri', size=14, bold=True)
+                    #         normal_font = Font(name='Calibri', size=11)
 
-                        if actual_responses["items"]:
-                            actual_filename = f"actual_responses_tab3_{int(time.time())}.json"
-                            actual_path = os.path.join(
-                                tmp_dir, actual_filename)
-                            with open(actual_path, "w", encoding="utf-8") as f:
-                                json.dump(actual_responses, f,
-                                          indent=2, ensure_ascii=False)
+                    #         ws_cover['A2'] = "BÁO CÁO TESTCASE TỰ ĐỘNG"
+                    #         ws_cover['A2'].font = title_font
+                    #         ws_cover.merge_cells('A2:F2')
+                    #         ws_cover['A2'].alignment = Alignment(
+                    #             horizontal="center", vertical="center")
 
-                            st.session_state.tab3_actual_temp_path = actual_path
+                    #         ws_cover['A4'] = "API Endpoint:"
+                    #         ws_cover['B4'] = f"{st.session_state.editor['method']} {st.session_state.editor['url']}"
+                    #         ws_cover['A4'].font = subtitle_font
+                    #         ws_cover['B4'].font = normal_font
+
+                    #         ws_cover['A5'] = "Ngày tạo:"
+                    #         ws_cover['B5'] = datetime.now().strftime(
+                    #             "%d/%m/%Y %H:%M")
+                    #         ws_cover['A6'] = "Người tạo:"
+                    #         ws_cover['B6'] = "Phạm Minh Đức"
+                    #         ws_cover['A7'] = "Số lượng testcase:"
+                    #         ws_cover['B7'] = len(
+                    #             st.session_state.generated_testcases)
+
+                    #         for row in range(4, 8):
+                    #             ws_cover[f'A{row}'].font = subtitle_font
+                    #             ws_cover[f'B{row}'].font = normal_font
+
+                    #         ws_cover.column_dimensions['A'].width = 20
+                    #         ws_cover.column_dimensions['B'].width = 60
+
+                    #         # ─── SHEET SUMMARY ──────────────────────────────────────
+                    #         ws_summary = wb.create_sheet("Summary", 1)
+
+                    #         ws_summary['A1'] = "THỐNG KÊ TESTCASE"
+                    #         ws_summary['A1'].font = Font(
+                    #             bold=True, size=16, color="1F4E78")
+                    #         ws_summary.merge_cells('A1:D1')
+                    #         ws_summary['A1'].alignment = Alignment(
+                    #             horizontal="center")
+
+                    #         headers_summary = ["Loại Testcase",
+                    #                            "Số lượng", "Tỷ lệ (%)", "Mô tả ngắn"]
+                    #         for col, h in enumerate(headers_summary, 1):
+                    #             cell = ws_summary.cell(3, col, h)
+                    #             cell.font = Font(bold=True)
+                    #             cell.fill = PatternFill(
+                    #                 "solid", start_color="D9EAD3")
+                    #             cell.alignment = Alignment(horizontal="center")
+
+                    #         type_counts = {"Positive": 0, "Negative": 0,
+                    #                        "Validation": 0, "Edge": 0, "Security": 0, "Other": 0}
+                    #         for tc in st.session_state.generated_testcases:
+                    #             t = tc.get("type", "Other")
+                    #             type_counts[t] = type_counts.get(t, 0) + 1
+
+                    #         total = len(st.session_state.generated_testcases)
+                    #         row = 4
+                    #         for t, cnt in type_counts.items():
+                    #             if cnt == 0:
+                    #                 continue
+                    #             ws_summary[f'A{row}'] = t
+                    #             ws_summary[f'B{row}'] = cnt
+                    #             ws_summary[f'C{row}'] = f"{cnt / total * 100:.1f}%" if total > 0 else "0%"
+                    #             ws_summary[f'D{row}'] = {
+                    #                 "Positive": "Trường hợp thành công bình thường",
+                    #                 "Negative": "Trường hợp lỗi dự kiến (4xx)",
+                    #                 "Validation": "Kiểm tra validate input",
+                    #                 "Edge": "Giá trị biên, max/min",
+                    #                 "Security": "Kiểm tra bảo mật",
+                    #                 "Other": "Các case khác"
+                    #             }.get(t, "")
+                    #             row += 1
+
+                    #         # Format bảng Summary
+                    #         tab = Table(displayName="SummaryTable",
+                    #                     ref=f"A3:D{row-1}")
+                    #         style = TableStyleInfo(name="TableStyleMedium9", showFirstColumn=False,
+                    #                                showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+                    #         tab.tableStyleInfo = style
+                    #         ws_summary.add_table(tab)
+
+                    #         ws_summary.column_dimensions['A'].width = 18
+                    #         ws_summary.column_dimensions['B'].width = 12
+                    #         ws_summary.column_dimensions['C'].width = 12
+                    #         ws_summary.column_dimensions['D'].width = 45
+
+                    #         # ─── SHEET TESTCASES ────────────────────────────────────
+                    #         ws_tc = wb.create_sheet("Testcases", 2)
+
+                    #         headers = [
+                    #             "STT", "ID TC", "Tên Testcase", "Loại", "Priority", "Mô tả",
+                    #             "Method", "Endpoint", "Headers", "Body", "Expected Status", "Expected Body"
+                    #         ]
+
+                    #         # Header style
+                    #         header_fill = PatternFill(
+                    #             start_color="4F81BD", end_color="4F81BD", fill_type="solid")
+                    #         header_font = Font(bold=True, color="FFFFFF")
+
+                    #         for col_num, header in enumerate(headers, 1):
+                    #             cell = ws_tc.cell(1, col_num, header)
+                    #             cell.fill = header_fill
+                    #             cell.font = header_font
+                    #             cell.alignment = Alignment(
+                    #                 horizontal="center", vertical="center", wrap_text=True)
+                    #             cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                    #                                  top=Side(style='thin'), bottom=Side(style='thin'))
+
+                    #         # Dữ liệu
+                    #         priority_map = {
+                    #             "Positive": "Medium", "Negative": "High", "Validation": "High",
+                    #             "Edge": "Medium", "Security": "Critical", "Other": "Low"
+                    #         }
+
+                    #         for i, tc in enumerate(st.session_state.generated_testcases):
+                    #             mod_req = tc.get("modified_request") or {}
+                    #             body = mod_req.get("body", {}) if isinstance(
+                    #                 mod_req, dict) else {}
+                    #             headers_mod = mod_req.get(
+                    #                 "headers", {}) if isinstance(mod_req, dict) else {}
+
+                    #             tc_type = tc.get("type", "Other")
+                    #             priority = priority_map.get(tc_type, "Low")
+
+                    #             row_data = [
+                    #                 i + 1,
+                    #                 f"AI-{i+1:03d}",
+                    #                 tc.get("name", "N/A"),
+                    #                 tc_type,
+                    #                 priority,
+                    #                 tc.get("description", ""),
+                    #                 st.session_state.editor["method"],
+                    #                 st.session_state.editor["url"],
+                    #                 json.dumps(headers_mod, ensure_ascii=False,
+                    #                            indent=2) if headers_mod else "-",
+                    #                 json.dumps(body, ensure_ascii=False,
+                    #                            indent=2) if body else "-",
+                    #                 tc.get("expected_status", 200),
+                    #                 json.dumps(tc.get("expected_body", {}),
+                    #                            ensure_ascii=False, indent=2)
+                    #             ]
+
+                    #             for col_idx, value in enumerate(row_data, 1):
+                    #                 cell = ws_tc.cell(i + 2, col_idx, value)
+                    #                 cell.alignment = Alignment(
+                    #                     wrap_text=True, vertical="top")
+                    #                 cell.border = Border(left=Side(style='thin'), right=Side(style='thin'),
+                    #                                      top=Side(style='thin'), bottom=Side(style='thin'))
+
+                    #                 # Màu nền theo loại
+                    #                 if tc_type == "Positive":
+                    #                     cell.fill = PatternFill(
+                    #                         start_color="E2F0D9", fill_type="solid")
+                    #                 elif tc_type in ["Negative", "Validation"]:
+                    #                     cell.fill = PatternFill(
+                    #                         start_color="FCE4D6", fill_type="solid")
+                    #                 elif tc_type == "Security":
+                    #                     cell.fill = PatternFill(
+                    #                         start_color="FFD966", fill_type="solid")
+
+                    #                 # Màu Expected Status
+                    #                 if col_idx == 11:
+                    #                     if value == 200:
+                    #                         cell.fill = PatternFill(
+                    #                             "solid", start_color="C6EFCE")
+                    #                     elif 400 <= value < 500:
+                    #                         cell.fill = PatternFill(
+                    #                             "solid", start_color="FFC7CE")
+                    #                     else:
+                    #                         cell.fill = PatternFill(
+                    #                             "solid", start_color="FFD966")
+
+                    #         # Tự động width + freeze
+                    #         col_widths = [6, 10, 25, 12, 10,
+                    #                       45, 8, 50, 30, 50, 12, 50]
+                    #         for col, width in enumerate(col_widths, 1):
+                    #             ws_tc.column_dimensions[get_column_letter(
+                    #                 col)].width = width
+
+                    #         ws_tc.freeze_panes = "A2"
+
+                    #         # Thêm Table style cho dễ filter
+                    #         tab_ref = f"A1:L{len(st.session_state.generated_testcases)+1}"
+                    #         tab_tc = Table(
+                    #             displayName="TestcasesTable", ref=tab_ref)
+                    #         tab_tc.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showFirstColumn=False,
+                    #                                                showLastColumn=False, showRowStripes=True, showColumnStripes=False)
+                    #         ws_tc.add_table(tab_tc)
+
+                    #         # ─── LƯU FILE ───────────────────────────────────────────
+                    #         excel_buffer = io.BytesIO()
+                    #         wb.save(excel_buffer)
+                    #         excel_buffer.seek(0)
+
+                    #         st.download_button(
+                    #             label="⬇️ Tải Báo cáo Testcase Chuyên nghiệp (.xlsx)",
+                    #             data=excel_buffer,
+                    #             file_name=f"Testcase_Report_AI_{st.session_state.editor['method']}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx",
+                    #             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    #             use_container_width=True
+                    #         )
+
+                    #     st.success(
+                    #         "Đã tạo báo cáo chuyên nghiệp! File có trang bìa, summary, bảng filter, màu sắc phân loại rõ ràng.")
+        st.markdown("---")
+        # Container 6: Run Collection & Self-Heal
+        # ==================== CONTAINER 6: RUN COLLECTION & SELF-HEAL ====================
+        with st.container():
+            st.markdown("### 6️⃣ Run & Self-Heal")
+
+            run_cols = st.columns([2, 1, 1])
+
+            with run_cols[0]:
+                if st.button("▶️ Run Collection với Newman", type="primary", use_container_width=True):
+                    if "last_collection_json" not in st.session_state or not st.session_state.last_collection_json:
+                        st.error(
+                            "❌ Chưa có collection để chạy!\nVui lòng bấm nút **Tạo Postman Collection** trước.")
+                        st.stop()
+
+                    collection_content = st.session_state.last_collection_json
+
+                    with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
+                        try:
+                            # Tạo thư mục tạm riêng cho tab2
+                            if "tab2_temp_dir" not in st.session_state:
+                                st.session_state.tab2_temp_dir = tempfile.mkdtemp(
+                                    prefix="newman_tab2_")
+
+                            tmp_dir = st.session_state.tab2_temp_dir
+                            collection_path = os.path.join(
+                                tmp_dir, "collection.json")
+                            json_report_path = os.path.join(
+                                tmp_dir, "report.json")
+                            html_report_path = os.path.join(
+                                tmp_dir, "report.html")
+
+                            with open(collection_path, "w", encoding="utf-8") as f:
+                                f.write(collection_content)
+
+                            npx_path = r"C:\Program Files\nodejs\npx.cmd"
+                            cmd = [
+                                npx_path,
+                                "newman", "run", collection_path,
+                                "--reporters", "cli,json,htmlextra",
+                                "--reporter-json-export", json_report_path,
+                                "--reporter-json-include-body",
+                                "--reporter-json-include-request-body",
+                                "--reporter-htmlextra-export", html_report_path,
+                                "--reporter-htmlextra-logs",
+                                "--reporter-htmlextra-show-request-body",
+                                "--reporter-htmlextra-show-response-body",
+                                "--suppress-exit-code",
+                                "--timeout-request", "30000"
+                            ]
+
+                            result = sp.run(cmd, capture_output=True,
+                                            text=True, timeout=600)
+
+                            if result.stdout:
+                                with st.expander("📋 Newman CLI Output", expanded=False):
+                                    st.code(result.stdout, language="bash")
+
+                            if result.stderr:
+                                with st.expander("⚠️ Newman Warnings/Errors", expanded=bool(result.stderr)):
+                                    st.code(result.stderr, language="bash")
+
+                            # ─── LƯU ACTUAL RESPONSES JSON TỰ ĐỘNG ────────────────
+                            actual_responses = []
+
+                            if os.path.exists(json_report_path):
+                                with open(json_report_path, "r", encoding="utf-8") as f:
+                                    report = json.load(f)
+                                st.session_state.newman_report = report
+                                st.session_state.tab2_json_report_path = json_report_path
+
+                                # Extract actual responses từ JSON report
+                                if 'run' in report and 'executions' in report['run']:
+                                    executions = report['run']['executions']
+
+                                    for idx, execution in enumerate(executions):
+                                        item = execution.get('item', {})
+                                        request_info = execution.get(
+                                            'request', {})
+                                        response_info = execution.get(
+                                            'response', {})
+
+                                        # Lấy description/mô tả
+                                        description_raw = item.get(
+                                            'description', '')
+                                        if isinstance(description_raw, dict):
+                                            description = description_raw.get(
+                                                'content', str(description_raw))
+                                        elif isinstance(description_raw, str):
+                                            description = description_raw
+                                        else:
+                                            description = str(
+                                                description_raw) if description_raw else ""
+
+                                        if not description or description.strip() == "":
+                                            description = item.get(
+                                                'name', f"Testcase {idx+1}")
+
+                                        # Status từ JSON
+                                        actual_status = response_info.get(
+                                            'code', 0)
+
+                                        # ==================== FIX: DECODE BASE64 BYTES ARRAY ====================
+                                        # Response body từ JSON - FIX ĐÚNG CÁCH DECODE
+                                        response_body = {}
+                                        try:
+                                            # Cách 1: Từ stream (raw response)
+                                            if 'stream' in response_info and response_info['stream']:
+                                                stream_data = response_info['stream']
+
+                                                # Xử lý các trường hợp khác nhau của stream
+                                                if isinstance(stream_data, dict):
+                                                    # Trường hợp 1: Base64 encoded dạng bytes array
+                                                    if 'data' in stream_data:
+                                                        data_value = stream_data['data']
+
+                                                        # Nếu là list of integers (ASCII codes)
+                                                        if isinstance(data_value, list) and all(isinstance(x, int) for x in data_value):
+                                                            try:
+                                                                # Convert list of ints to bytes
+                                                                bytes_data = bytes(
+                                                                    data_value)
+                                                                # Decode bytes to string
+                                                                json_str = bytes_data.decode(
+                                                                    'utf-8', errors='ignore')
+                                                                # Parse JSON
+                                                                response_body = json.loads(
+                                                                    json_str)
+                                                            except Exception as e:
+                                                                # Fallback: thử decode như base64 string
+                                                                try:
+                                                                    # Convert list to string trước
+                                                                    list_str = ''.join(
+                                                                        chr(x) for x in data_value)
+                                                                    # Parse JSON từ string
+                                                                    response_body = json.loads(
+                                                                        list_str)
+                                                                except:
+                                                                    response_body = {
+                                                                        "error": f"Bytes array decode failed: {str(e)[:100]}", "raw_bytes": str(data_value)[:200]}
+
+                                                        # Nếu là string (base64 encoded)
+                                                        elif isinstance(data_value, str):
+                                                            try:
+                                                                import base64
+                                                                # Decode base64 string
+                                                                decoded = base64.b64decode(data_value).decode(
+                                                                    'utf-8', errors='ignore')
+                                                                response_body = json.loads(
+                                                                    decoded)
+                                                            except:
+                                                                # Có thể đã là JSON string
+                                                                try:
+                                                                    response_body = json.loads(
+                                                                        data_value)
+                                                                except:
+                                                                    response_body = {
+                                                                        "raw_base64_string": data_value[:200]}
+
+                                                    # Trường hợp 2: Dict với raw text
+                                                    elif 'raw' in stream_data:
+                                                        try:
+                                                            raw_text = stream_data['raw']
+                                                            if isinstance(raw_text, list):
+                                                                # Convert list of ints to string
+                                                                if all(isinstance(x, int) for x in raw_text):
+                                                                    raw_text = ''.join(
+                                                                        chr(x) for x in raw_text)
+                                                                else:
+                                                                    raw_text = ''.join(
+                                                                        str(x) for x in raw_text)
+                                                            response_body = json.loads(
+                                                                raw_text)
+                                                        except:
+                                                            response_body = {
+                                                                "raw_text": str(raw_text)[:500]}
+
+                                                elif isinstance(stream_data, list):
+                                                    # Trường hợp 3: List data - có thể là bytes array
+                                                    try:
+                                                        # Kiểm tra xem có phải là list of integers không
+                                                        if all(isinstance(x, int) for x in stream_data):
+                                                            # Convert bytes array to string
+                                                            json_str = ''.join(
+                                                                chr(x) for x in stream_data)
+                                                            response_body = json.loads(
+                                                                json_str)
+                                                        else:
+                                                            # Thử join các string
+                                                            json_str = ''.join(
+                                                                str(x) for x in stream_data)
+                                                            response_body = json.loads(
+                                                                json_str)
+                                                    except json.JSONDecodeError:
+                                                        # Thử parse từng phần tử
+                                                        for item in stream_data:
+                                                            if isinstance(item, str) and item.strip():
+                                                                try:
+                                                                    parsed = json.loads(
+                                                                        item)
+                                                                    if parsed:
+                                                                        response_body = parsed
+                                                                        break
+                                                                except:
+                                                                    continue
+                                                    except Exception as e:
+                                                        response_body = {
+                                                            "error": f"List parse error: {str(e)[:100]}"}
+
+                                                elif isinstance(stream_data, str):
+                                                    # Trường hợp 4: String trực tiếp
+                                                    try:
+                                                        if stream_data.strip():
+                                                            response_body = json.loads(
+                                                                stream_data)
+                                                        else:
+                                                            response_body = {}
+                                                    except json.JSONDecodeError:
+                                                        # Có thể là plain text
+                                                        response_body = {
+                                                            "raw_response": stream_data[:500]}
+
+                                                else:
+                                                    # Trường hợp khác
+                                                    response_body = {"unknown_format": str(
+                                                        type(stream_data)), "raw_data": str(stream_data)[:200]}
+
+                                            # Cách 2: Từ body field (nếu có) - SIMPLE FALLBACK
+                                            elif 'body' in response_info and response_info['body']:
+                                                body_data = response_info['body']
+
+                                                # Đơn giản: nếu body là string, parse JSON
+                                                if isinstance(body_data, str) and body_data.strip():
+                                                    try:
+                                                        response_body = json.loads(
+                                                            body_data)
+                                                    except:
+                                                        response_body = {
+                                                            "raw_body_text": body_data[:200]}
+
+                                                # Nếu đã là dict, dùng luôn
+                                                elif isinstance(body_data, dict):
+                                                    response_body = body_data
+
+                                                # List: thử parse
+                                                elif isinstance(body_data, list):
+                                                    try:
+                                                        # Nếu là list of ints (bytes array)
+                                                        if all(isinstance(x, int) for x in body_data):
+                                                            json_str = ''.join(
+                                                                chr(x) for x in body_data)
+                                                            response_body = json.loads(
+                                                                json_str)
+                                                        else:
+                                                            response_body = {
+                                                                "list_body": body_data}
+                                                    except:
+                                                        response_body = {
+                                                            "raw_list": str(body_data)[:200]}
+
+                                            # Cách 3: Đơn giản hóa - chỉ parse từ text field
+                                            elif 'text' in response_info and response_info['text']:
+                                                text_data = response_info['text']
+                                                if isinstance(text_data, str) and text_data.strip():
+                                                    try:
+                                                        response_body = json.loads(
+                                                            text_data)
+                                                    except:
+                                                        response_body = {
+                                                            "raw_text": text_data[:200]}
+                                                elif isinstance(text_data, dict):
+                                                    response_body = text_data
+
+                                            # Cách 4: TRY SIMPLE APPROACH - ĐƠN GIẢN NHẤT
+                                            # Thử tìm JSON trong mọi field của response_info
+                                            if (not response_body or response_body == {}) and isinstance(response_info, dict):
+                                                # Tìm field nào chứa JSON string
+                                                for key, value in response_info.items():
+                                                    if isinstance(value, str) and value.strip():
+                                                        # Kiểm tra xem có phải JSON không
+                                                        value_clean = value.strip()
+                                                        if (value_clean.startswith('{') and value_clean.endswith('}')) or \
+                                                                (value_clean.startswith('[') and value_clean.endswith(']')):
+                                                            try:
+                                                                response_body = json.loads(
+                                                                    value_clean)
+                                                                break  # Dùng cái đầu tiên tìm thấy
+                                                            except:
+                                                                continue
+
+                                                # Nếu không tìm thấy, thử tìm list of ints
+                                                if not response_body:
+                                                    for key, value in response_info.items():
+                                                        if isinstance(value, list) and len(value) > 0:
+                                                            # Kiểm tra xem có phải bytes array không
+                                                            if all(isinstance(x, int) and 0 <= x <= 255 for x in value[:10]):
+                                                                try:
+                                                                    json_str = ''.join(
+                                                                        chr(x) for x in value)
+                                                                    if json_str.strip().startswith('{'):
+                                                                        response_body = json.loads(
+                                                                            json_str)
+                                                                        break
+                                                                except:
+                                                                    continue
+
+                                            # Nếu vẫn empty, tạo placeholder
+                                            if not response_body or response_body == {}:
+                                                response_body = {
+                                                    "status": actual_status,
+                                                    "message": "Response body not captured or empty",
+                                                    "response_info_keys": list(response_info.keys()) if isinstance(response_info, dict) else []
+                                                }
+
+                                        except json.JSONDecodeError as je:
+                                            # Lưu error và raw data để debug
+                                            response_body = {
+                                                "json_decode_error": str(je),
+                                                "response_info": str(response_info)[:500] if response_info else "No response info",
+                                                "suggestion": "Check if response is valid JSON or bytes array"
+                                            }
+
+                                        except Exception as e:
+                                            response_body = {
+                                                "parse_error": f"{type(e).__name__}: {str(e)[:100]}",
+                                                "response_type": type(response_info).__name__ if response_info else "None"
+                                            }
+
+                                        # Đảm bảo response_body là dict
+                                        if not isinstance(response_body, dict):
+                                            try:
+                                                if isinstance(response_body, (str, int, float, bool, type(None))):
+                                                    response_body = {
+                                                        "value": response_body}
+                                                else:
+                                                    response_body = {
+                                                        "parsed": str(response_body)[:200]}
+                                            except:
+                                                response_body = {
+                                                    "unknown_response": "Cannot process response"}
+
+                                        # Request body từ JSON - FIX: Parse đúng cách
+                                        request_body = {}
+                                        try:
+                                            if 'body' in request_info:
+                                                if isinstance(request_info['body'], dict):
+                                                    if 'raw' in request_info['body']:
+                                                        request_body = json.loads(
+                                                            request_info['body']['raw'])
+                                                    elif 'mode' in request_info['body'] and request_info['body']['mode'] == 'raw':
+                                                        request_body = json.loads(
+                                                            request_info['body'].get('raw', '{}'))
+                                                    else:
+                                                        request_body = request_info['body']
+                                                elif isinstance(request_info['body'], str):
+                                                    request_body = json.loads(
+                                                        request_info['body'])
+                                        except:
+                                            try:
+                                                # Fallback: lấy từ raw text
+                                                request_body_raw = ""
+                                                if isinstance(request_info.get('body'), dict):
+                                                    request_body_raw = request_info['body'].get(
+                                                        'raw', '{}')
+                                                elif isinstance(request_info.get('body'), str):
+                                                    request_body_raw = request_info['body']
+
+                                                # Clean và parse
+                                                if request_body_raw:
+                                                    # Loại bỏ \n và extra spaces
+                                                    cleaned = request_body_raw.replace(
+                                                        '\n', '').strip()
+                                                    if cleaned.startswith('{') and cleaned.endswith('}'):
+                                                        request_body = json.loads(
+                                                            cleaned)
+                                            except:
+                                                request_body = {"raw_request": str(
+                                                    request_info.get('body', {}))}
+
+                                        # Headers từ JSON - FIX: Parse đúng cách
+                                        request_headers = {}
+                                        if 'headers' in request_info:
+                                            headers_list = request_info['headers']
+                                            if isinstance(headers_list, list):
+                                                for header in headers_list:
+                                                    if isinstance(header, dict) and 'key' in header and 'value' in header:
+                                                        request_headers[header['key']
+                                                                        ] = header['value']
+                                            elif isinstance(headers_list, dict):
+                                                request_headers = headers_list
+
+                                        # Response time và size
+                                        response_time = response_info.get(
+                                            'responseTime', 0)
+                                        response_size = response_info.get('responseSize', 0) or len(
+                                            str(response_info.get('stream', '')))
+
+                                        actual_responses.append({
+                                            "index": idx,
+                                            "testcase_id": f"TC{idx+1:03d}",
+                                            "name": item.get('name', f"Testcase {idx+1}"),
+                                            "description": description,
+                                            "actual_status": actual_status,
+                                            "request_headers": request_headers,
+                                            "request_body": request_body,
+                                            "response_body": response_body,
+                                            "response_time": response_time,
+                                            "response_size": response_size
+                                        })
+
+                                # DEBUG: Hiển thị thông tin chi tiết về responses
+                                with st.expander("🔍 Debug Response Data", expanded=False):
+                                    st.write(
+                                        f"Total testcases: {len(actual_responses)}")
+
+                                    # Hiển thị sample response
+                                    if actual_responses:
+                                        sample = actual_responses[0]
+                                        st.write("**Sample response data:**")
+                                        st.json({
+                                            "index": sample["index"],
+                                            "name": sample["name"],
+                                            "actual_status": sample["actual_status"],
+                                            "response_body_type": type(sample["response_body"]),
+                                            "response_body_keys": list(sample["response_body"].keys()) if isinstance(sample["response_body"], dict) else "Not dict",
+                                            "response_size": sample["response_size"]
+                                        })
+
+                                        # Hiển thị full response nếu có
+                                        if sample["response_body"]:
+                                            st.write("**Full response body:**")
+                                            st.json(sample["response_body"])
+                                        else:
+                                            st.warning(
+                                                "Response body is empty!")
+
+                                        # Hiển thị request info
+                                        st.write("**Request info:**")
+                                        st.json({
+                                            "request_body": sample["request_body"],
+                                            "request_headers_count": len(sample["request_headers"])
+                                        })
+
+                            # Lưu actual responses vào file
+                            if actual_responses:
+                                actual_responses_data = {
+                                    "collection_name": f"AI_Generated_{st.session_state.editor['method'].upper()}_{urlparse(st.session_state.editor['url']).path.strip('/').split('/')[-1]}",
+                                    "run_timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                    "total_testcases": len(actual_responses),
+                                    "success_count": sum(1 for r in actual_responses if 200 <= r['actual_status'] < 300),
+                                    "failure_count": sum(1 for r in actual_responses if r['actual_status'] >= 400),
+                                    "testcases": actual_responses
+                                }
+
+                                # Lưu vào thư mục Downloads của user
+                                downloads_dir = os.path.join(
+                                    os.path.expanduser("~"), "Downloads")
+                                actual_file_name = f"actual_responses_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+                                actual_file_path = os.path.join(
+                                    downloads_dir, actual_file_name)
+
+                                with open(actual_file_path, "w", encoding="utf-8") as f:
+                                    json.dump(actual_responses_data,
+                                              f, indent=2, ensure_ascii=False)
+
+                                st.session_state.tab2_actual_responses = actual_responses_data
+                                st.session_state.tab2_actual_file_path = actual_file_path
+
+                                st.success(
+                                    f"✅ Đã lưu actual responses vào file: **{actual_file_path}**")
+
+                                # Hiển thị thống kê
+                                col1, col2, col3 = st.columns(3)
+                                with col1:
+                                    st.metric("Total", len(actual_responses))
+                                with col2:
+                                    st.metric("Success", sum(
+                                        1 for r in actual_responses if 200 <= r['actual_status'] < 300))
+                                with col3:
+                                    st.metric("Failed", sum(
+                                        1 for r in actual_responses if r['actual_status'] >= 400))
+
+                                # Hiển thị preview responses
+                                with st.expander("📋 Preview Actual Responses", expanded=True):
+                                    preview_data = []
+                                    # Hiển thị 10 cái đầu
+                                    for i, resp in enumerate(actual_responses[:10]):
+                                        preview_data.append({
+                                            "TC": resp["testcase_id"],
+                                            "Name": resp["name"][:30] + "..." if len(resp["name"]) > 30 else resp["name"],
+                                            "Status": resp["actual_status"],
+                                            "Response Body": "✅" if resp["response_body"] and resp["response_body"] != {} else "❌",
+                                            "Size": f"{resp['response_size']} bytes"
+                                        })
+
+                                    if preview_data:
+                                        df_preview = pd.DataFrame(preview_data)
+                                        st.dataframe(df_preview)
+
+                                # Tạo nút download ngay lập tức
+                                with open(actual_file_path, "r", encoding="utf-8") as f:
+                                    actual_json_content = f.read()
+
+                                st.download_button(
+                                    label="⬇️ Tải Actual Responses JSON",
+                                    data=actual_json_content,
+                                    file_name=actual_file_name,
+                                    mime="application/json",
+                                    use_container_width=True
+                                )
+
+                            # Cập nhật session state
+                            if os.path.exists(json_report_path):
+                                st.session_state.tab2_request_details = actual_responses
+
+                            # Phần hiển thị HTML report (giữ nguyên)
+                            if os.path.exists(html_report_path):
+                                with open(html_report_path, "r", encoding="utf-8") as f:
+                                    html_content = f.read()
+                                st.session_state.html_report_content = html_content
+                                st.session_state.tab2_html_report_path = html_report_path
+
+                                # CSS ép full-width cực mạnh
+                                st.markdown(
+                                    """
+                                    <style>
+                                        .stApp > div:first-child > div > div > div {
+                                            max-width: 100% !important;
+                                            width: 100% !important;
+                                            padding-left: 0 !important;
+                                            padding-right: 0 !important;
+                                        }
+                                        
+                                        .main .block-container {
+                                            max-width: 100vw !important;
+                                            width: 100vw !important;
+                                            padding: 1rem 0 !important;
+                                            margin: 0 !important;
+                                        }
+                                        
+                                        iframe {
+                                            width: 100vw !important;
+                                            max-width: 100vw !important;
+                                            min-height: 1200px !important;
+                                            border: none !important;
+                                            margin: 0 !important;
+                                            padding: 0 !important;
+                                            box-sizing: border-box !important;
+                                            border-radius: 0 !important;
+                                        }
+                                        
+                                        h3, h4 {
+                                            margin: 0.5rem 0 0.25rem 0 !important;
+                                            padding-left: 1rem;
+                                        }
+                                    </style>
+                                    """,
+                                    unsafe_allow_html=True
+                                )
+
+                                st.markdown("### Báo cáo chi tiết Newman")
+                                st.components.v1.html(
+                                    html_content,
+                                    height=1400,
+                                    scrolling=True
+                                )
+
+                                st.caption(f"Thư mục tạm: {tmp_dir}")
+                                st.markdown(
+                                    f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+
+                            else:
+                                st.warning("Không tạo được báo cáo HTML.")
+
                             st.success(
-                                f"✅ Actual responses đã lưu tại: **{actual_path}** ({len(actual_responses['items'])} items)")
+                                "✓ Đã chạy collection xong và lưu actual responses!")
+
+                        except Exception as e:
+                            st.error(f"Lỗi khi chạy Newman: {e}")
+                            import traceback
+                            st.code(traceback.format_exc())
+
+           # ==================== SELF-HEAL VỚI ACTUAL RESPONSES ĐÚNG ====================
+            # ==================== SELF-HEAL VỚI ACTUAL RESPONSES ĐÚNG ====================
+            with run_cols[1]:
+                if st.button("🛠️ Self-Heal Collection", type="secondary", use_container_width=True,
+                             disabled=not st.session_state.get("tab2_actual_responses")):
+                    if "generated_testcases" not in st.session_state or not st.session_state.generated_testcases:
+                        st.error(
+                            "Chưa có testcase gốc nào! Vui lòng sinh testcase trước.")
+                        st.stop()
+
+                    if "tab2_actual_responses" not in st.session_state:
+                        st.error(
+                            "Không có actual responses. Hãy chạy collection lại.")
+                        st.stop()
+
+                    with st.spinner("🔄 Đang tạo collection mới từ actual responses..."):
+                        try:
+                            actual_responses_data = st.session_state.tab2_actual_responses
+                            actual_testcases = actual_responses_data["testcases"]
+                            original_testcases = st.session_state.generated_testcases
+
+                            st.info(
+                                f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
+
+                            # Tạo collection mới với test script thực tế
+                            healed_items = []
+
+                            for idx, actual_tc in enumerate(actual_testcases):
+                                if idx >= len(original_testcases):
+                                    break
+
+                                original_tc = original_testcases[idx]
+
+                                # ==================== 1. TẠO PRE-REQUEST SCRIPT ====================
+                                # Pre-request đơn giản: thêm timestamp để tránh trùng
+                                # SỬA: sử dụng single braces trong f-string
+                                pre_request_script = f"""// Pre-request script cho {actual_tc['name']}
+            // Tự động heal từ actual response
+            // Status thực tế: {actual_tc['actual_status']}
+
+            // Thêm timestamp để tránh trùng dữ liệu
+            const timestamp = Date.now().toString().slice(-6);
+            const randomSuffix = Math.floor(Math.random() * 1000);
+
+            // Get current request body
+            try {{
+                let body = JSON.parse(pm.request.body.raw || '{{}}');
+                
+                // Thêm timestamp cho các trường có thể trùng
+                Object.keys(body).forEach(key => {{
+                    const lowerKey = key.toLowerCase();
+                    
+                    // SKU, Code - luôn unique
+                    if (lowerKey.includes('sku') || lowerKey.includes('code')) {{
+                        if (typeof body[key] === 'string') {{
+                            body[key] = body[key] + '_' + timestamp + '_' + randomSuffix;
+                        }}
+                    }}
+                    
+                    // Name - thêm timestamp để dễ nhận diện
+                    if (lowerKey.includes('name')) {{
+                        if (typeof body[key] === 'string') {{
+                            body[key] = body[key] + ' [Auto_' + timestamp + ']';
+                        }}
+                    }}
+                    
+                    // Email - thêm random
+                    if (lowerKey.includes('email')) {{
+                        if (typeof body[key] === 'string') {{
+                            body[key] = 'test_' + timestamp + '_' + randomSuffix + '@auto.com';
+                        }}
+                    }}
+                }});
+                
+                // Update request body
+                pm.request.body.update({{
+                    mode: 'raw',
+                    raw: JSON.stringify(body, null, 2)
+                }});
+                
+                console.log('Pre-request executed for', '{actual_tc['name']}');
+                console.log('Modified body:', JSON.stringify(body, null, 2));
+            }} catch (e) {{
+                console.log('Không thể parse body:', e.message);
+            }}
+            """
+
+                                # ==================== 2. TẠO TEST SCRIPT TỪ RESPONSE THỰC TẾ ====================
+                                # SỬA: tất cả các chỗ {{ thành { và }} thành }
+
+                                test_script_lines = [
+                                    f"// Test script auto-healed từ actual response",
+                                    f"// Testcase: {actual_tc['name']}",
+                                    f"// Actual status: {actual_tc['actual_status']}",
+                                    f"// Run time: {actual_tc.get('response_time', 0)}ms",
+                                    f"// Headers count: {len(actual_tc.get('actual_headers', {}))}",
+                                    ""
+                                ]
+
+                                # Status code assertion
+                                test_script_lines.extend([
+                                    f"pm.test(\"Status code is {actual_tc['actual_status']}\", function () {{",
+                                    f"    pm.response.to.have.status({actual_tc['actual_status']});",
+                                    "});",
+                                    ""
+                                ])
+
+                                # JSON validation
+                                test_script_lines.extend([
+                                    "pm.test(\"Response has valid JSON\", function () {",
+                                    "    pm.response.to.be.json;",
+                                    "});",
+                                    ""
+                                ])
+
+                                # Response time check (5 giây)
+                                test_script_lines.extend([
+                                    "pm.test(\"Response time is reasonable (< 5s)\", function () {",
+                                    "    pm.expect(pm.response.responseTime).to.be.below(5000);",
+                                    "});",
+                                    ""
+                                ])
+
+                                # ────────────────────────────────────────────────
+                                # Dựa vào response body thực tế để tạo assertions
+                                # ────────────────────────────────────────────────
+                                response_body = actual_tc.get(
+                                    'response_body', {})
+
+                                if response_body and isinstance(response_body, dict):
+                                    test_script_lines.append(
+                                        "// Assertions based on actual response structure")
+
+                                    # message array
+                                    if 'message' in response_body and isinstance(response_body['message'], list) and response_body['message']:
+                                        first_msg = response_body['message'][0]
+                                        if isinstance(first_msg, dict):
+                                            code_value = json.dumps(first_msg.get(
+                                                'code', ''), ensure_ascii=False)
+                                            msg_value = json.dumps(first_msg.get(
+                                                'message', ''), ensure_ascii=False)
+
+                                            test_script_lines.extend([
+                                                "pm.test(\"Response has message array with code & message\", function () {",
+                                                "    const jsonData = pm.response.json();",
+                                                "    pm.expect(jsonData.message).to.be.an('array');",
+                                                "    pm.expect(jsonData.message[0]).to.be.an('object');",
+                                                "    pm.expect(jsonData.message[0]).to.have.property('code');",
+                                                "    pm.expect(jsonData.message[0]).to.have.property('message');",
+                                                "});",
+                                                ""
+                                            ])
+
+                                            # Success / Error message code
+                                            if actual_tc['actual_status'] == 200:
+                                                test_script_lines.extend([
+                                                    f"pm.test(\'Success message code is {code_value}\', function () {{",
+                                                    f"    const jsonData = pm.response.json();",
+                                                    f"    pm.expect(jsonData.message[0].code).to.eql({code_value});",
+                                                    "});",
+                                                    ""
+                                                ])
+                                            else:
+                                                test_script_lines.extend([
+                                                    f"pm.test(\'Error message code is {code_value}\', function () {{",
+                                                    f"    const jsonData = pm.response.json();",
+                                                    f"    pm.expect(jsonData.message[0].code).to.eql({code_value});",
+                                                    "});",
+                                                    ""
+                                                ])
+
+                                    # status field
+                                    if 'status' in response_body:
+                                        status_value = json.dumps(
+                                            response_body['status'], ensure_ascii=False)
+                                        test_script_lines.extend([
+                                            f"pm.test(\"Response status field is {status_value}\", function () {{",
+                                            f"    const jsonData = pm.response.json();",
+                                            f"    pm.expect(jsonData.status).to.eql({status_value});",
+                                            "});",
+                                            ""
+                                        ])
+
+                                    # reason field (nếu có giá trị)
+                                    if 'reason' in response_body and response_body['reason']:
+                                        reason_value = json.dumps(
+                                            response_body['reason'], ensure_ascii=False)
+                                        test_script_lines.extend([
+                                            f"pm.test(\"Reason field matches expected\", function () {{",
+                                            f"    const jsonData = pm.response.json();",
+                                            f"    pm.expect(jsonData.reason).to.eql({reason_value});",
+                                            "});",
+                                            ""
+                                        ])
+
+                                    # data field
+                                    if 'data' in response_body:
+                                        if response_body['data'] is None:
+                                            test_script_lines.extend([
+                                                "pm.test(\"Data field is null\", function () {",
+                                                "    const jsonData = pm.response.json();",
+                                                "    pm.expect(jsonData.data).to.be.null;",
+                                                "});",
+                                                ""
+                                            ])
+                                        elif isinstance(response_body['data'], dict):
+                                            test_script_lines.extend([
+                                                "pm.test(\"Data field is object\", function () {",
+                                                "    const jsonData = pm.response.json();",
+                                                "    pm.expect(jsonData.data).to.be.an('object');",
+                                                "});",
+                                                ""
+                                            ])
+
+                                            if actual_tc['actual_status'] == 200:
+                                                data_fields = response_body['data']
+                                                important_fields = [
+                                                    'id', 'name', 'code', 'sku', 'comId', 'createTime']
+
+                                                for field in important_fields:
+                                                    if field in data_fields and data_fields[field] is not None:
+                                                        value_json = json.dumps(
+                                                            data_fields[field], ensure_ascii=False)
+                                                        test_script_lines.extend([
+                                                            f"pm.test(\"Data.{field} matches\", function () {{",
+                                                            f"    const jsonData = pm.response.json();",
+                                                            f"    pm.expect(jsonData.data.{field}).to.eql({value_json});",
+                                                            "});",
+                                                            ""
+                                                        ])
+
+                                                # Dùng .include.keys thay vì .have.keys để cho phép field dư (như sku)
+                                                test_script_lines.extend([
+                                                    "pm.test(\"Data contains required fields\", function () {",
+                                                    "    const jsonData = pm.response.json();",
+                                                    "    pm.expect(jsonData.data).to.include.keys(['id', 'name', 'code', 'comId', 'createTime']);",
+                                                    "});",
+                                                    ""
+                                                ])
+
+                                    # count field
+                                    if 'count' in response_body:
+                                        if response_body['count'] is None:
+                                            test_script_lines.extend([
+                                                "pm.test(\"Count field is null\", function () {",
+                                                "    const jsonData = pm.response.json();",
+                                                "    pm.expect(jsonData.count).to.be.null;",
+                                                "});",
+                                                ""
+                                            ])
+                                        else:
+                                            count_value = json.dumps(
+                                                response_body['count'])
+                                            test_script_lines.extend([
+                                                f"pm.test(\"Count field is {count_value}\", function () {{",
+                                                f"    const jsonData = pm.response.json();",
+                                                f"    pm.expect(jsonData.count).to.eql({count_value});",
+                                                "});",
+                                                ""
+                                            ])
+
+                                # ────────────────────────────────────────────────
+                                # Schema validation chung (loose)
+                                # ────────────────────────────────────────────────
+                                test_script_lines.extend([
+                                    "// Loose schema validation",
+                                    "pm.test(\"Response follows expected top-level structure\", function () {",
+                                    "    const jsonData = pm.response.json();",
+                                    "    pm.expect(jsonData).to.be.an('object');",
+                                    "    pm.expect(jsonData).to.have.property('message').that.is.an('array');",
+                                    "    pm.expect(jsonData).to.have.property('status').that.is.a('boolean');",
+                                    # có thể null hoặc object
+                                    "    pm.expect(jsonData).to.have.property('data');",
+                                    # có thể null hoặc number
+                                    "    pm.expect(jsonData).to.have.property('count');",
+                                    "});",
+                                    ""
+                                ])
+
+                                # Success / Error pattern check
+                                if actual_tc['actual_status'] == 200:
+                                    test_script_lines.extend([
+                                        "// Success response dynamic checks",
+                                        "pm.test(\"Success response - dynamic fields\", function () {",
+                                        "    const jsonData = pm.response.json();",
+                                        "    pm.expect(jsonData.status).to.be.true;",
+                                        "    if (jsonData.data) {",
+                                        "        pm.expect(jsonData.data.id).to.be.a('number');",
+                                        "        pm.expect(jsonData.data.name).to.be.a('string');",
+                                        "        pm.expect(jsonData.data.createTime).to.match(/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/);",
+                                        "    }",
+                                        "});",
+                                        ""
+                                    ])
+                                else:
+                                    test_script_lines.extend([
+                                        "// Error response structure check",
+                                        "pm.test(\"Error response structure\", function () {",
+                                        "    const jsonData = pm.response.json();",
+                                        "    pm.expect(jsonData.status).to.be.false;",
+                                        "    pm.expect(jsonData.message).to.be.an('array');",
+                                        "    if (jsonData.message.length > 0) {",
+                                        "        pm.expect(jsonData.message[0].code).to.be.a('string');",
+                                        "        // Có thể thêm .to.include('DUPLICATE') nếu bạn chắc chắn pattern error",
+                                        "    }",
+                                        "});",
+                                        ""
+                                    ])
+
+                                test_script = "\n".join(test_script_lines)
+
+                                # ==================== 3. TẠO REQUEST ITEM ====================
+                                # Parse URL components
+                                editor_url = st.session_state.editor["url"]
+                                parsed_url = urlparse(editor_url)
+                                host = parsed_url.hostname or "api.example.com"
+                                path_segments = [
+                                    seg for seg in parsed_url.path.strip("/").split("/") if seg]
+
+                                # Tạo request headers từ ACTUAL HEADERS (từ HTML report)
+                                request_headers_list = []
+                                # Sử dụng actual headers từ HTML
+                                actual_headers = actual_tc.get(
+                                    'actual_headers', {})
+
+                                # Nếu không có actual headers, sử dụng request headers từ JSON
+                                if not actual_headers:
+                                    actual_headers = actual_tc.get(
+                                        'request_headers', {})
+
+                                # Thêm headers cơ bản nếu không có
+                                if not actual_headers:
+                                    actual_headers = {
+                                        "Content-Type": "application/json",
+                                        "Accept": "application/json"
+                                    }
+
+                                for key, value in actual_headers.items():
+                                    request_headers_list.append({
+                                        "key": key,
+                                        "value": str(value),
+                                        "type": "text"
+                                    })
+
+                                # Tạo request body từ actual
+                                request_body_config = {
+                                    "mode": "raw", "raw": ""}
+                                actual_body = actual_tc.get('request_body', {})
+
+                                if actual_body and isinstance(actual_body, dict) and actual_body:
+                                    request_body_config = {
+                                        "mode": "raw",
+                                        "raw": json.dumps(actual_body, ensure_ascii=False, indent=2),
+                                        "options": {
+                                            "raw": {
+                                                "language": "json"
+                                            }
+                                        }
+                                    }
+
+                                request_item = {
+                                    "name": f"{actual_tc['name']} [Healed]",
+                                    "request": {
+                                        "method": st.session_state.editor["method"].upper(),
+                                        "header": request_headers_list,
+                                        "body": request_body_config,
+                                        "url": {
+                                            "raw": f"https://{{{{baseUrl}}}}{parsed_url.path}",
+                                            "host": ["{{baseUrl}}"],
+                                            "path": path_segments
+                                        }
+                                    },
+                                    "event": [
+                                        {
+                                            "listen": "prerequest",
+                                            "script": {
+                                                "type": "text/javascript",
+                                                "exec": pre_request_script.split("\n")
+                                            }
+                                        },
+                                        {
+                                            "listen": "test",
+                                            "script": {
+                                                "type": "text/javascript",
+                                                "exec": test_script.split("\n")
+                                            }
+                                        }
+                                    ]
+                                }
+
+                                # Thêm description chi tiết với actual headers
+                                actual_headers_list = actual_tc.get(
+                                    'actual_headers', {})
+                                headers_preview = ""
+                                if actual_headers_list:
+                                    headers_preview_lines = []
+                                    for i, (k, v) in enumerate(actual_headers_list.items()):
+                                        if i < 5:  # Hiển thị 5 headers đầu
+                                            if len(v) > 50:
+                                                v_display = v[:47] + "..."
+                                            else:
+                                                v_display = v
+                                            headers_preview_lines.append(
+                                                f"- {k}: {v_display}")
+                                    headers_preview = "\n".join(
+                                        headers_preview_lines)
+
+                                    if len(actual_headers_list) > 5:
+                                        headers_preview += f"\n... và {len(actual_headers_list) - 5} headers khác"
+
+                                request_item["request"]["description"] = {
+                                    "content": f"""{actual_tc['description']}
+
+            **AUTO-HEALED FROM ACTUAL RESPONSE**
+            - Actual Status: {actual_tc['actual_status']}
+            - Response Time: {actual_tc.get('response_time', 0)}ms
+            - Response Size: {actual_tc.get('response_size', 0)} bytes
+            - Headers Count: {len(actual_tc.get('actual_headers', {}))}
+            - Run At: {actual_responses_data['run_timestamp']}
+
+            **ACTUAL HEADERS (from HTML report):**
+            {headers_preview}
+
+            **RESPONSE VALIDATION:**
+            - Status Code: {actual_tc['actual_status']}
+            - Message: {response_body.get('message', [{}])[0].get('message', 'N/A')}
+            - Success: {response_body.get('status', False)}
+            - Data: {'Present' if response_body.get('data') else 'Null'}
+            """,
+                                    "type": "text/plain"
+                                }
+
+                                healed_items.append(request_item)
+
+                            # ==================== 4. TẠO COLLECTION ====================
+                            collection_name = f"Healed_{actual_responses_data['collection_name']}"
+
+                            healed_collection = {
+                                "info": {
+                                    "name": collection_name,
+                                    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+                                    "description": f"""Auto-healed collection từ actual Newman run
+                                                
+            Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+            Original Collection: {actual_responses_data['collection_name']}
+            Success Rate: {actual_responses_data['success_count']}/{actual_responses_data['total_testcases']} ({actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%)
+
+            **FEATURES:**
+            - Pre-request: Auto generate unique values (SKU, Name, Email)
+            - Test Script: Assertions based on actual responses
+            - Status Validation: Real status codes from run
+            - Data Validation: Check response structure and values
+            - Schema Validation: Ensure consistent API response format
+            - Actual Headers: Includes headers from HTML report
+            """
+                                },
+                                "item": healed_items,
+                                "variable": [
+                                    {
+                                        "key": "baseUrl",
+                                        "value": urlparse(st.session_state.editor["url"]).hostname,
+                                        "type": "string"
+                                    }
+                                ],
+                                "event": [
+                                    {
+                                        "listen": "prerequest",
+                                        "script": {
+                                            "type": "text/javascript",
+                                            "exec": [
+                                                "// Global pre-request script",
+                                                "console.log('Running auto-healed collection');",
+                                                "",
+                                                "// Set common variables",
+                                                "pm.collectionVariables.set('run_timestamp', new Date().toISOString());",
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "listen": "test",
+                                        "script": {
+                                            "type": "text/javascript",
+                                            "exec": [
+                                                "// Global test script",
+                                                "console.log('Test completed for:', pm.info.requestName);",
+                                                ""
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+
+                            collection_json = json.dumps(
+                                healed_collection, indent=2, ensure_ascii=False)
+                            st.session_state.last_fixed_collection_json = collection_json
+
+                            # ==================== 5. HIỂN THỊ KẾT QUẢ ====================
+                            st.success(
+                                f"✅ Đã tạo collection với {len(healed_items)} testcase đã heal!")
+
+                            # Thống kê
+                            col_stat1, col_stat2, col_stat3 = st.columns(3)
+                            with col_stat1:
+                                st.metric("Total", len(healed_items))
+                            with col_stat2:
+                                st.metric(
+                                    "Success", actual_responses_data['success_count'])
+                            with col_stat3:
+                                st.metric(
+                                    "Failed", actual_responses_data['failure_count'])
+
+                            # Hiển thị sample testcase với actual headers
+                            # with st.expander("👁️ Xem mẫu testcase đã heal", expanded=True):
+                            #     if healed_items:
+                            #         sample = healed_items[0]
+
+                            #         st.write("### Testcase Details")
+                            #         st.json({
+                            #             "name": sample["name"],
+                            #             "method": sample["request"]["method"],
+                            #             "url": sample["request"]["url"]["raw"],
+                            #             "headers": len(sample["request"]["header"]),
+                            #             "has_body": sample["request"]["body"]["raw"] != "",
+                            #             "pre_request_lines": len(sample["event"][0]["script"]["exec"]),
+                            #             "test_script_lines": len(sample["event"][1]["script"]["exec"])
+                            #         }, expanded=False)
+
+                            #         # Hiển thị actual headers
+                            #         if actual_testcases and "actual_headers" in actual_testcases[0]:
+                            #             st.write("### Actual Headers (from HTML report)")
+                            #             st.json(actual_testcases[0]["actual_headers"], expanded=False)
+
+                            #         # Hiển thị pre-request
+                            #         st.write("### Pre-request Script")
+                            #         st.code(
+                            #             "\n".join(sample["event"][0]["script"]["exec"]), language="javascript")
+
+                            #         # Hiển thị test script
+                            #         st.write("### Test Script")
+                            #         st.code(
+                            #             "\n".join(sample["event"][1]["script"]["exec"]), language="javascript")
+
+                            #         # Hiển thị actual response
+                            #         st.write(
+                            #             "### Actual Response (Used for Healing)")
+                            #         st.json(
+                            #             actual_testcases[0]["response_body"], expanded=False)
+
+                            # ==================== 6. DOWNLOAD BUTTONS ====================
+                            col_dl1, col_dl2, col_dl3 = st.columns(3)
+
+                            with col_dl1:
+                                file_name = f"{collection_name}.json"
+                                st.download_button(
+                                    label=f"⬇️ Tải Collection ({len(healed_items)} requests)",
+                                    data=collection_json,
+                                    file_name=file_name,
+                                    mime="application/json",
+                                    use_container_width=True
+                                )
+
+                            with col_dl2:
+                                # Download test scripts riêng
+                                test_scripts_all = "// Auto-healed Test Scripts\n\n"
+                                # 5 cái đầu
+                                for i, item in enumerate(healed_items[:5]):
+                                    test_scripts_all += f"// {item['name']}\n"
+                                    test_scripts_all += "\n".join(
+                                        item["event"][1]["script"]["exec"]) + "\n\n"
+
+                                st.download_button(
+                                    label="📜 Tải Test Scripts",
+                                    data=test_scripts_all,
+                                    file_name="test_scripts_healed.js",
+                                    mime="text/javascript",
+                                    use_container_width=True
+                                )
+
+                            with col_dl3:
+                                # Download summary report
+                                summary = {
+                                    "healed_collection": collection_name,
+                                    "original_testcases": len(original_testcases),
+                                    "healed_testcases": len(healed_items),
+                                    "success_count": actual_responses_data['success_count'],
+                                    "failure_count": actual_responses_data['failure_count'],
+                                    "success_rate": f"{actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%",
+                                    "run_timestamp": actual_responses_data['run_timestamp'],
+                                    "actual_headers_included": True,
+                                    "features": [
+                                        "Pre-request: Auto unique values generation",
+                                        "Test Script: Assertions from actual responses",
+                                        "Status Validation: Real status codes",
+                                        "Data Validation: Response structure check",
+                                        "Schema Validation: Consistent API format",
+                                        "Actual Headers: Includes headers from HTML report"
+                                    ]
+                                }
+
+                                st.download_button(
+                                    label="📋 Tải Summary Report",
+                                    data=json.dumps(
+                                        summary, indent=2, ensure_ascii=False),
+                                    file_name="heal_summary.json",
+                                    mime="application/json",
+                                    use_container_width=True
+                                )
+
+                            st.balloons()
+
+                        except Exception as e:
+                            st.error(f"❌ Lỗi khi self-heal: {str(e)}")
+                            import traceback
+                            st.code(traceback.format_exc(), language="python")
+
+            with run_cols[2]:
+                if st.session_state.get("tab2_excel_buffer"):
+                    st.download_button(
+                        label="Tải Testcase Excel Vjp Pro Max Final 1",
+                        data=st.session_state.tab2_excel_buffer,
+                        file_name=st.session_state.tab2_excel_filename,
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        use_container_width=True
+                    )
+
+    # ==================== TAB 3: RUN & HEAL COLLECTION ====================
+    else:
+        st.header("Chạy và sửa Postman Collection")
+
+        # Container 1: Upload Collection
+        with st.container():
+            st.markdown("### 1️⃣ Upload Postman Collection")
+
+            uploaded_coll_file = st.file_uploader(
+                "Chọn file Collection JSON",
+                type=["json"],
+                help="Upload Postman Collection JSON file để chạy và self-heal"
+            )
+
+            if uploaded_coll_file:
+                st.success(f"✅ Đã upload: **{uploaded_coll_file.name}**")
+
+                try:
+                    coll_data = json.loads(uploaded_coll_file.read())
+                    item_count = 0
+                    if "item" in coll_data:
+                        # Count requests
+                        def count_items(items):
+                            count = 0
+                            for item in items:
+                                if "item" in item:
+                                    count += count_items(item["item"])
+                                else:
+                                    count += 1
+                            return count
+
+                        item_count = count_items(coll_data["item"])
+
+                    col1, col2 = st.columns(2)
+                    with col1:
+                        st.metric("Collection Name", coll_data.get(
+                            "info", {}).get("name", "Unknown"))
+                    with col2:
+                        st.metric("Total Requests", item_count)
+
+                    st.session_state.tab3_collection_json = json.dumps(
+                        coll_data, indent=2)
+                    st.session_state.tab3_collection_name = coll_data.get(
+                        "info", {}).get("name", "Unknown")
+
+                except Exception as e:
+                    st.error(f"❌ Lỗi khi đọc file: {str(e)}")
+
+        # Container 2: Run Collection
+        if st.session_state.get("tab3_collection_json"):
+            with st.container():
+                st.markdown("### 2️⃣ Run Collection với Newman")
+
+                col1, col2, col3 = st.columns([2, 1, 1])
+
+                with col1:
+                    if st.button("▶️ Chạy Collection", type="primary", use_container_width=True):
+                        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
+                            try:
+                                if "tab3_temp_dir" not in st.session_state:
+                                    st.session_state.tab3_temp_dir = tempfile.mkdtemp(
+                                        prefix="newman_tab3_")
+
+                                tmp_dir = st.session_state.tab3_temp_dir
+                                coll_path = os.path.join(
+                                    tmp_dir, "uploaded_collection.json")
+                                json_rep_path = os.path.join(
+                                    tmp_dir, "newman_report.json")
+                                html_rep_path = os.path.join(
+                                    tmp_dir, "report.html")
+
+                                with open(coll_path, "w", encoding="utf-8") as f:
+                                    f.write(
+                                        st.session_state.tab3_collection_json)
+
+                                npx_path = r"C:\Program Files\nodejs\npx.cmd"  # chỉnh nếu cần
+                                cmd = [
+                                    npx_path, "newman", "run", coll_path,
+                                    "--reporters", "cli,json,htmlextra",
+                                    "--reporter-json-export", json_rep_path,
+                                    "--reporter-htmlextra-export", html_rep_path,
+                                    "--reporter-htmlextra-logs",
+                                    "--reporter-htmlextra-show-request-body",
+                                    "--reporter-htmlextra-show-response-body",
+                                    "--suppress-exit-code",
+                                    "--timeout-request", "60000",
+                                ]
+
+                                result = sp.run(cmd, capture_output=True,
+                                                text=True, timeout=900)
+
+                                # if result.stdout:
+                                #     with st.expander("Newman CLI Output"):
+                                #         st.code(result.stdout, "bash")
+
+                                if result.stderr:
+                                    with st.expander("Warnings / Errors"):
+                                        st.code(result.stderr, "bash")
+
+                                st.info(
+                                    f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
+                                st.markdown(
+                                    f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
+
+                                if os.path.exists(html_rep_path):
+                                    with open(html_rep_path, "r", encoding="utf-8") as f:
+                                        html_content = f.read()
+                                    st.session_state.tab3_html_report = html_content
+
+                                    st.markdown(
+                                        "### 📊 Báo cáo chi tiết Newman (htmlextra)")
+                                    st.components.v1.html(
+                                        html_content, height=1000, scrolling=True)
+
+                                    st.success(
+                                        f"✅ File report.html đã lưu tại: **{html_rep_path}**")
+                                    st.markdown(
+                                        f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+
+                                    # ─── TRÍCH XUẤT ACTUAL RESPONSES (chỉ lấy 'Response Body') ────────
+                                    with st.spinner("Tự động trích xuất actual responses (chỉ 'Response Body')..."):
+                                        soup = BeautifulSoup(
+                                            html_content, 'html.parser')
+
+                                        # tc_index (0-based) → response info
+                                        actual_map = {}
+                                        actual_items = []
+                                        tc_index = 0
+
+                                        for card in soup.find_all('div', class_='card'):
+                                            title_tag = card.find(
+                                                'h5', class_='card-title')
+                                            if not title_tag:
+                                                continue
+
+                                            title_text = title_tag.get_text(
+                                                strip=True).lower()
+                                            if "response body" not in title_text:
+                                                continue
+
+                                            code_tag = card.find(
+                                                'code', class_='prettyPrint')
+                                            if not code_tag:
+                                                continue
+
+                                            body_text = code_tag.get_text(
+                                                strip=False).strip()
+                                            try:
+                                                body = json.loads(body_text)
+                                            except json.JSONDecodeError:
+                                                body = {"raw_text": body_text}
+
+                                            badge = card.find(
+                                                'span', class_='badge')
+                                            status = 200
+                                            if badge:
+                                                try:
+                                                    status = int(badge.get_text(
+                                                        strip=True).strip())
+                                                except:
+                                                    pass
+
+                                            header = card.find_previous_sibling(
+                                                'div', class_='request-name')
+                                            req_name = header.get_text(
+                                                strip=True) if header else "Unknown"
+
+                                            actual_map[tc_index] = {
+                                                "status": status,
+                                                "body": json.dumps(body, ensure_ascii=False, indent=2),
+                                                "request_name": req_name
+                                            }
+                                            actual_items.append({
+                                                "index": tc_index,
+                                                "request_name": req_name,
+                                                "status": status,
+                                                "response_body": body
+                                            })
+                                            tc_index += 1
+
+                                        actual_data = {
+                                            "collection_name": st.session_state.tab3_collection_name,
+                                            "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                            "items": actual_items
+                                        }
+
+                                        actual_path = os.path.join(
+                                            tmp_dir, "actual_responses.json")
+                                        with open(actual_path, "w", encoding="utf-8") as f:
+                                            json.dump(actual_data, f, indent=2,
+                                                      ensure_ascii=False)
+
+                                        st.session_state.tab3_actual_temp_path = actual_path
+                                        st.session_state.tab3_actual_map = actual_map
+
+                                        st.success(
+                                            f"✅ Actual responses đã lưu: {actual_path} ({len(actual_map)} response thực tế từ 'Response Body' cards)")
+
+                                else:
+                                    st.warning("Không tạo được báo cáo HTML.")
+
+                                st.success("✓ Đã chạy collection xong!")
+
+                            except Exception as e:
+                                st.error(
+                                    f"Lỗi khi chạy Newman hoặc parse report: {str(e)}")
+                                import traceback
+                                st.code(traceback.format_exc())
+
+                with col2:
+                    if st.button("📊 Xem Report HTML", type="secondary", use_container_width=True,
+                                 disabled=not st.session_state.get("tab3_html_report")):
+                        if st.session_state.get("tab3_html_report"):
+                            st.components.v1.html(
+                                st.session_state.tab3_html_report, height=800, scrolling=True)
+
+                with col3:
+                    if st.button("🔍 Debug Mapping", type="secondary", use_container_width=True,
+                                 disabled=not st.session_state.get("tab3_actual_map")):
+                        if "tab3_actual_map" not in st.session_state or not st.session_state.tab3_actual_map:
+                            st.warning(
+                                "Chưa có actual map. Vui lòng chạy collection trước.")
+                        else:
+                            with st.spinner("Đang debug mapping..."):
+                                actual_map = st.session_state.tab3_actual_map
+                                st.subheader("Tổng quan mapping")
+                                st.write(
+                                    f"→ Tổng response mapped: **{len(actual_map)}**")
+
+                                st.subheader("10 response đầu (index 0-9)")
+                                debug_list = []
+                                for idx in range(min(10, len(actual_map))):
+                                    data = actual_map[idx]
+                                    debug_list.append({
+                                        "TC Index": idx,
+                                        "Request Name": data.get("request_name", "Unknown"),
+                                        "Status": data.get("status", "N/A"),
+                                        "Body (short)": data.get("body", "")[:200] + "..." if len(data.get("body", "")) > 200 else data.get("body", "")
+                                    })
+                                debug_df = pd.DataFrame(debug_list)
+                                st.dataframe(debug_df)
+
+                # Report display area
+                if st.session_state.get("tab3_html_report"):
+                    with st.expander("📊 Newman HTML Report", expanded=True):
+                        st.components.v1.html(
+                            st.session_state.tab3_html_report, height=600, scrolling=True)
+
+        # Container 3: Self-Heal
+        if st.session_state.get("tab3_actual_map"):
+            with st.container():
+                st.markdown("### 3️⃣ Self-Heal Collection")
+
+                heal_info = st.columns(3)
+                with heal_info[0]:
+                    st.metric("Total Responses", len(
+                        st.session_state.tab3_actual_map))
+                with heal_info[1]:
+                    # Calculate stats
+                    actual_map = st.session_state.tab3_actual_map
+                    failed = sum(1 for v in actual_map.values()
+                                 if v.get("status", 200) >= 400)
+                    st.metric("Failed Responses", failed)
+                with heal_info[2]:
+                    success = len(actual_map) - failed
+                    st.metric("Success Responses", success)
+
+                if st.button("🛠️ Auto-Heal Assertions", type="primary", use_container_width=True):
+                    if "tab3_actual_map" not in st.session_state:
+                        st.error(
+                            "Chưa có actual map. Vui lòng chạy collection trước.")
+                    else:
+                        with st.spinner("Đang self-heal assertion..."):
+                            actual_map = st.session_state.tab3_actual_map
+                            heal_ctx = {"healed": 0, "kept": 0, "rows": []}
+                            healed_coll = json.loads(
+                                st.session_state.tab3_collection_json)
+
+                            def process_items(items_list, index_counter=0):
+                                for item in items_list:
+                                    if "item" in item:
+                                        index_counter = process_items(
+                                            item["item"], index_counter)
+                                        continue
+
+                                    if "request" not in item:
+                                        continue
+
+                                    request_name = item.get(
+                                        "name", f"Request {index_counter}")
+
+                                    actual = actual_map.get(index_counter, {
+                                        "status": "N/A",
+                                        "body": "- (Không có response thực tế)"
+                                    })
+
+                                    actual_status = actual.get("status", 200)
+                                    actual_body = actual.get("body", "{}")
+                                    try:
+                                        actual_body_json = json.loads(
+                                            actual_body)
+                                    except:
+                                        actual_body_json = {}
+
+                                    need_heal = True  # có thể tinh chỉnh
+
+                                    row = {
+                                        "STT": index_counter + 1,
+                                        "Name": request_name,
+                                        "Actual Status": actual_status,
+                                        "Healed": need_heal
+                                    }
+
+                                    if not need_heal:
+                                        heal_ctx["kept"] += 1
+                                        row["Decision"] = "Giữ nguyên"
+                                    else:
+                                        heal_ctx["healed"] += 1
+                                        row["Decision"] = f"Heal → Status {actual_status}"
+
+                                        new_assert = f"""
+pm.test("Status code is {actual_status} (auto-healed)", function () {{
+    pm.response.to.have.status({actual_status});
+}});
+
+pm.test("Response matches actual (auto-healed)", function () {{
+    var jsonData = pm.response.json();
+    pm.expect(jsonData).to.deep.equal({json.dumps(actual_body_json, ensure_ascii=False)});
+}});
+"""
+
+                                        events = item.get("event", [])
+                                        test_event = next(
+                                            (e for e in events if e.get("listen") == "test"), None)
+
+                                        if test_event:
+                                            old_exec = "\n".join(
+                                                test_event["script"]["exec"])
+                                            if "pm.response.to.have.status" not in old_exec:
+                                                new_exec = old_exec + "\n\n// Auto-healed\n" + new_assert
+                                            else:
+                                                new_exec = old_exec
+                                        else:
+                                            new_exec = new_assert
+
+                                        if not test_event:
+                                            events.append({
+                                                "listen": "test",
+                                                "script": {"type": "text/javascript", "exec": new_exec.split("\n")}
+                                            })
+                                        else:
+                                            test_event["script"]["exec"] = new_exec.split(
+                                                "\n")
+
+                                        item["event"] = events
+
+                                    heal_ctx["rows"].append(row)
+                                    index_counter += 1
+
+                                return index_counter
+
+                            process_items(healed_coll.get("item", []))
+
+                            healed_json = json.dumps(
+                                healed_coll, indent=2, ensure_ascii=False)
+                            st.session_state.tab3_healed_collection_json = healed_json
+
+                            st.success(
+                                f"Heal hoàn tất:\n• Tổng: {heal_ctx['healed'] + heal_ctx['kept']}\n• Heal: {heal_ctx['healed']}\n• Giữ nguyên: {heal_ctx['kept']}")
+
+                            file_name = f"HEALED_{st.session_state.tab3_collection_name.replace(' ', '_')}_{heal_ctx['healed']}_updated.json"
 
                             st.download_button(
-                                label="Tải actual responses về máy",
-                                data=json.dumps(
-                                    actual_responses, indent=2, ensure_ascii=False).encode('utf-8'),
-                                file_name=f"actual_{current_coll_name.replace(' ', '_')}.json",
+                                label=f"⬇️ Tải Collection đã heal",
+                                data=healed_json,
+                                file_name=file_name,
                                 mime="application/json",
                                 use_container_width=True
                             )
 
-                                                                # Tạo Excel ngay sau khi có actual responses
-                            with st.spinner("Tạo file Excel từ actual responses..."):
-                                try:
-                                    wb = Workbook()
-                                    ws_cover = wb.active
-                                    ws_cover.title = "Cover"
+                            with st.expander("Chi tiết heal"):
+                                df = pd.DataFrame(heal_ctx["rows"])
+                                st.dataframe(df)
 
-                                    title_font = Font(name='Calibri', size=20, bold=True, color="1F4E78")
-                                    subtitle_font = Font(name='Calibri', size=14, bold=True)
-                                    normal_font = Font(name='Calibri', size=11)
-
-                                    ws_cover['A2'] = "BÁO CÁO TESTCASE TỪ ACTUAL RESPONSES"
-                                    ws_cover['A2'].font = title_font
-                                    ws_cover.merge_cells('A2:J2')
-                                    ws_cover['A2'].alignment = Alignment(horizontal="center", vertical="center")
-
-                                    ws_cover['A4'] = "Collection:"
-                                    ws_cover['B4'] = current_coll_name
-                                    ws_cover['A5'] = "Ngày chạy:"
-                                    ws_cover['B5'] = datetime.now().strftime("%d/%m/%Y %H:%M")
-                                    ws_cover['A6'] = "Số request:"
-                                    ws_cover['B6'] = len(testcases)  # dùng số request thực từ collection
-
-                                    for row in range(4, 7):
-                                        ws_cover[f'A{row}'].font = subtitle_font
-                                        ws_cover[f'B{row}'].font = normal_font
-
-                                    ws_tc = wb.create_sheet("Testcases", 1)
-
-                                    headers = [
-                                        "STT", "Loại", "Priority", "Mô tả", "Method", "Endpoint",
-                                        "Headers", "Body", "Expected Status", "Expected Body"
-                                    ]
-
-                                    for col_num, header in enumerate(headers, 1):
-                                        cell = ws_tc.cell(1, col_num, header)
-                                        cell.font = Font(bold=True, color="FFFFFF")
-                                        cell.fill = PatternFill("solid", start_color="4F81BD")
-                                        cell.alignment = Alignment(horizontal="center", wrap_text=True)
-
-                                    # Trích xuất testcases từ collection (giữ nguyên)
-                                    coll = json.loads(current_coll_json)
-                                    testcases = []
-
-                                    def extract_requests(items_list, parent_name=""):
-                                        for item in items_list:
-                                            if "item" in item:
-                                                folder_name = item.get("name", "Folder")
-                                                extract_requests(item["item"], f"{parent_name} > {folder_name}" if parent_name else folder_name)
-                                                continue
-                                            if "request" not in item:
-                                                continue
-
-                                            request = item["request"]
-                                            name = item.get("name", "Unnamed")
-                                            tc_type = "Unknown"
-                                            if "Positive" in name: tc_type = "Positive"
-                                            elif "Validation" in name or "Invalid" in name: tc_type = "Validation"
-                                            elif "Negative" in name: tc_type = "Negative"
-                                            elif "Edge" in name: tc_type = "Edge"
-                                            else: tc_type = "Other"
-
-                                            priority = "Medium"
-                                            if "High" in name: priority = "High"
-                                            elif "Low" in name: priority = "Low"
-
-                                            headers_raw = request.get("header", [])
-                                            headers_str = json.dumps({h["key"]: h["value"] for h in headers_raw if "key" in h and "value" in h}, ensure_ascii=False, indent=2) if headers_raw else "-"
-
-                                            body_request = "-"
-                                            if "body" in request:
-                                                body_mode = request["body"].get("mode")
-                                                if body_mode == "raw" and "raw" in request["body"]:
-                                                    body_request = request["body"]["raw"]
-                                                elif body_mode == "formdata":
-                                                    formdata = request["body"].get("formdata", [])
-                                                    body_request = json.dumps({fd["key"]: fd["value"] for fd in formdata if "key" in fd}, ensure_ascii=False, indent=2)
-                                                elif body_mode == "urlencoded":
-                                                    urlencoded = request["body"].get("urlencoded", [])
-                                                    body_request = json.dumps({ue["key"]: ue["value"] for ue in urlencoded if "key" in ue}, ensure_ascii=False, indent=2)
-
-                                            testcases.append({
-                                                "index": len(testcases),
-                                                "name": name,
-                                                "type": tc_type,
-                                                "priority": priority,
-                                                "description": item.get("description", name),
-                                                "method": request.get("method", "GET"),
-                                                "endpoint": request.get("url", {}).get("raw", ""),
-                                                "headers": headers_str,
-                                                "body": body_request
-                                            })
-
-                                    extract_requests(coll.get("item", []))
-
-                                    # Lấy chỉ các Response Body theo thứ tự xuất hiện
-                                    response_list = []
-                                    for item in actual_responses["items"]:
-                                        if item["request_name"] == "Response Body":
-                                            body = item["response_body"]
-                                            status = 200
-                                            if isinstance(body, dict):
-                                                if body.get("status", True):
-                                                    status = 200
-                                                else:
-                                                    status = 400
-                                                if "message" in body and body["message"]:
-                                                    code = body["message"][0].get("code", "")
-                                                    if "SUCCESS" in code:
-                                                        status = 200
-                                                    elif any(keyword in code for keyword in ["DUPLICATE", "EMPTY", "NOT_NULL", "INVALID"]):
-                                                        status = 400
-                                                    elif "UNAUTHORIZED" in code:
-                                                        status = 401
-                                                    elif "EXCEPTION_ERROR" in code:
-                                                        status = 500
-                                            response_list.append({
-                                                "status": status,
-                                                "body": json.dumps(body, ensure_ascii=False, indent=2) if isinstance(body, dict) else str(body)
-                                            })
-
-                                    # Gán actual vào testcases theo thứ tự (response_list[0] cho testcases[0], v.v.)
-                                    for i, tc in enumerate(testcases, 1):
-                                        actual = response_list[i-1] if i-1 < len(response_list) else {"status": "N/A", "body": "- (Không có response thực tế)"}
-
-                                        row_data = [
-                                            i,
-                                            tc["type"],
-                                            tc["priority"],
-                                            tc["description"],
-                                            tc["method"],
-                                            tc["endpoint"],
-                                            tc["headers"],
-                                            tc["body"],
-                                            actual["status"],
-                                            actual["body"]
-                                        ]
-                                        for col_idx, value in enumerate(row_data, 1):
-                                            cell = ws_tc.cell(i + 1, col_idx, value)
-                                            cell.alignment = Alignment(wrap_text=True, vertical="top")
-
-                                    col_widths = [6, 15, 12, 50, 10, 60, 40, 40, 18, 80]
-                                    for col, width in enumerate(col_widths, 1):
-                                        ws_tc.column_dimensions[get_column_letter(col)].width = width
-
-                                    ws_tc.freeze_panes = "A2"
-
-                                    excel_buffer = io.BytesIO()
-                                    wb.save(excel_buffer)
-                                    excel_buffer.seek(0)
-
-                                    st.session_state.tab3_excel_buffer = excel_buffer.read()
-                                    st.session_state.tab3_excel_filename = f"Testcase_ActualResponses_{current_coll_name.replace(' ', '_')}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
-
-                                    st.success("✅ File Excel từ actual responses đã sẵn sàng! Kéo xuống dưới để tải.")
-
-                                except Exception as e:
-                                    st.error(f"Lỗi khi tạo file Excel: {str(e)}")
-                                    import traceback
-                                    st.code(traceback.format_exc())
-
-                except Exception as e:
-                    st.error(
-                        f"Lỗi khi chạy Newman hoặc parse report: {str(e)}")
-                    import traceback
-                    st.code(traceback.format_exc())
-
-        # Nút tải Excel (chỉ hiển thị nếu có buffer từ Run Collection)
-        if "tab3_excel_buffer" in st.session_state and st.session_state.tab3_excel_buffer:
-            st.markdown("---")
-            st.download_button(
-                label="⬇️ TẢI FILE EXCEL TỪ ACTUAL RESPONSES NGAY BÂY GIỜ",
-                data=st.session_state.tab3_excel_buffer,
-                file_name=st.session_state.tab3_excel_filename,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
-                key="tab3_download_excel_run"
-            )
-            st.info(
-                "File đã sẵn sàng. Ấn nút trên để tải về máy. Nút này sẽ giữ nguyên sau rerun.")
-
-        st.markdown("---")
-
-        # ─── NÚT SELF-HEAL ────────────────────────────────────────────────────────────
-        if st.button("🛠️ Self-Heal: Chỉ cập nhật assertion fail (pass < 100%)",
-                     type="primary", use_container_width=True, key="tab3_heal_only_assertion_v15"):
-
-            heal_success = False
-            heal_ctx = {"heal": 0, "keep": 0, "rows": []}
-            healed_testcases = []
-
-            if "tab3_pass_dict" not in st.session_state or "tab3_assertion_details" not in st.session_state:
-                st.error(
-                    "Chưa có dữ liệu parse từ report. Vui lòng chạy Newman trước.")
-            elif "tab3_actual_temp_path" not in st.session_state or not os.path.exists(st.session_state.tab3_actual_temp_path):
-                st.error(
-                    "Không tìm thấy file actual responses tạm. Hãy chạy collection lại.")
-            else:
-                with st.spinner("Đang heal assertion cho các request fail..."):
-                    pass_dict = st.session_state.tab3_pass_dict
-                    assertion_details = st.session_state.tab3_assertion_details
-
-                    with open(st.session_state.tab3_actual_temp_path, "r", encoding="utf-8") as f:
-                        actual_data = json.load(f)
-
-                    actual_by_index = {
-                        item.get("index", -1): item for item in actual_data.get("items", [])}
-
-                    try:
-                        original_coll = json.loads(
-                            st.session_state.tab3_collection_json)
-                    except:
-                        st.error("Collection gốc không parse được.")
-                    else:
-                        healed_coll = original_coll.copy()
-
-                        def process_items(items_list, index_counter=0):
-                            for item in items_list:
-                                if "item" in item:
-                                    process_items(item["item"], index_counter)
-                                    continue
-                                if "request" not in item:
-                                    continue
-
-                                request_name = item.get(
-                                    "name", f"Request {index_counter}")
-                                clean_name = request_name.strip()
-                                clean_name_lower = clean_name.lower()
-
-                                pass_pct = None
-                                detail = None
-                                for key in pass_dict:
-                                    if clean_name_lower in key.lower() or key.lower() in clean_name_lower:
-                                        pass_pct = pass_dict[key]
-                                        break
-                                for key in assertion_details:
-                                    if clean_name_lower in key.lower() or key.lower() in clean_name_lower:
-                                        detail = assertion_details[key]
-                                        break
-
-                                actual_item = actual_by_index.get(
-                                    index_counter)
-                                actual_status = 200
-                                actual_body = {}
-                                if actual_item:
-                                    actual_body = actual_item["response_body"]
-                                    if isinstance(actual_body, dict):
-                                        msg_code = (actual_body.get("message", [{}])[
-                                                    0] or {}).get("code", "")
-                                        if "UNAUTHORIZED" in msg_code.upper() or "TOKEN" in msg_code.upper():
-                                            actual_status = 401
-                                        elif "INTERNAL" in msg_code.upper() or "SERVER_ERROR" in msg_code.upper():
-                                            actual_status = 500
-                                        elif "BAD_GATEWAY" in msg_code.upper():
-                                            actual_status = 502
-                                        elif "SUCCESS" in msg_code.upper():
-                                            actual_status = 200
-                                        else:
-                                            actual_status = 400
-
-                                need_heal = False
-                                if detail and detail.get("failed", 0) > 0:
-                                    need_heal = True
-                                elif pass_pct is not None and pass_pct < 100.0:
-                                    need_heal = True
-
-                                row = {
-                                    "STT": index_counter + 1,
-                                    "Name": request_name,
-                                    "Passed": detail.get("passed", "N/A") if detail else "N/A",
-                                    "Failed": detail.get("failed", "N/A") if detail else "N/A",
-                                    "Skipped": detail.get("skipped", "N/A") if detail else "N/A",
-                                    "Total Assertions": detail.get("total", "N/A") if detail else "N/A",
-                                    "Pass %": f"{pass_pct:.1f} %" if pass_pct is not None else "N/A",
-                                    "Healed": need_heal
-                                }
-
-                                if not need_heal:
-                                    heal_ctx["keep"] += 1
-                                    row["Decision"] = "PASS 100% hoặc không fail → Giữ nguyên"
-                                else:
-                                    heal_ctx["heal"] += 1
-                                    row["Decision"] = f"FAIL → Heal assertion (status {actual_status})"
-
-                                    new_test_script = f"""
-pm.test("Status code is {actual_status}", function () {{
-    pm.response.to.have.status({actual_status});
-}});
-
-pm.test("Response body matches expected", function () {{
-    var jsonData = pm.response.json();
-    pm.expect(jsonData).to.deep.equal({json.dumps(actual_body, ensure_ascii=False)});
-}});
-"""
-                                    events = item.get("event", [])
-                                    test_event_found = False
-                                    for ev in events:
-                                        if ev.get("listen") == "test":
-                                            ev["script"]["exec"] = new_test_script.strip().split(
-                                                "\n")
-                                            test_event_found = True
-                                            break
-                                    if not test_event_found:
-                                        events.append({
-                                            "listen": "test",
-                                            "script": {"type": "text/javascript", "exec": new_test_script.strip().split("\n")}
-                                        })
-                                    item["event"] = events
-
-                                heal_ctx["rows"].append(row)
-                                index_counter += 1
-                            return index_counter
-
-                        process_items(healed_coll.get("item", []))
-
-                        heal_success = True
-
-            if heal_success:
-                total = heal_ctx["heal"] + heal_ctx["keep"]
-                st.success(f"""
-Heal assertion hoàn tất:
-• Tổng request: {total}
-• Giữ nguyên   : {heal_ctx["keep"]}
-• Đã sửa       : {heal_ctx["heal"]}
-""")
-
-                with st.expander("Chi tiết heal assertion", expanded=True):
-                    df = pd.DataFrame(heal_ctx["rows"])
-                    st.dataframe(
-                        df.style
-                        .highlight_max(subset=["Pass %"], color="#d4edda")
-                        .highlight_min(subset=["Pass %"], color="#f8d7da")
-                        .map(lambda x: "background-color: #fff3cd" if "FAIL" in str(x) else "", subset=["Decision"])
+                # Download healed collection
+                if st.session_state.get("tab3_healed_collection_json"):
+                    st.download_button(
+                        label="⬇️ Tải Collection đã Heal",
+                        data=st.session_state.tab3_healed_collection_json,
+                        file_name=f"HEALED_{st.session_state.get('tab3_collection_name', 'collection')}.json",
+                        mime="application/json",
+                        use_container_width=True
                     )
-
-                # Lưu collection healed
-                healed_json = json.dumps(
-                    healed_coll, indent=2, ensure_ascii=False)
-                st.session_state.tab3_healed_collection_json = healed_json
-
-                file_name_json = f"HEALED_ASSERTION_ONLY_FAIL_{current_coll_name.replace(' ', '_')}_{heal_ctx['heal']}_updated.json"
-
-                st.download_button(
-                    label=f"⬇️ Tải Collection Mới (chỉ heal assertion fail)",
-                    data=healed_json,
-                    file_name=file_name_json,
-                    mime="application/json",
-                    use_container_width=True,
-                    key="download_healed_json"
-                )
-
-        st.balloons()
+# ====================== FOOTER ======================
+st.markdown("---")
+footer_cols = st.columns(3)
+with footer_cols[1]:
+    st.markdown("""
+    <div style="text-align: center; color: #666; font-size: 12px;">
+        <p>AUTO GEN TESTCASE</p>
+        <p>Sọp Rim</p>
+    </div>
+    """, unsafe_allow_html=True)
