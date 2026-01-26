@@ -6,6 +6,7 @@ import subprocess as sp
 import tempfile
 import time
 
+from openpyxl.comments import Comment
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -22,6 +23,7 @@ from components.newman_json_parser import extract_responses_from_newman_json
 from components.self_heal import self_heal_testcases_from_newman
 from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
 from components.generators import (
+    fix_required_fields_in_testcases,
     generate_postman_collection,
     generate_pre_request_script,
     generate_postman_test,
@@ -2473,6 +2475,7 @@ with main_container:
 
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
                             # Gọi AI với đúng tham số
+                            # Trong phần gọi AI, sau khi nhận được batch_testcases:
                             batch_testcases = generate_advanced_testcases_with_ai(
                                 request_info=request_info,
                                 response_info=response_info,
@@ -2480,15 +2483,30 @@ with main_container:
                                 model=model,
                                 extra_prompt=enhanced_prompt,
                                 field_intelligence=request_fields if use_field_intelligence and request_fields else None,
-                                # Strict mode khi Field Intelligence ON + AI Help OFF
                                 strict_mode=(
                                     use_field_intelligence and not ai_help_enabled),
-                                user_requirements_are_mandatory=True,  # <-- Thêm parameter này
-                                ai_help_enabled=ai_help_enabled  # <-- Truyền trạng thái AI help
+                                user_requirements_are_mandatory=True,
+                                ai_help_enabled=ai_help_enabled
                             )
 
-                            if batch_testcases and isinstance(batch_testcases, list):
-                                all_testcases.extend(batch_testcases)
+                            # FIX: Đảm bảo required fields có trong testcases
+                            if batch_testcases and use_field_intelligence and request_fields:
+                                # Lấy body gốc từ request
+                                original_body = request_info.get(
+                                    'body_parsed', {})
+                                if not isinstance(original_body, dict):
+                                    original_body = {}
+
+                                # Fix testcases
+                                batch_testcases = fix_required_fields_in_testcases(
+                                    batch_testcases,
+                                    original_body,
+                                    request_fields
+                                )
+
+                                # Debug: Kiểm tra có bao nhiêu testcases đã fix
+                                print(
+                                    f"Đã fix required fields cho {len(batch_testcases)} testcases")
                                 st.success(
                                     f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
 
@@ -4006,45 +4024,42 @@ with main_container:
                                             "/").split("/")[-1] if st.session_state.editor.get("url") else "api"
                                         st.session_state.tab2_excel_filename = f"API_Test_Report_{endpoint_name}_{timestamp}.xlsx"
 
-                                        st.success(
-                                            "✅ File báo cáo Excel đã sẵn sàng! Tải xuống ở cột bên cạnh.")
-
                                         # Hiển thị debug info
-                                        with st.expander("🔍 Debug Headers Info", expanded=False):
-                                            st.write(
-                                                f"**Total headers mapped from healed collection:** {len(headers_from_healed_collection)}")
-                                            st.write(
-                                                f"**Total testcases in report:** {len(request_details)}")
+                                        # with st.expander("🔍 Debug Headers Info", expanded=False):
+                                        #     st.write(
+                                        #         f"**Total headers mapped from healed collection:** {len(headers_from_healed_collection)}")
+                                        #     st.write(
+                                        #         f"**Total testcases in report:** {len(request_details)}")
 
-                                            # Hiển thị sample headers
-                                            if headers_from_healed_collection:
-                                                sample_name = list(
-                                                    headers_from_healed_collection.keys())[0]
-                                                sample_headers = headers_from_healed_collection[sample_name]
-                                                st.write(
-                                                    f"**Sample from '{sample_name}':**")
-                                                st.json(sample_headers)
+                                        #     # Hiển thị sample headers
+                                        #     if headers_from_healed_collection:
+                                        #         sample_name = list(
+                                        #             headers_from_healed_collection.keys())[0]
+                                        #         sample_headers = headers_from_healed_collection[sample_name]
+                                        #         st.write(
+                                        #             f"**Sample from '{sample_name}':**")
+                                        #         st.json(sample_headers)
 
-                                            # Hiển thị mapping table
-                                            mapping_data = []
-                                            for i, req in enumerate(request_details[:5]):
-                                                tc_name = req.get(
-                                                    "name", f"Testcase {i+1}")
-                                                found = False
-                                                for healed_name in headers_from_healed_collection.keys():
-                                                    if tc_name in healed_name or healed_name in tc_name:
-                                                        found = True
-                                                        break
+                                        #     # Hiển thị mapping table
+                                        #     mapping_data = []
+                                        #     for i, req in enumerate(request_details[:5]):
+                                        #         tc_name = req.get(
+                                        #             "name", f"Testcase {i+1}")
+                                        #         found = False
+                                        #         for healed_name in headers_from_healed_collection.keys():
+                                        #             if tc_name in healed_name or healed_name in tc_name:
+                                        #                 found = True
+                                        #                 break
 
-                                                mapping_data.append({
-                                                    "TC Name": tc_name,
-                                                    "Found in Healed": "✅" if found else "❌",
-                                                    "Healed Name Match": healed_name if found else "N/A"
-                                                })
+                                        #         mapping_data.append({
+                                        #             "TC Name": tc_name,
+                                        #             "Found in Healed": "✅" if found else "❌",
+                                        #             "Healed Name Match": healed_name if found else "N/A"
+                                        #         })
 
-                                            if mapping_data:
-                                                st.table(
-                                                    pd.DataFrame(mapping_data))
+                                        #     if mapping_data:
+                                        #         st.table(
+                                        #             pd.DataFrame(mapping_data))
 
                                     except Exception as e:
                                         st.error(
