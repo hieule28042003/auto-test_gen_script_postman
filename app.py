@@ -2419,60 +2419,66 @@ with main_container:
                     disabled=True
                 )
         st.markdown("---")
-        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
-            with st.container():
-                st.subheader(
-                    f"Generated Testcases ({len(st.session_state.generated_testcases)} cases)")
+        # ──────────────────────────────────────────────────────
+        # PHẦN MỚI: CHỈ SELECTBOX + CHI TIẾT 1 TESTCASE
+        # ──────────────────────────────────────────────────────
+        st.subheader("📋 Danh sách Testcase")
 
-                # Thống kê loại testcase (không icon)
-                type_counts = {}
-                for tc in st.session_state.generated_testcases:
-                    t = tc.get("type", "Other")
-                    type_counts[t] = type_counts.get(t, 0) + 1
+        testcases = st.session_state.get("generated_testcases", [])
 
-                if type_counts:
-                    cols = st.columns(len(type_counts))
-                    for col, (t, cnt) in zip(cols, type_counts.items()):
-                        with col:
-                            st.metric(t.capitalize(), cnt)
+        if not testcases:
+            st.info("Chưa có testcase nào")
+            # st.stop()  # Comment nếu muốn tiếp tục render các phần khác
 
-                st.markdown("---")
+        tc_labels = []
+        tc_map = {}
 
-                # Danh sách testcase
-                for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
-                    # Lấy và làm sạch tên
-                    original_name = tc.get('name', f"Testcase {idx}").strip()
-                    cleaned_name = original_name
+        for idx, tc in enumerate(testcases, start=1):
+            original_name = tc.get('name', f"Testcase {idx}").strip()
+            cleaned_name = original_name
 
-                    # Loại bỏ tiền tố TCxx_ hoặc Testcase xx_ cũ nếu có
-                    if '_' in original_name:
-                        parts = original_name.split('_', 1)
-                        if len(parts) > 1:
-                            prefix = parts[0].lower()
-                            if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
-                                    (prefix.startswith('testcase') and prefix[8:].isdigit()):
-                                cleaned_name = parts[1].strip()
+            if '_' in original_name:
+                parts = original_name.split('_', 1)
+                if len(parts) > 1:
+                    prefix = parts[0].lower()
+                    if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
+                            (prefix.startswith('testcase') and prefix[8:].isdigit()):
+                        cleaned_name = parts[1].strip()
 
-                    # Đánh số lại theo thứ tự toàn cục
-                    tc_name = f"TC{idx:02d}_{cleaned_name}"
+            tc_name = f"TC{idx:02d}_{cleaned_name}"
+            label = f"{tc_name} ({tc.get('type', 'Unknown')})"
 
-                    tc_type = tc.get('type', 'Unknown')
+            tc_labels.append(label)
+            tc_map[label] = tc
 
-                    with st.expander(tc_name, expanded=False):
-                        col1, col2 = st.columns([1, 2])
-                        with col1:
-                            st.write(f"**Type:** {tc_type}")
-                            st.write(
-                                f"**Expected Status:** {tc.get('expected_status', 200)}")
+        selected_label = st.selectbox(
+            "👉 Chọn testcase để xem chi tiết",
+            tc_labels
+        )
 
-                        with col2:
-                            if tc.get("modified_request"):
-                                st.markdown("**Modified Request**")
-                                st.json(tc["modified_request"], expanded=False)
+        selected_tc = tc_map[selected_label]
 
-                            if tc.get("expected_body"):
-                                st.markdown("**Expected Body**")
-                                st.json(tc["expected_body"], expanded=False)
+        st.divider()
+        st.subheader(f"🧪 {selected_label}")
+
+        col1, col2 = st.columns([1, 2])
+
+        with col1:
+            st.markdown("### 📌 Thông tin")
+            st.write("**Type:**", selected_tc.get("type", "Unknown"))
+            st.write("**Expected Status:**",
+                     selected_tc.get("expected_status", 200))
+            st.write("**Description:**",
+                     selected_tc.get("description", "No description"))
+
+        with col2:
+            if selected_tc.get("modified_request"):
+                st.markdown("### 📤 Modified Request")
+                st.json(selected_tc["modified_request"], expanded=False)
+
+            if selected_tc.get("expected_body"):
+                st.markdown("### 📥 Expected Body")
+                st.json(selected_tc["expected_body"], expanded=False)
 
                 # Action buttons
                 # col1, col2 = st.columns(2)
@@ -3787,24 +3793,66 @@ with main_container:
                                 request_body_config = {
                                     "mode": "raw", "raw": ""}
                                 actual_body = actual_tc.get('request_body', {})
-
                                 if actual_body and isinstance(actual_body, dict) and actual_body:
                                     request_body_config = {
                                         "mode": "raw",
                                         "raw": json.dumps(actual_body, ensure_ascii=False, indent=2),
-                                        "options": {
-                                            "raw": {
-                                                "language": "json"
-                                            }
-                                        }
+                                        "options": {"raw": {"language": "json"}}
                                     }
 
-                                # Thêm thông tin headers vào description
-                                headers_info = f"""
-            **HEADERS SOURCE: Copied EXACTLY from AI-generated collection**
+                                # ────────────────────────────────────────────────
+                                # XỬ LÝ AN TOÀN response_body (tránh lỗi 'str' object has no attribute 'get')
+                                # ────────────────────────────────────────────────
+                                response_body = actual_tc.get(
+                                    'response_body', {})
 
-            **ALL HEADERS ({len(request_headers_list)} items - IDENTICAL to AI collection):**
-            """
+                                # Khởi tạo các giá trị mặc định
+                                message_display = "N/A"
+                                success_display = "N/A (response không phải JSON)"
+                                data_display = "Null hoặc không có"
+
+                                if isinstance(response_body, dict):
+                                    # Trường hợp response là dict (JSON hợp lệ)
+                                    messages = response_body.get('message', [])
+                                    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+                                        message_display = messages[0].get(
+                                            'message', 'N/A')
+                                    else:
+                                        message_display = response_body.get(
+                                            'message', 'N/A')
+
+                                    success_display = response_body.get(
+                                        'status', False)
+                                    data_display = 'Present' if response_body.get(
+                                        'data') is not None else 'Null'
+
+                                elif isinstance(response_body, str):
+                                    # Trường hợp response là string (không parse được JSON)
+                                    preview = response_body.strip()[:150]
+                                    if preview.startswith(('<html', '<!DOCTYPE', '<div', '<body')):
+                                        message_display = "[HTML hoặc trang lỗi server]"
+                                    elif not preview:
+                                        message_display = "[Response rỗng]"
+                                    else:
+                                        message_display = f"[Raw text] {preview}{'...' if len(response_body) > 150 else ''}"
+
+                                    success_display = "N/A"
+                                    data_display = "N/A"
+
+                                else:
+                                    message_display = "[Kiểu dữ liệu không xác định]"
+                                    success_display = "N/A"
+                                    data_display = "N/A"
+
+                                # ────────────────────────────────────────────────
+                                # Xây dựng headers_info (giữ nguyên logic cũ, chỉ thêm an toàn)
+                                # ────────────────────────────────────────────────
+                                headers_info = f"""
+                                **HEADERS SOURCE: Copied EXACTLY from AI-generated collection**
+
+                                **ALL HEADERS ({len(request_headers_list)} items - IDENTICAL to AI collection):**
+                                """
+
                                 special_headers = []
                                 regular_headers = []
 
@@ -3812,44 +3860,37 @@ with main_container:
                                     key = h.get("key", "N/A")
                                     value = h.get("value", "")
 
-                                    # Mask sensitive headers
+                                    # Mask sensitive
                                     if key.lower() in ["authorization", "api-key", "token", "password", "secret", "x-device-id"]:
-                                        if len(value) > 30:
-                                            value_display = f"{value[:10]}...{value[-10:]}" if len(
-                                                value) > 20 else "***MASKED***"
-                                        else:
-                                            value_display = "***HIDDEN***"
+                                        value_display = "***HIDDEN***" if len(
+                                            value) > 10 else value
                                     else:
                                         value_display = value[:80] + \
                                             "..." if len(value) > 80 else value
 
                                     header_line = f"- **{key}**: {value_display}"
 
-                                    # Phân loại headers đặc biệt
-                                    if any(special in key.lower() for special in ["web-version", "x-device-id", "sec-ch", "platform", "origin"]):
+                                    if any(s in key.lower() for s in ["web-version", "x-device-id", "sec-ch", "platform", "origin"]):
                                         special_headers.append(header_line)
                                     else:
                                         regular_headers.append(header_line)
 
-                                # Hiển thị special headers trước
                                 if special_headers:
-                                    headers_info += "\n**SPECIAL HEADERS (from AI collection):**\n"
-                                    headers_info += "\n".join(
+                                    headers_info += "\n**SPECIAL HEADERS (from AI collection):**\n" + "\n".join(
                                         special_headers[:15]) + "\n"
 
                                 if regular_headers:
-                                    headers_info += "\n**REGULAR HEADERS:**\n"
-                                    headers_info += "\n".join(
-                                        regular_headers[:10]) + "\n"
+                                    headers_info += "\n**REGULAR HEADERS:**\n" + \
+                                        "\n".join(regular_headers[:10]) + "\n"
 
                                 if len(request_headers_list) > 25:
-                                    headers_info += f"\n... và {len(request_headers_list) - 25} headers khác (tất cả được copy từ AI collection)\n"
+                                    headers_info += f"\n... và {len(request_headers_list) - 25} headers khác\n"
 
                                 request_item = {
                                     "name": f"{actual_tc['name']} [Healed-AI-Headers]",
                                     "request": {
                                         "method": st.session_state.editor["method"].upper(),
-                                        "header": request_headers_list,  # Dùng headers Y HỆT từ AI collection
+                                        "header": request_headers_list,
                                         "body": request_body_config,
                                         "url": {
                                             "raw": f"https://{{{{baseUrl}}}}{parsed_url.path}",
@@ -3859,25 +3900,26 @@ with main_container:
                                         "description": {
                                             "content": f"""{actual_tc.get('description', '')}
 
-            **AUTO-HEALED WITH AI COLLECTION HEADERS**
-            - Actual Status: {actual_tc['actual_status']}
-            - Response Time: {actual_tc.get('response_time', 0)}ms
-            - Response Size: {actual_tc.get('response_size', 0)} bytes
-            - **Headers Count: {len(request_headers_list)} (IDENTICAL to AI collection)**
-            - Headers Source: AI-generated collection (EXACT COPY)
-            - Run At: {actual_responses_data['run_timestamp']}
+                                **AUTO-HEALED WITH AI COLLECTION HEADERS**
+                                - Actual Status: {actual_tc['actual_status']}
+                                - Response Time: {actual_tc.get('response_time', 0)}ms
+                                - Response Size: {actual_tc.get('response_size', 0)} bytes
+                                - **Headers Count: {len(request_headers_list)} (IDENTICAL to AI collection)**
+                                - Headers Source: AI-generated collection (EXACT COPY)
+                                - Run At: {actual_responses_data['run_timestamp']}
 
-            {headers_info}
-            **RESPONSE VALIDATION:**
-            - Status Code: {actual_tc['actual_status']}
-            - Message: {response_body.get('message', [{}])[0].get('message', 'N/A')}
-            - Success: {response_body.get('status', False)}
-            - Data: {'Present' if response_body.get('data') else 'Null'}
+                                {headers_info}
 
-            **⚠️ IMPORTANT: Headers are copied EXACTLY from AI collection including:**
-            ✓ Web-Version ✓ X-DEVICE-ID ✓ sec-ch-ua* ✓ Platform ✓ Origin
-            ✓ Referer ✓ Sec-Fetch-* ✓ User-Agent ✓ Connection ✓ Accept*
-            """,
+                                **RESPONSE VALIDATION:**
+                                - Status Code: {actual_tc['actual_status']}
+                                - Message: {message_display}
+                                - Success: {success_display}
+                                - Data: {data_display}
+
+                                **⚠️ IMPORTANT: Headers are copied EXACTLY from AI collection including:**
+                                ✓ Web-Version ✓ X-DEVICE-ID ✓ sec-ch-ua* ✓ Platform ✓ Origin
+                                ✓ Referer ✓ Sec-Fetch-* ✓ User-Agent ✓ Connection ✓ Accept*
+                                """,
                                             "type": "text/plain"
                                         }
                                     },
