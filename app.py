@@ -3301,6 +3301,55 @@ with main_container:
                                         # Sử dụng actual_responses làm request_details
                                         request_details = actual_responses
 
+                                        # ==================== LẤY HEADERS TỪ HEALED COLLECTION ====================
+                                        headers_from_healed_collection = {}
+
+                                        if "last_fixed_collection_json" in st.session_state:
+                                            try:
+                                                healed_collection = json.loads(
+                                                    st.session_state.last_fixed_collection_json)
+
+                                                if "item" in healed_collection:
+                                                    for item in healed_collection["item"]:
+                                                        if "request" in item and "header" in item["request"]:
+                                                            request_name = item.get(
+                                                                "name", "")
+                                                            # Debug: Hiển thị tên request đang xử lý
+                                                            print(
+                                                                f"DEBUG: Processing request: {request_name}")
+
+                                                            headers_list = item["request"]["header"]
+                                                            headers_dict = {}
+
+                                                            for h in headers_list:
+                                                                if isinstance(h, dict):
+                                                                    key = h.get(
+                                                                        "key", "")
+                                                                    value = h.get(
+                                                                        "value", "")
+                                                                    if key:
+                                                                        headers_dict[key] = value
+
+                                                            # Lưu cả tên đầy đủ và tên làm sạch
+                                                            headers_from_healed_collection[request_name] = headers_dict
+
+                                                            # Debug
+                                                            if headers_dict:
+                                                                print(
+                                                                    f"DEBUG: Added {len(headers_dict)} headers for '{request_name}'")
+                                                                print(
+                                                                    f"DEBUG: Headers: {list(headers_dict.keys())}")
+
+                                                print(
+                                                    f"DEBUG: Total headers mapped from healed collection: {len(headers_from_healed_collection)}")
+
+                                            except Exception as e:
+                                                print(
+                                                    f"ERROR parsing healed collection: {e}")
+                                                import traceback
+                                                print(traceback.format_exc())
+
+                                        # ==================== TẠO WORKBOOK ====================
                                         wb = Workbook()
 
                                         # ==================== SHEET COVER ====================
@@ -3329,7 +3378,7 @@ with main_container:
 
                                         project_info = [
                                             ("Collection:",
-                                                "AI Generated Collection"),
+                                             "AI Generated Collection"),
                                             ("Endpoint:",
                                                 f"{st.session_state.editor['method']} {st.session_state.editor['url']}"),
                                             ("Ngày chạy:", datetime.now().strftime(
@@ -3427,7 +3476,7 @@ with main_container:
                                         headers = [
                                             "STT", "Mô tả Testcase", "Actual Status",
                                             "Kết quả", "Tester Review",
-                                            "Request Headers", "Request Body", "Response Body"
+                                            "Headers (Self-Healed)", "Request Body", "Response Body"
                                         ]
 
                                         # Header style
@@ -3465,7 +3514,6 @@ with main_container:
                                         ws_detail.add_data_validation(dv)
 
                                         # Điền dữ liệu với border đẹp
-
                                         for i, req in enumerate(request_details):
                                             actual_status = req.get(
                                                 "actual_status", 0)
@@ -3481,17 +3529,58 @@ with main_container:
                                                 auto_result = "⚠️ UNKNOWN"
                                                 result_color = "FFEB9C"
 
+                                            # ==================== LẤY HEADERS TỪ HEALED COLLECTION ====================
+                                            tc_name = req.get(
+                                                "name", f"Testcase {i+1}")
+                                            headers_dict = {}
+                                            headers_source = "Not found"
+
+                                            # Cố gắng tìm headers từ healed collection bằng nhiều cách
+                                            for healed_name in headers_from_healed_collection.keys():
+                                                # Cách 1: Tìm theo tên testcase (loại bỏ phần suffix)
+                                                clean_tc_name = tc_name.replace(
+                                                    " [Healed-AI-Headers]", "")
+                                                if clean_tc_name in healed_name or healed_name in clean_tc_name:
+                                                    headers_dict = headers_from_healed_collection[healed_name]
+                                                    headers_source = f"Healed Collection: {healed_name}"
+                                                    break
+
+                                            # Cách 2: Nếu không tìm thấy, thử match theo index
+                                            if not headers_dict and i < len(headers_from_healed_collection):
+                                                healed_names = list(
+                                                    headers_from_healed_collection.keys())
+                                                if i < len(healed_names):
+                                                    healed_name = healed_names[i]
+                                                    headers_dict = headers_from_healed_collection[healed_name]
+                                                    headers_source = f"Healed Collection (by index): {healed_name}"
+
+                                            # Cách 3: Dùng từ actual response như fallback
+                                            if not headers_dict:
+                                                headers_dict = req.get(
+                                                    "request_headers", {})
+                                                headers_source = "Actual Response"
+                                                print(
+                                                    f"WARNING: Using headers from actual response for '{tc_name}'")
+
+                                            # Format headers cho Excel
+                                            if headers_dict:
+                                                headers_str = json.dumps(
+                                                    headers_dict, ensure_ascii=False, indent=2)
+                                                headers_count = len(
+                                                    headers_dict)
+                                            else:
+                                                headers_str = "{}"
+                                                headers_count = 0
+                                                print(
+                                                    f"WARNING: No headers found for '{tc_name}'")
+
                                             # Chuyển đổi các dictionary thành JSON string
-                                            request_headers = req.get(
-                                                "request_headers", {})
                                             request_body = req.get(
                                                 "request_body", {})
                                             response_body = req.get(
                                                 "response_body", {})
 
                                             # Chuyển dictionary sang JSON string
-                                            request_headers_str = json.dumps(
-                                                request_headers, ensure_ascii=False, indent=2) if request_headers else "{}"
                                             request_body_str = json.dumps(
                                                 request_body, ensure_ascii=False, indent=2) if request_body else "{}"
                                             response_body_str = json.dumps(
@@ -3504,7 +3593,7 @@ with main_container:
                                                 actual_status if actual_status != 0 else "N/A",
                                                 auto_result,
                                                 "",
-                                                request_headers_str,
+                                                headers_str,
                                                 request_body_str,
                                                 response_body_str
                                             ]
@@ -3552,6 +3641,24 @@ with main_container:
                                                 elif col_idx == 1 and i % 2 == 1:
                                                     cell.fill = PatternFill(
                                                         "solid", start_color="F2F2F2")
+
+                                                # Định dạng cho cột headers (cột 6)
+                                                elif col_idx == 6:
+                                                    if headers_count > 0:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="E2F0D9")  # Màu xanh nhạt
+                                                        # Thêm comment về số lượng headers
+                                                        from openpyxl.comments import Comment
+                                                        cell.comment = Comment(
+                                                            f"Source: {headers_source}\nTotal headers: {headers_count}\nIncludes: {', '.join(list(headers_dict.keys())[:5]) if headers_dict else 'None'}",
+                                                            "System")
+                                                    else:
+                                                        cell.fill = PatternFill(
+                                                            # Màu đỏ nhạt (lỗi)
+                                                            "solid", start_color="FFC7CE")
+                                                        cell.comment = Comment(
+                                                            "WARNING: No headers found in self-healed collection",
+                                                            "System")
 
                                                 # Định dạng cho cột tester review
                                                 elif col_idx == 5:
@@ -3683,6 +3790,102 @@ with main_container:
                                         ws_summary.column_dimensions['C'].width = 15
                                         ws_summary.column_dimensions['D'].width = 35
 
+                                        # ==================== SHEET HEADERS SUMMARY ====================
+                                        # Thêm sheet mới để tổng kết headers
+                                        ws_headers = wb.create_sheet(
+                                            "Headers Summary", 2)
+
+                                        ws_headers['A1'] = "TỔNG KẾT HEADERS TỪ SELF-HEALED COLLECTION"
+                                        ws_headers['A1'].font = Font(
+                                            name='Calibri', size=16, bold=True, color="1F4E78")
+                                        ws_headers.merge_cells('A1:D1')
+                                        ws_headers['A1'].alignment = Alignment(
+                                            horizontal="center")
+
+                                        # Headers cho sheet headers
+                                        header_headers = [
+                                            "Header Name", "Frequency", "Example Value", "Used In Testcases"]
+                                        for col_num, header in enumerate(header_headers, 1):
+                                            cell = ws_headers.cell(
+                                                3, col_num, header)
+                                            cell.font = Font(
+                                                bold=True, color="FFFFFF")
+                                            cell.fill = PatternFill(
+                                                "solid", start_color="5B9BD5")
+                                            cell.alignment = Alignment(
+                                                horizontal="center", vertical="center")
+
+                                        # Thống kê tần suất headers
+                                        all_headers = {}
+                                        header_usage = {}
+
+                                        for tc_name, headers_dict in headers_from_healed_collection.items():
+                                            for header_name, header_value in headers_dict.items():
+                                                if header_name not in all_headers:
+                                                    all_headers[header_name] = {
+                                                        'count': 0,
+                                                        'values': set(),
+                                                        'testcases': []
+                                                    }
+                                                all_headers[header_name]['count'] += 1
+                                                all_headers[header_name]['values'].add(
+                                                    str(header_value)[:50])
+                                                all_headers[header_name]['testcases'].append(
+                                                    tc_name[:30])
+
+                                        # Điền dữ liệu headers
+                                        row = 4
+                                        for header_name, data in sorted(all_headers.items(), key=lambda x: x[1]['count'], reverse=True):
+                                            ws_headers.cell(
+                                                row, 1, header_name)
+                                            ws_headers.cell(
+                                                row, 2, data['count'])
+                                            ws_headers.cell(row, 3, ', '.join(
+                                                list(data['values'])[:3]))
+                                            ws_headers.cell(row, 4, ', '.join(
+                                                data['testcases'][:3]))
+
+                                            # Tô màu
+                                            if data['count'] >= len(headers_from_healed_collection) * 0.8:
+                                                fill_color = "C6EFCE"  # Xanh - headers phổ biến
+                                            elif data['count'] >= len(headers_from_healed_collection) * 0.5:
+                                                fill_color = "FFEB9C"  # Vàng - headers trung bình
+                                            else:
+                                                fill_color = "FCE4D6"  # Cam - headers ít dùng
+
+                                            for col in range(1, 5):
+                                                cell = ws_headers.cell(
+                                                    row, col)
+                                                cell.fill = PatternFill(
+                                                    "solid", start_color=fill_color)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                            row += 1
+
+                                        # Điều chỉnh độ rộng cột
+                                        ws_headers.column_dimensions['A'].width = 30
+                                        ws_headers.column_dimensions['B'].width = 15
+                                        ws_headers.column_dimensions['C'].width = 40
+                                        ws_headers.column_dimensions['D'].width = 50
+
+                                        # Thêm AutoFilter
+                                        if row > 4:
+                                            tab_ref_headers = f"A3:D{row-1}"
+                                            tab_headers = Table(
+                                                displayName="HeadersSummary", ref=tab_ref_headers)
+                                            tab_headers.tableStyleInfo = TableStyleInfo(
+                                                name="TableStyleMedium15",
+                                                showFirstColumn=False,
+                                                showLastColumn=False,
+                                                showRowStripes=True
+                                            )
+                                            ws_headers.add_table(tab_headers)
+
                                         # ==================== LƯU FILE ====================
                                         excel_buffer = io.BytesIO()
                                         wb.save(excel_buffer)
@@ -3697,21 +3900,42 @@ with main_container:
                                         st.success(
                                             "✅ File báo cáo Excel đã sẵn sàng! Tải xuống ở cột bên cạnh.")
 
-                                        # Hiển thị preview
-                                        with st.expander("📊 Xem trước báo cáo", expanded=False):
-                                            col1, col2, col3 = st.columns(3)
-                                            with col1:
-                                                st.metric(
-                                                    "Tổng testcase", total_cases)
-                                            with col2:
-                                                st.metric(
-                                                    "Pass", success_cases)
-                                            with col3:
-                                                st.metric("Fail", fail_cases)
+                                        # Hiển thị debug info
+                                        with st.expander("🔍 Debug Headers Info", expanded=False):
+                                            st.write(
+                                                f"**Total headers mapped from healed collection:** {len(headers_from_healed_collection)}")
+                                            st.write(
+                                                f"**Total testcases in report:** {len(request_details)}")
 
-                                            st.progress(success_rate / 100)
-                                            st.caption(
-                                                f"Tỷ lệ thành công: {success_rate:.1f}%")
+                                            # Hiển thị sample headers
+                                            if headers_from_healed_collection:
+                                                sample_name = list(
+                                                    headers_from_healed_collection.keys())[0]
+                                                sample_headers = headers_from_healed_collection[sample_name]
+                                                st.write(
+                                                    f"**Sample from '{sample_name}':**")
+                                                st.json(sample_headers)
+
+                                            # Hiển thị mapping table
+                                            mapping_data = []
+                                            for i, req in enumerate(request_details[:5]):
+                                                tc_name = req.get(
+                                                    "name", f"Testcase {i+1}")
+                                                found = False
+                                                for healed_name in headers_from_healed_collection.keys():
+                                                    if tc_name in healed_name or healed_name in tc_name:
+                                                        found = True
+                                                        break
+
+                                                mapping_data.append({
+                                                    "TC Name": tc_name,
+                                                    "Found in Healed": "✅" if found else "❌",
+                                                    "Healed Name Match": healed_name if found else "N/A"
+                                                })
+
+                                            if mapping_data:
+                                                st.table(
+                                                    pd.DataFrame(mapping_data))
 
                                     except Exception as e:
                                         st.error(
