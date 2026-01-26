@@ -37335,7 +37335,7 @@
                     "toProvince",
                     "toWard",
                     "weight",
-                    "width"
+                    "use_container_width"
                 ],
                 "type": "object",
                 "properties": {
@@ -37391,7 +37391,7 @@
                         "type": "integer",
                         "format": "int32"
                     },
-                    "width": {
+                    "use_container_width": {
                         "minimum": 1,
                         "type": "integer",
                         "format": "int32"
@@ -40139,7 +40139,7 @@
                     "pageSize": {
                         "type": "string"
                     },
-                    "width": {
+                    "use_container_width": {
                         "type": "number",
                         "format": "float"
                     },
@@ -46118,7 +46118,7 @@
                         "type": "integer",
                         "format": "int32"
                     },
-                    "width": {
+                    "use_container_width": {
                         "type": "integer",
                         "format": "int32"
                     },
@@ -48854,7 +48854,7 @@
                         "type": "integer",
                         "format": "int32"
                     },
-                    "orgInfoWidth": {
+                    "orgInfouse_container_width": {
                         "type": "number"
                     },
                     "drDisplayReportConfigDetails": {
@@ -49187,7 +49187,7 @@
                     "isDisplay": {
                         "type": "boolean"
                     },
-                    "width": {
+                    "use_container_width": {
                         "type": "integer",
                         "format": "int32"
                     },
@@ -49206,7 +49206,7 @@
                         "type": "integer",
                         "format": "int32"
                     },
-                    "rootWidth": {
+                    "rootuse_container_width": {
                         "type": "integer",
                         "format": "int32"
                     }

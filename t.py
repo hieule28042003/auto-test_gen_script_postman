@@ -1715,8 +1715,8 @@ with main_container:
                     #             ws_cover[f'A{row}'].font = subtitle_font
                     #             ws_cover[f'B{row}'].font = normal_font
 
-                    #         ws_cover.column_dimensions['A'].width = 20
-                    #         ws_cover.column_dimensions['B'].width = 60
+                    #         ws_cover.column_dimensions['A'].use_container_width = 20
+                    #         ws_cover.column_dimensions['B'].use_container_width = 60
 
                     #         # ─── SHEET SUMMARY ──────────────────────────────────────
                     #         ws_summary = wb.create_sheet("Summary", 1)
@@ -1769,10 +1769,10 @@ with main_container:
                     #         tab.tableStyleInfo = style
                     #         ws_summary.add_table(tab)
 
-                    #         ws_summary.column_dimensions['A'].width = 18
-                    #         ws_summary.column_dimensions['B'].width = 12
-                    #         ws_summary.column_dimensions['C'].width = 12
-                    #         ws_summary.column_dimensions['D'].width = 45
+                    #         ws_summary.column_dimensions['A'].use_container_width = 18
+                    #         ws_summary.column_dimensions['B'].use_container_width = 12
+                    #         ws_summary.column_dimensions['C'].use_container_width = 12
+                    #         ws_summary.column_dimensions['D'].use_container_width = 45
 
                     #         # ─── SHEET TESTCASES ────────────────────────────────────
                     #         ws_tc = wb.create_sheet("Testcases", 2)
@@ -1860,12 +1860,12 @@ with main_container:
                     #                         cell.fill = PatternFill(
                     #                             "solid", start_color="FFD966")
 
-                    #         # Tự động width + freeze
-                    #         col_widths = [6, 10, 25, 12, 10,
+                    #         # Tự động use_container_width + freeze
+                    #         col_use_container_widths = [6, 10, 25, 12, 10,
                     #                       45, 8, 50, 30, 50, 12, 50]
-                    #         for col, width in enumerate(col_widths, 1):
+                    #         for col, use_container_width in enumerate(col_use_container_widths, 1):
                     #             ws_tc.column_dimensions[get_column_letter(
-                    #                 col)].width = width
+                    #                 col)].use_container_width = use_container_width
 
                     #         ws_tc.freeze_panes = "A2"
 
@@ -2414,27 +2414,27 @@ with main_container:
                                 st.session_state.html_report_content = html_content
                                 st.session_state.tab2_html_report_path = html_report_path
 
-                                # CSS ép full-width cực mạnh
+                                # CSS ép full-use_container_width cực mạnh
                                 st.markdown(
                                     """
                                     <style>
                                         .stApp > div:first-child > div > div > div {
-                                            max-width: 100% !important;
-                                            width: 100% !important;
+                                            max-use_container_width: 100% !important;
+                                            use_container_width: 100% !important;
                                             padding-left: 0 !important;
                                             padding-right: 0 !important;
                                         }
                                         
                                         .main .block-container {
-                                            max-width: 100vw !important;
-                                            width: 100vw !important;
+                                            max-use_container_width: 100vw !important;
+                                            use_container_width: 100vw !important;
                                             padding: 1rem 0 !important;
                                             margin: 0 !important;
                                         }
                                         
                                         iframe {
-                                            width: 100vw !important;
-                                            max-width: 100vw !important;
+                                            use_container_width: 100vw !important;
+                                            max-use_container_width: 100vw !important;
                                             min-height: 1200px !important;
                                             border: none !important;
                                             margin: 0 !important;

@@ -473,14 +473,14 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
     endpoint_path = parsed_url.path
     base_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
 
-    print(f"\n{'='*60}")
-    print(f"SWAGGER DETECTION DEBUG")
-    print(f"{'='*60}")
-    print(f"Endpoint: {url}")
-    print(f"Path: {endpoint_path}")
-    print(f"Method: {method}")
-    print(f"Base URL: {base_url}")
-    print(f"Number of Swagger files: {len(swagger_files)}")
+    # print(f"\n{'='*60}")
+    # print(f"SWAGGER DETECTION DEBUG")
+    # print(f"{'='*60}")
+    # print(f"Endpoint: {url}")
+    # print(f"Path: {endpoint_path}")
+    # print(f"Method: {method}")
+    # print(f"Base URL: {base_url}")
+    # print(f"Number of Swagger files: {len(swagger_files)}")
 
     # Chuẩn hóa path
     if endpoint_path.endswith('/'):
@@ -492,7 +492,7 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
 
     # Duyệt qua tất cả Swagger files
     for swagger_file, swagger_data in swagger_files.items():
-        print(f"\n--- Checking: {swagger_file} ---")
+        # print(f"\n--- Checking: {swagger_file} ---")
 
         if 'paths' not in swagger_data:
             print("  ❌ No 'paths' in this Swagger file")
@@ -501,10 +501,10 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
         # Kiểm tra base URL từ servers
         if 'servers' in swagger_data:
             servers = swagger_data['servers']
-            print(f"  Servers in Swagger: {servers}")
+            # print(f"  Servers in Swagger: {servers}")
 
         paths = swagger_data['paths']
-        print(f"  Number of paths: {len(paths)}")
+        # print(f"  Number of paths: {len(paths)}")
 
         # Kiểm tra path trực tiếp (exact match)
         if endpoint_path in paths:
@@ -539,15 +539,15 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
                         print(
                             f"  ❌ Method mismatch. Available methods: {available_methods}")
 
-    if not match_found:
-        print(f"\n❌ No Swagger match found for: {endpoint_path} ({method})")
+    # if not match_found:
+    #     print(f"\n❌ No Swagger match found for: {endpoint_path} ({method})")
 
-        # Hiển thị một số paths mẫu từ Swagger files để so sánh
-        print("\nSample paths from Swagger files:")
-        for swagger_file, swagger_data in swagger_files.items():
-            if 'paths' in swagger_data:
-                paths = list(swagger_data['paths'].keys())[:5]
-                print(f"  {swagger_file}: {paths}")
+    #     # Hiển thị một số paths mẫu từ Swagger files để so sánh
+    #     print("\nSample paths from Swagger files:")
+    #     for swagger_file, swagger_data in swagger_files.items():
+    #         if 'paths' in swagger_data:
+    #             paths = list(swagger_data['paths'].keys())[:5]
+    #             print(f"  {swagger_file}: {paths}")
 
     print(f"{'='*60}\n")
     return None, None

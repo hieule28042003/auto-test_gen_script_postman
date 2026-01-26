@@ -807,7 +807,7 @@ with main_container:
 
     # ==================== TAB 2: PASTE cURL + AI ====================
     elif tab_to_show == "curl":
-        st.header("🔗 cURL to AI Testcases Generator")
+        st.header("cURL to AI Testcases Generator")
 
         # Container 1: Nhập cURL
         with st.container():
@@ -1795,6 +1795,7 @@ with main_container:
                         # CHỈ QUAN TÂM ĐẾN AUTH HEADERS
                         auth_patterns = {
                             'authorization': ['Missing', 'Invalid format', 'Expired'],
+                            'authentication': ['Missing', 'Invalid format', 'Expired', 'Invalid hash', 'Invalid nonce'],
                             'token': ['Missing', 'Invalid', 'Expired'],
                             'bearer': ['Missing', 'Invalid format'],
                             'api-key': ['Missing', 'Invalid'],
@@ -2419,125 +2420,152 @@ with main_container:
                     disabled=True
                 )
         st.markdown("---")
+
         # ──────────────────────────────────────────────────────
-        # PHẦN MỚI: CHỈ SELECTBOX + CHI TIẾT 1 TESTCASE
+        # PHẦN DANH SÁCH TESTCASE - AN TOÀN 100% (sửa KeyError: None)
         # ──────────────────────────────────────────────────────
+
         st.subheader("📋 Danh sách Testcase")
 
-        testcases = st.session_state.get("generated_testcases", [])
+        # Lấy testcases an toàn
+        testcases_raw = st.session_state.get("generated_testcases")
+        testcases = testcases_raw if isinstance(testcases_raw, list) else []
+
+        print("DEBUG - testcases type:", type(testcases))
+        print("DEBUG - số lượng testcases:", len(testcases)
+              if testcases else "None hoặc rỗng")
 
         if not testcases:
-            st.info("Chưa có testcase nào")
-            # st.stop()  # Comment nếu muốn tiếp tục render các phần khác
+            st.info("""
+            **Chưa có testcase nào được tạo.**  
+            Hãy thực hiện theo thứ tự:
+            1. Paste lệnh cURL vào ô trên
+            2. Nhấn **Send Request** để kiểm tra API
+            3. Nhấn nút **✨ Tạo Testcases với AI** (nút xanh lớn)  
+            Sau khi tạo xong, danh sách sẽ xuất hiện ở đây.
+            """)
+        else:
+            tc_labels = []
+            tc_map = {}
 
-        tc_labels = []
-        tc_map = {}
+            for idx, tc in enumerate(testcases, start=1):
+                original_name = tc.get('name', f"Testcase {idx}").strip()
+                cleaned_name = original_name
 
-        for idx, tc in enumerate(testcases, start=1):
-            original_name = tc.get('name', f"Testcase {idx}").strip()
-            cleaned_name = original_name
+                if '_' in original_name:
+                    parts = original_name.split('_', 1)
+                    if len(parts) > 1:
+                        prefix = parts[0].lower()
+                        if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
+                                (prefix.startswith('testcase') and prefix[8:].isdigit()):
+                            cleaned_name = parts[1].strip()
 
-            if '_' in original_name:
-                parts = original_name.split('_', 1)
-                if len(parts) > 1:
-                    prefix = parts[0].lower()
-                    if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
-                            (prefix.startswith('testcase') and prefix[8:].isdigit()):
-                        cleaned_name = parts[1].strip()
+                tc_name = f"TC{idx:02d}_{cleaned_name}"
+                label = f"{tc_name} ({tc.get('type', 'Unknown')})"
 
-            tc_name = f"TC{idx:02d}_{cleaned_name}"
-            label = f"{tc_name} ({tc.get('type', 'Unknown')})"
+                tc_labels.append(label)
+                tc_map[label] = tc
 
-            tc_labels.append(label)
-            tc_map[label] = tc
+            # Thêm tùy chọn mặc định để tránh None hoàn toàn
+            options_list = ["-- Chọn một testcase --"] + tc_labels
 
-        selected_label = st.selectbox(
-            "👉 Chọn testcase để xem chi tiết",
-            tc_labels
-        )
+            selected_label = st.selectbox(
+                "👉 Chọn testcase để xem chi tiết",
+                options=options_list,
+                index=0  # Mặc định chọn dòng đầu tiên (hướng dẫn)
+            )
 
-        selected_tc = tc_map[selected_label]
+            print("DEBUG - selected_label:", selected_label)
 
-        st.divider()
-        st.subheader(f"🧪 {selected_label}")
+            # Chỉ render khi đã chọn testcase thật (không phải dòng hướng dẫn)
+            if selected_label and selected_label != "-- Chọn một testcase --" and selected_label in tc_map:
+                selected_tc = tc_map[selected_label]
 
-        col1, col2 = st.columns([1, 2])
+                st.divider()
+                st.subheader(f"🧪 {selected_label}")
 
-        with col1:
-            st.markdown("### 📌 Thông tin")
-            st.write("**Type:**", selected_tc.get("type", "Unknown"))
-            st.write("**Expected Status:**",
-                     selected_tc.get("expected_status", 200))
-            st.write("**Description:**",
-                     selected_tc.get("description", "No description"))
+                col1, col2 = st.columns([1, 2])
 
-        with col2:
-            if selected_tc.get("modified_request"):
-                st.markdown("### 📤 Modified Request")
-                st.json(selected_tc["modified_request"], expanded=False)
+                with col1:
+                    st.markdown("### 📌 Thông tin")
+                    st.write("**Type:**", selected_tc.get("type", "Unknown"))
+                    st.write("**Expected Status:**",
+                             selected_tc.get("expected_status", 200))
+                    st.write("**Description:**",
+                             selected_tc.get("description", "Không có mô tả"))
 
-            if selected_tc.get("expected_body"):
-                st.markdown("### 📥 Expected Body")
-                st.json(selected_tc["expected_body"], expanded=False)
+                with col2:
+                    if selected_tc.get("modified_request"):
+                        st.markdown("### 📤 Modified Request")
+                        st.json(
+                            selected_tc["modified_request"], expanded=False)
+
+                    if selected_tc.get("expected_body"):
+                        st.markdown("### 📥 Expected Body")
+                        st.json(selected_tc["expected_body"], expanded=False)
+
+            else:
+                st.info(
+                    "Vui lòng chọn một testcase cụ thể từ danh sách dropdown để xem chi tiết.")
 
                 # Action buttons
                 # col1, col2 = st.columns(2)
                 # with col1:
-                if st.button("Tạo Postman Collection", type="primary", use_container_width=True):
-                    with st.spinner("Đang tạo Postman Collection..."):
-                        collection = generate_postman_collection(
-                            testcases=st.session_state.generated_testcases,
-                            base_method=st.session_state.editor["method"],
-                            base_url=st.session_state.editor["url"],
-                            base_headers=st.session_state.editor["headers"],
-                            response_sample=st.session_state.curl_response_json,
-                            request_body_sample=st.session_state.editor.get(
-                                "body_raw", {})
-                        )
-                        collection_json = json.dumps(
-                            collection, indent=2, ensure_ascii=False)
-                        st.session_state.last_collection_json = collection_json
+            if st.button("Tạo Postman Collection", type="primary", use_container_width=True):
+                with st.spinner("Đang tạo Postman Collection..."):
+                    collection = generate_postman_collection(
+                        testcases=st.session_state.generated_testcases,
+                        base_method=st.session_state.editor["method"],
+                        base_url=st.session_state.editor["url"],
+                        base_headers=st.session_state.editor["headers"],
+                        response_sample=st.session_state.curl_response_json,
+                        request_body_sample=st.session_state.editor.get(
+                            "body_raw", {})
+                    )
+                    collection_json = json.dumps(
+                        collection, indent=2, ensure_ascii=False)
+                    st.session_state.last_collection_json = collection_json
 
-                        # Xuất expected responses từ AI
-                        expected_responses = {
-                            "collection_name": collection["info"]["name"],
-                            "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                            "items": []
+                    # Xuất expected responses từ AI
+                    expected_responses = {
+                        "collection_name": collection["info"]["name"],
+                        "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "items": []
+                    }
+                    for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
+                        item = {
+                            "testcase_id": f"TC{idx:02d}",
+                            "name": tc.get("name", f"Testcase {idx}"),
+                            "description": tc.get("description", ""),
+                            "type": tc.get("type", "Unknown"),
+                            "expected_status": tc.get("expected_status", 200),
+                            "expected_response_body": tc.get("expected_body")
                         }
-                        for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
-                            item = {
-                                "testcase_id": f"TC{idx:02d}",
-                                "name": tc.get("name", f"Testcase {idx}"),
-                                "description": tc.get("description", ""),
-                                "type": tc.get("type", "Unknown"),
-                                "expected_status": tc.get("expected_status", 200),
-                                "expected_response_body": tc.get("expected_body")
-                            }
-                            expected_responses["items"].append(item)
-                        expected_json = json.dumps(
-                            expected_responses, indent=2, ensure_ascii=False)
-                        expected_filename = f"expected_responses_{collection['info']['name']}.json"
-                        # st.download_button(
-                        #     label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
-                        #     data=expected_json,
-                        #     file_name=expected_filename,
-                        #     mime="application/json",
-                        #     use_container_width=True
-                        # )
+                        expected_responses["items"].append(item)
+                    expected_json = json.dumps(
+                        expected_responses, indent=2, ensure_ascii=False)
+                    expected_filename = f"expected_responses_{collection['info']['name']}.json"
+                    # st.download_button(
+                    #     label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
+                    #     data=expected_json,
+                    #     file_name=expected_filename,
+                    #     mime="application/json",
+                    #     use_container_width=True
+                    # )
 
-                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
-                            "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
-                        file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(st.session_state.generated_testcases)}_cases.json"
+                    endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                        "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
+                    file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(st.session_state.generated_testcases)}_cases.json"
 
-                        st.download_button(
-                            label=f"⬇️ Tải Postman Collection ({len(st.session_state.generated_testcases)} requests)",
-                            data=collection_json,
-                            file_name=file_name,
-                            mime="application/json",
-                            use_container_width=True
-                        )
-                        st.success("Đã tạo thành công Postman Collection!")
-                        st.balloons()
+                    st.download_button(
+                        label=f"⬇️ Tải Postman Collection ({len(st.session_state.generated_testcases)} requests)",
+                        data=collection_json,
+                        file_name=file_name,
+                        mime="application/json",
+                        use_container_width=True
+                    )
+                    st.success("Đã tạo thành công Postman Collection!")
+                    st.balloons()
 
                 # with col2:
                     # if st.button("Tải Testcase Excel Vip Pro", type="secondary", use_container_width=True):
@@ -2577,8 +2605,8 @@ with main_container:
                     #             ws_cover[f'A{row}'].font = subtitle_font
                     #             ws_cover[f'B{row}'].font = normal_font
 
-                    #         ws_cover.column_dimensions['A'].width = 20
-                    #         ws_cover.column_dimensions['B'].width = 60
+                    #         ws_cover.column_dimensions['A'].use_container_width = 20
+                    #         ws_cover.column_dimensions['B'].use_container_width = 60
 
                     #         # ─── SHEET SUMMARY ──────────────────────────────────────
                     #         ws_summary = wb.create_sheet("Summary", 1)
@@ -2631,10 +2659,10 @@ with main_container:
                     #         tab.tableStyleInfo = style
                     #         ws_summary.add_table(tab)
 
-                    #         ws_summary.column_dimensions['A'].width = 18
-                    #         ws_summary.column_dimensions['B'].width = 12
-                    #         ws_summary.column_dimensions['C'].width = 12
-                    #         ws_summary.column_dimensions['D'].width = 45
+                    #         ws_summary.column_dimensions['A'].use_container_width = 18
+                    #         ws_summary.column_dimensions['B'].use_container_width = 12
+                    #         ws_summary.column_dimensions['C'].use_container_width = 12
+                    #         ws_summary.column_dimensions['D'].use_container_width = 45
 
                     #         # ─── SHEET TESTCASES ────────────────────────────────────
                     #         ws_tc = wb.create_sheet("Testcases", 2)
@@ -2722,12 +2750,12 @@ with main_container:
                     #                         cell.fill = PatternFill(
                     #                             "solid", start_color="FFD966")
 
-                    #         # Tự động width + freeze
-                    #         col_widths = [6, 10, 25, 12, 10,
+                    #         # Tự động use_container_width + freeze
+                    #         col_use_container_widths = [6, 10, 25, 12, 10,
                     #                       45, 8, 50, 30, 50, 12, 50]
-                    #         for col, width in enumerate(col_widths, 1):
+                    #         for col, use_container_width in enumerate(col_use_container_widths, 1):
                     #             ws_tc.column_dimensions[get_column_letter(
-                    #                 col)].width = width
+                    #                 col)].use_container_width = use_container_width
 
                     #         ws_tc.freeze_panes = "A2"
 
@@ -3276,27 +3304,27 @@ with main_container:
                                 st.session_state.html_report_content = html_content
                                 st.session_state.tab2_html_report_path = html_report_path
 
-                                # CSS ép full-width cực mạnh
+                                # CSS ép full-use_container_width cực mạnh
                                 st.markdown(
                                     """
                                     <style>
                                         .stApp > div:first-child > div > div > div {
-                                            max-width: 100% !important;
-                                            width: 100% !important;
+                                            max-use_container_width: 100% !important;
+                                            use_container_width: 100% !important;
                                             padding-left: 0 !important;
                                             padding-right: 0 !important;
                                         }
                                         
                                         .main .block-container {
-                                            max-width: 100vw !important;
-                                            width: 100vw !important;
+                                            max-use_container_width: 100vw !important;
+                                            use_container_width: 100vw !important;
                                             padding: 1rem 0 !important;
                                             margin: 0 !important;
                                         }
                                         
                                         iframe {
-                                            width: 100vw !important;
-                                            max-width: 100vw !important;
+                                            use_container_width: 100vw !important;
+                                            max-use_container_width: 100vw !important;
                                             min-height: 1200px !important;
                                             border: none !important;
                                             margin: 0 !important;

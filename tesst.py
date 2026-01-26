@@ -998,8 +998,8 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
     #             ws_cover[f'A{row}'].font = subtitle_font
     #             ws_cover[f'B{row}'].font = normal_font
 
-    #         ws_cover.column_dimensions['A'].width = 20
-    #         ws_cover.column_dimensions['B'].width = 60
+    #         ws_cover.column_dimensions['A'].use_container_width = 20
+    #         ws_cover.column_dimensions['B'].use_container_width = 60
 
     #         # ─── SHEET SUMMARY ──────────────────────────────────────
     #         ws_summary = wb.create_sheet("Summary", 1)
@@ -1048,10 +1048,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
     #         tab.tableStyleInfo = style
     #         ws_summary.add_table(tab)
 
-    #         ws_summary.column_dimensions['A'].width = 18
-    #         ws_summary.column_dimensions['B'].width = 12
-    #         ws_summary.column_dimensions['C'].width = 12
-    #         ws_summary.column_dimensions['D'].width = 45
+    #         ws_summary.column_dimensions['A'].use_container_width = 18
+    #         ws_summary.column_dimensions['B'].use_container_width = 12
+    #         ws_summary.column_dimensions['C'].use_container_width = 12
+    #         ws_summary.column_dimensions['D'].use_container_width = 45
 
     #         # ─── SHEET TESTCASES ────────────────────────────────────
     #         ws_tc = wb.create_sheet("Testcases", 2)
@@ -1138,10 +1138,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
     #                         cell.fill = PatternFill(
     #                             start_color="FFD966", fill_type="solid")
 
-    #         # Tự động width + freeze
-    #         col_widths = [6, 10, 25, 12, 10, 45, 8, 50, 30, 50, 12, 50]
-    #         for col, width in enumerate(col_widths, 1):
-    #             ws_tc.column_dimensions[get_column_letter(col)].width = width
+    #         # Tự động use_container_width + freeze
+    #         col_use_container_widths = [6, 10, 25, 12, 10, 45, 8, 50, 30, 50, 12, 50]
+    #         for col, use_container_width in enumerate(col_use_container_widths, 1):
+    #             ws_tc.column_dimensions[get_column_letter(col)].use_container_width = use_container_width
 
     #         ws_tc.freeze_panes = "A2"
 
@@ -1618,8 +1618,8 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                                     )
 
                             # Điều chỉnh độ rộng cột
-                            ws_cover.column_dimensions['A'].width = 25
-                            ws_cover.column_dimensions['B'].width = 40
+                            ws_cover.column_dimensions['A'].use_container_width = 25
+                            ws_cover.column_dimensions['B'].use_container_width = 40
 
                             # ==================== SHEET TESTCASE DETAILS ====================
                             ws_detail = wb.create_sheet(
@@ -1739,10 +1739,11 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                                         dv.add(cell)
 
                             # Điều chỉnh độ rộng cột
-                            col_widths = [8, 60, 15, 15, 20, 40, 60, 60]
-                            for col, width in enumerate(col_widths, 1):
+                            col_use_container_widths = [
+                                8, 60, 15, 15, 20, 40, 60, 60]
+                            for col, use_container_width in enumerate(col_use_container_widths, 1):
                                 ws_detail.column_dimensions[get_column_letter(
-                                    col)].width = width
+                                    col)].use_container_width = use_container_width
 
                             ws_detail.freeze_panes = "A2"
 
@@ -1848,10 +1849,10 @@ Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
                                 row += 1
 
                             # Điều chỉnh độ rộng cột
-                            ws_summary.column_dimensions['A'].width = 25
-                            ws_summary.column_dimensions['B'].width = 15
-                            ws_summary.column_dimensions['C'].width = 15
-                            ws_summary.column_dimensions['D'].width = 35
+                            ws_summary.column_dimensions['A'].use_container_width = 25
+                            ws_summary.column_dimensions['B'].use_container_width = 15
+                            ws_summary.column_dimensions['C'].use_container_width = 15
+                            ws_summary.column_dimensions['D'].use_container_width = 35
 
                             # ==================== LƯU FILE ====================
                             excel_buffer = io.BytesIO()
@@ -2498,11 +2499,11 @@ with tab3:
                         #                     cell.fill = PatternFill(
                         #                         "solid", start_color="FFE599")
 
-                        #         col_widths = [6, 15, 12, 40, 10,
+                        #         col_use_container_widths = [6, 15, 12, 40, 10,
                         #                       60, 40, 40, 18, 15, 15, 50, 80]
-                        #         for col, width in enumerate(col_widths, 1):
+                        #         for col, use_container_width in enumerate(col_use_container_widths, 1):
                         #             ws_tc.column_dimensions[get_column_letter(
-                        #                 col)].width = width
+                        #                 col)].use_container_width = use_container_width
 
                         #         ws_tc.freeze_panes = "A2"
 
