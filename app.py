@@ -2196,9 +2196,9 @@ with main_container:
                     mode_info = ""
                     if use_field_intelligence:
                         if ai_help_enabled:
-                            mode_info = "✅ **AI HELP ENABLED**: Sử dụng Field Intelligence + AI có thể đoán thêm\n"
+                            mode_info = "✅ **AI HELP ENABLED**: Sử dụng Field Intelligence của bạn + AI có thể đề xuất thêm DỰA TRÊN rules của bạn\n"
                         else:
-                            mode_info = "🚫 **STRICT MODE**: CHỈ dùng Field Intelligence, KHÔNG đoán thêm\n"
+                            mode_info = "🚫 **STRICT MODE**: CHỈ dùng Field Intelligence của bạn, KHÔNG đề xuất thêm\n"
                     else:
                         mode_info = "⚠️ **GUESSING MODE**: Không có Field Intelligence, AI phải đoán request body\n"
 
@@ -2274,65 +2274,171 @@ with main_container:
                         st.markdown(
                             f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
 
-                        # Xây dựng enhanced_prompt theo luồng nghiệp vụ
+                        # Xây dựng enhanced_prompt ở ĐÂY, bên trong vòng lặp batch
                         enhanced_prompt = f"""
-            {mode_info}
-            Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-            Endpoint: {request_info['method'].upper()} {request_info['url']}
-            Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-            Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-            Tập trung batch này vào: {focus}
-            """
+                {mode_info}
+                Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+                Endpoint: {request_info['method'].upper()} {request_info['url']}
+                Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+                Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+                Tập trung batch này vào: {focus}
+                """
 
-                        # Nếu có Field Intelligence, thêm vào prompt
+                        # ==================== PHẦN FIELD INTELLIGENCE ====================
                         if use_field_intelligence and request_fields:
-                            field_spec_str = "=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP) ===\n"
-                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
+                            field_spec_str = "=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP - BẮT BUỘC TUÂN THỦ) ===\n"
+                            field_spec_str += "**TẤT CẢ TESTCASES PHẢI DỰA TRÊN THÔNG TIN NÀY, ĐÂY LÀ ĐIỀU KIỆN KIÊN QUYẾT:**\n\n"
+
+                            # Phân loại fields để dễ nhìn
+                            required_fields_list = []
+                            enum_fields_list = []
+                            range_fields_list = []
+                            other_fields_list = []
 
                             for path, data in request_fields.items():
-                                field_spec_str += f"• {path}:\n"
-                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
-                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
-                                if data.get('format'):
-                                    field_spec_str += f"  Format: {data['format']}\n"
+                                field_info = f"• **{path}**:\n"
+                                field_info += f"  - Kiểu: {data.get('type', 'unknown')}\n"
+
+                                if data.get('required', False):
+                                    field_info += f"  - **BẮT BUỘC: CÓ** (phải luôn tồn tại trong positive case)\n"
+                                    required_fields_list.append(path)
+
                                 if data.get('enum'):
-                                    field_spec_str += f"  Enum: {data['enum']}\n"
-                                if data.get('min') is not None:
-                                    field_spec_str += f"  Min: {data['min']}\n"
-                                if data.get('max') is not None:
-                                    field_spec_str += f"  Max: {data['max']}\n"
+                                    enum_values = data['enum']
+                                    field_info += f"  - Giá trị cho phép: {enum_values}\n"
+                                    enum_fields_list.append(
+                                        (path, enum_values))
+
+                                if data.get('min') is not None or data.get('max') is not None:
+                                    min_val = data.get('min', 'không giới hạn')
+                                    max_val = data.get('max', 'không giới hạn')
+                                    field_info += f"  - Phạm vi: {min_val} đến {max_val}\n"
+                                    range_fields_list.append(
+                                        (path, min_val, max_val))
+
+                                if data.get('format'):
+                                    field_info += f"  - Định dạng: {data['format']}\n"
+
                                 if data.get('example'):
-                                    field_spec_str += f"  Example: {data['example']}\n"
+                                    field_info += f"  - Ví dụ: {data['example']}\n"
+
                                 if data.get('description'):
-                                    field_spec_str += f"  Description: {data['description']}\n"
+                                    field_info += f"  - Mô tả: {data['description']}\n"
+
                                 if data.get('ai_hint'):
-                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
+                                    field_info += f"  - Quy tắc validate: {data['ai_hint']}\n"
+
+                                other_fields_list.append(field_info + "\n")
+
+                            # Hiển thị tổng hợp
+                            if required_fields_list:
+                                field_spec_str += f"\n**FIELDS BẮT BUỘC ({len(required_fields_list)}):**\n"
+                                for field in required_fields_list:
+                                    field_spec_str += f"- {field}\n"
                                 field_spec_str += "\n"
 
-                            # Thêm hướng dẫn theo mode
+                            if enum_fields_list:
+                                field_spec_str += f"\n**FIELDS CÓ GIÁ TRỊ CỐ ĐỊNH ({len(enum_fields_list)}):**\n"
+                                for path, values in enum_fields_list:
+                                    field_spec_str += f"- {path}: {values}\n"
+                                field_spec_str += "\n"
+
+                            if range_fields_list:
+                                field_spec_str += f"\n**FIELDS CÓ GIỚI HẠN ({len(range_fields_list)}):**\n"
+                                for path, min_val, max_val in range_fields_list:
+                                    field_spec_str += f"- {path}: từ {min_val} đến {max_val}\n"
+                                field_spec_str += "\n"
+
+                            # Thêm tất cả chi tiết
+                            field_spec_str += "\n**CHI TIẾT TỪNG FIELD:**\n"
+                            for field_info in other_fields_list:
+                                field_spec_str += field_info
+
+                            # ==================== QUAN TRỌNG: HƯỚNG DẪN CHO AI ====================
                             if ai_help_enabled:
-                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI BẬT):\n"
-                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
-                                field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
-                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
-                                field_spec_str += "- **AI có thể đoán thêm các testcase dựa trên kinh nghiệm của mình**\n"
-                                field_spec_str += "- AI có thể đề xuất các trường hợp edge case không có trong mô tả\n"
+                                field_spec_str += """
+                === HƯỚNG DẪN CHO AI KHI "TRỢ GIÚP AI" BẬT ===
+
+                **NGUYÊN TẮC CỐT LÕI: Yêu cầu người dùng là ĐIỀU KIỆN KIÊN QUYẾT**
+
+                1. **BẮT BUỘC PHẢI DÙNG** tất cả thông tin field intelligence ở trên
+                2. **KHÔNG ĐƯỢC TỰ Ý** thay đổi, bỏ qua, hoặc thêm mới rules
+                3. **AI CÓ THỂ ĐOÁN THÊM** nhưng PHẢI DỰA TRÊN rules đã có
+
+                **CÁCH "TRỢ GIÚP AI" HOẠT ĐỘNG ĐÚNG:**
+                - Dùng field intelligence của người dùng làm NỀN TẢNG BẮT BUỘC
+                - Đề xuất THÊM testcase DỰA TRÊN rules đã có (ví dụ: kết hợp nhiều rules)
+                - Đề xuất edge case DỰA TRÊN patterns thường gặp NHƯNG vẫn tuân thủ rules
+
+                **VÍ DỤ CỤ THỂ:**
+                Nếu field "productCode" có:
+                - required: true
+                - enum: ["P001", "P002", "P003"]
+
+                AI PHẢI sinh:
+                1. Positive case với productCode="P001" (đúng enum)
+                2. Negative case missing productCode (vì required)
+                3. Negative case với productCode="INVALID" (sai enum)
+                4. **AI CÓ THỂ ĐỀ XUẤT THÊM:**
+                - productCode="P002" (một enum khác)
+                - productCode=null (nếu cho phép)
+                - productCode="" (empty string)
+                - SQL injection test CHO productCode field
+                - XSS test CHO productCode field
+
+                **LƯU Ý:** Tất cả đề xuất thêm PHẢI dựa trên field đã có và rules đã có.
+                """
                             else:
-                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI TẮT):\n"
-                                field_spec_str += "- **CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG ĐOÁN**\n"
-                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
-                                field_spec_str += "- Negative cases must violate exactly ONE constraint from the descriptions\n"
-                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
-                                field_spec_str += "- **KHÔNG tự ý thêm testcase không có trong mô tả**\n"
-                                field_spec_str += "- **KHÔNG đoán thêm fields hoặc validation rules**\n"
+                                field_spec_str += """
+                === HƯỚNG DẪN CHO AI KHI "TRỢ GIÚP AI" TẮT ===
+
+                **CHẾ ĐỘ NGHIÊM NGẶT: CHỈ SINH testcase dựa trên thông tin field intelligence ở trên**
+
+                - KHÔNG được đề xuất thêm bất cứ testcase nào không có trong mô tả
+                - KHÔNG được đoán thêm fields, rules, hoặc validation
+                - CHỈ dùng đúng các giá trị enum đã liệt kê
+                - TUÂN THỦ chính xác tất cả rules
+                """
+
+                            # Thêm phần TESTCASE MẪU BẮT BUỘC
+                            field_spec_str += "\n=== TESTCASES MẪU BẮT BUỘC (dựa trên field intelligence) ===\n"
+
+                            # Positive case mẫu
+                            field_spec_str += "\n**POSITIVE CASE MẪU (phải có):**\n"
+                            field_spec_str += "- Tất cả required fields phải có giá trị hợp lệ\n"
+                            field_spec_str += "- Tất cả enum fields phải dùng giá trị trong danh sách\n"
+                            field_spec_str += "- Tất cả range fields phải trong khoảng cho phép\n"
+
+                            # Negative cases mẫu cho từng loại field
+                            if required_fields_list:
+                                field_spec_str += f"\n**NEGATIVE CASES CHO {len(required_fields_list)} REQUIRED FIELDS:**\n"
+                                # Hiển thị 3 cái đầu
+                                for field in required_fields_list[:3]:
+                                    field_spec_str += f"- Missing {field}\n"
+
+                            if enum_fields_list:
+                                field_spec_str += f"\n**NEGATIVE CASES CHO {len(enum_fields_list)} ENUM FIELDS:**\n"
+                                for field, values in enum_fields_list[:3]:
+                                    field_spec_str += f"- {field} với giá trị không hợp lệ (không nằm trong {values})\n"
+                                    field_spec_str += f"- {field} với giá trị rỗng/null\n"
+
+                            if range_fields_list:
+                                field_spec_str += f"\n**NEGATIVE CASES CHO {len(range_fields_list)} RANGE FIELDS:**\n"
+                                for field, min_val, max_val in range_fields_list[:3]:
+                                    if min_val != 'không giới hạn':
+                                        field_spec_str += f"- {field} với giá trị nhỏ hơn {min_val}\n"
+                                    if max_val != 'không giới hạn':
+                                        field_spec_str += f"- {field} với giá trị lớn hơn {max_val}\n"
 
                             field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
 
                             enhanced_prompt += field_spec_str
-                            # st.info(
-                            #     f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence")
+
+                            # Thêm vào session state để debug
+                            st.session_state.last_field_intelligence_prompt = field_spec_str
+
+                            st.success(
+                                f"✅ AI sẽ TUÂN THỦ {len(request_fields)} fields của bạn làm ĐIỀU KIỆN KIÊN QUYẾT")
                         elif not use_field_intelligence:
                             # Không có Field Intelligence - AI phải đoán
                             enhanced_prompt += "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
@@ -2354,16 +2460,16 @@ with main_container:
 
                         # Thêm phần còn lại của prompt
                         enhanced_prompt += f"""
-            Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-            - name: ngắn gọn, rõ ràng
-            - description: chi tiết mục đích
-            - type: Positive / Negative / Validation / Edge / Security
-            - expected_status: mã HTTP chính xác
-            - modified_request: chỉ ghi đè field thay đổi (body và headers)
-            - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+                Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+                - name: ngắn gọn, rõ ràng
+                - description: chi tiết mục đích
+                - type: Positive / Negative / Validation / Edge / Security
+                - expected_status: mã HTTP chính xác
+                - modified_request: chỉ ghi đè field thay đổi (body và headers)
+                - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
 
-            {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế!"}
-            """
+                {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế và tuân thủ field intelligence (nếu có)!"}
+                """
 
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
                             # Gọi AI với đúng tham số
@@ -2376,8 +2482,11 @@ with main_container:
                                 field_intelligence=request_fields if use_field_intelligence and request_fields else None,
                                 # Strict mode khi Field Intelligence ON + AI Help OFF
                                 strict_mode=(
-                                    use_field_intelligence and not ai_help_enabled)
+                                    use_field_intelligence and not ai_help_enabled),
+                                user_requirements_are_mandatory=True,  # <-- Thêm parameter này
+                                ai_help_enabled=ai_help_enabled  # <-- Truyền trạng thái AI help
                             )
+
                             if batch_testcases and isinstance(batch_testcases, list):
                                 all_testcases.extend(batch_testcases)
                                 st.success(
