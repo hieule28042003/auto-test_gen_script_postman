@@ -33,6 +33,279 @@ from components.ui import render_dynamic_config, render_assertion_ui, render_hea
 import sys
 
 
+# Hàm dự đoán số testcase cải tiến
+
+def predict_testcase_count(field_intelligence, request_info=None, response_info=None, has_swagger=False):
+    """Dự đoán số testcase có thể sinh dựa trên nhiều yếu tố - ĐÃ TỐI ƯU"""
+
+    base_testcases = 0
+    detailed_breakdown = {}
+
+    # 1. BASE TESTCASES (luôn có)
+    base_testcases += 3  # Positive basic, 404, schema validation
+    detailed_breakdown["Base Cases"] = 3
+
+    # 2. FIELD INTELLIGENCE BASED
+    field_based_cases = 0
+    if field_intelligence:
+        request_fields = {}
+        for path, data in field_intelligence.items():
+            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                request_fields[path] = data
+
+        if request_fields:
+            field_details = {
+                "required_fields": [],
+                "enum_fields": [],
+                "min_max_fields": [],
+                "format_fields": [],
+                "validation_fields": []
+            }
+
+            for path, data in request_fields.items():
+                # Required fields
+                if data.get('required', False):
+                    field_details["required_fields"].append(path)
+                    field_based_cases += 1  # Missing required
+
+                # Enum fields
+                if data.get('enum') and len(data['enum']) > 0:
+                    field_details["enum_fields"].append(path)
+                    field_based_cases += 2  # Invalid enum + Empty
+
+                # Min/Max fields
+                if data.get('min') is not None or data.get('max') is not None:
+                    field_details["min_max_fields"].append(path)
+                    field_based_cases += 2  # Below min + Above max
+
+                # Format fields
+                if data.get('format'):
+                    field_details["format_fields"].append(path)
+                    field_based_cases += 1  # Invalid format
+
+                # AI Hint - chỉ thêm nếu có rule đặc biệt
+                if data.get('ai_hint') and data['ai_hint'].strip():
+                    if any(keyword in data['ai_hint'].lower() for keyword in
+                           ['unique', 'duplicate', 'pattern', 'regex', 'must', 'required']):
+                        field_details["validation_fields"].append(path)
+                        field_based_cases += 1
+
+            # Testcase tổng hợp chỉ khi có nhiều fields
+            if len(request_fields) >= 3:
+                field_based_cases += 1  # Multiple validation
+
+            # Giới hạn: tối đa 3 testcases/field
+            max_field_cases = len(request_fields) * 3
+            field_based_cases = min(field_based_cases, max_field_cases)
+
+            detailed_breakdown["Field Intelligence"] = field_based_cases
+            detailed_breakdown["field_details"] = field_details
+
+    base_testcases += field_based_cases
+
+    # 3. HEADER BASED TESTCASES - CHỈ TẬP TRUNG VÀO AUTH HEADERS
+    header_cases = 0
+    header_details = []
+
+    if request_info and 'headers' in request_info:
+        headers = request_info['headers']
+
+        if headers:
+            # CHỈ QUAN TÂM ĐẾN AUTH/TOKEN HEADERS
+            auth_header_patterns = {
+                'authorization': ['Missing', 'Invalid format', 'Expired', 'Invalid token'],
+                'authentication': ['Missing', 'Invalid format', 'Expired', 'Invalid hash', 'Invalid nonce'],
+                'token': ['Missing', 'Invalid', 'Expired'],
+                'api-key': ['Missing', 'Invalid'],
+                'bearer': ['Missing', 'Invalid format', 'Expired']
+            }
+
+            # Tìm các auth headers trong request
+            auth_headers_found = []
+            for header_key in headers.keys():
+                lower_key = header_key.lower()
+
+                for pattern in auth_header_patterns.keys():
+                    if pattern in lower_key:
+                        auth_headers_found.append({
+                            'header': header_key,
+                            'pattern': pattern
+                        })
+                        break
+
+            # CHỈ sinh testcases cho auth headers
+            for auth_info in auth_headers_found[:2]:  # Tối đa 2 auth headers
+                pattern = auth_info['pattern']
+                header_key = auth_info['header']
+
+                cases = auth_header_patterns.get(
+                    pattern, ['Missing', 'Invalid'])
+                header_cases += len(cases)
+
+                header_details.append({
+                    'header': header_key,
+                    'type': 'Authentication',
+                    'cases': cases,
+                    'count': len(cases)
+                })
+
+            # Nếu không có auth headers, thêm 1 testcase chung cho headers
+            if len(auth_headers_found) == 0 and len(headers) > 0:
+                header_cases += 1  # Missing headers chung
+                header_details.append({
+                    'header': 'General Headers',
+                    'type': 'General',
+                    'cases': ['Missing all'],
+                    'count': 1
+                })
+
+            # GIỚI HẠN: Tối đa 8 testcases cho headers
+            header_cases = min(header_cases, 8)
+
+    base_testcases += header_cases
+    if header_cases > 0:
+        detailed_breakdown["Header Cases"] = header_cases
+        detailed_breakdown["header_details"] = header_details
+
+    # 4. METHOD SPECIFIC CASES
+    method_cases = 0
+    if request_info and 'method' in request_info:
+        method = request_info['method'].upper()
+        method_specific = {
+            'GET': ['Invalid query params', 'Pagination'],
+            'POST': ['Duplicate creation', 'Large payload'],
+            'PUT': ['Non-existent ID'],
+            'PATCH': ['Invalid patch format'],
+            'DELETE': ['Non-existent ID']
+        }
+
+        if method in method_specific:
+            method_cases = len(method_specific[method])
+            detailed_breakdown["Method Specific"] = {
+                'method': method,
+                'cases': method_specific[method],
+                'count': method_cases
+            }
+
+    base_testcases += method_cases
+
+    # 5. SECURITY CASES - CHỈ CẦN CƠ BẢN
+    security_cases = 3  # SQLi, XSS, Rate limit
+    detailed_breakdown["Security Cases"] = security_cases
+    base_testcases += security_cases
+
+    # 6. BUSINESS LOGIC CASES
+    business_cases = 0
+    if field_intelligence:
+        # Chỉ thêm nếu có business rule rõ ràng
+        has_business_rule = False
+
+        for data in field_intelligence.values():
+            desc = data.get('description', '').lower()
+            ai_hint = data.get('ai_hint', '').lower()
+
+            # Kiểm tra business rule trong description hoặc ai_hint
+            business_keywords = ['unique', 'duplicate', 'trùng lặp', 'không được trùng', 'không trùng', 'duy nhất',
+                                 'hạn mức', 'giới hạn', 'maximum', 'minimum',
+                                 'định dạng', 'pattern', 'regex', 'format',
+                                 'bắt buộc', 'required', 'phải có']
+
+            if any(keyword in desc for keyword in business_keywords) or \
+               any(keyword in ai_hint for keyword in business_keywords):
+                has_business_rule = True
+                break
+
+        if has_business_rule:
+            business_cases = 2  # 2 testcases cho business rule
+            detailed_breakdown["Business Logic"] = business_cases
+
+    base_testcases += business_cases
+
+    # 7. SWAGGER BASED (nếu có)
+    if has_swagger:
+        swagger_cases = 2  # Schema validation, parameter types
+        detailed_breakdown["Swagger Based"] = swagger_cases
+        base_testcases += swagger_cases
+
+    # 8. RESPONSE BASED
+    response_cases = 0
+    if response_info and 'response_json' in response_info:
+        response = response_info['response_json']
+        if isinstance(response, dict):
+            response_cases = 2  # Error response, schema validation
+
+            # Thêm pagination test nếu có
+            if any(key in str(response).lower() for key in ['page', 'pagination', 'limit', 'offset']):
+                response_cases += 1
+
+            detailed_breakdown["Response Based"] = response_cases
+
+    base_testcases += response_cases
+
+    # 9. EDGE CASES - CHỈ CẦN CƠ BẢN
+    edge_cases = 2  # Unicode, large data
+    detailed_breakdown["Edge Cases"] = edge_cases
+    base_testcases += edge_cases
+
+    # TÍNH TOÁN TỔNG VÀ ĐIỀU CHỈNH
+    # Dựa trên số lượng fields để điều chỉnh hợp lý
+    if field_intelligence:
+        request_field_count = sum(1 for path in field_intelligence.keys()
+                                  if not any(prefix in path.lower() for prefix
+                                             in ["response", "data.", "result.", "items.", "error"]))
+
+        # Công thức điều chỉnh dựa trên số fields
+        if request_field_count <= 5:
+            # Ít fields: giữ nguyên
+            total = base_testcases
+        elif request_field_count <= 10:
+            # Trung bình: giảm 20%
+            total = int(base_testcases * 0.8)
+        else:
+            # Nhiều fields: giảm 40%
+            total = int(base_testcases * 0.6)
+    else:
+        total = base_testcases
+
+    # Giới hạn cuối cùng
+    total = min(max(10, total), 40)  # Giới hạn 10-40 testcases
+
+    return int(total), detailed_breakdown
+
+
+def normalize_headers(headers):
+    """
+    Chuẩn hóa headers nhưng GIỮ NGUYÊN TẤT CẢ
+    """
+    if not headers:
+        return []
+
+    normalized = []
+
+    for h in headers:
+        if isinstance(h, dict):
+            # Tạo bản sao của header
+            header_copy = h.copy()
+
+            # Đảm bảo có đủ các trường cần thiết cho Postman
+            # NHƯNG KHÔNG XÓA BẤT KỲ TRƯỜNG NÀO
+
+            # Nếu có 'name' nhưng không có 'key', thêm 'key' từ 'name'
+            if "name" in header_copy and "key" not in header_copy:
+                header_copy["key"] = header_copy["name"]
+
+            # Đảm bảo có 'type' mặc định
+            if "type" not in header_copy:
+                header_copy["type"] = "text"
+
+            # THÊM TẤT CẢ headers, không kiểm tra key có rỗng hay không
+            # Vì AI collection có thể có headers đặc biệt
+            normalized.append(header_copy)
+
+    print(f"Debug: Sau khi normalize - Số headers: {len(normalized)}")
+    return normalized
+
+
 def decode_newman_response(response_info):
     """
     Decode Newman response từ nhiều định dạng khác nhau
@@ -206,7 +479,9 @@ defaults = {
     "show_field_intelligence": False,  # Toggle hiển thị phần Field Intelligence
     "field_intelligence": {},
     "swagger_files": {},  # Thêm dòng này để lưu Swagger files
-    "detect_swagger_for_endpoint": None  # Thêm dòng này
+    "detect_swagger_for_endpoint": None,  # Thêm dòng này
+    "ai_help_enabled": True,
+    "field_intelligence_edited": {}
 }
 
 for key, value in defaults.items():
@@ -313,14 +588,8 @@ with st.sidebar:
                 else:
                     st.session_state[key] = defaults[key]
         st.rerun()
-# ====================== HEADER CHÍNH ======================
-# st.title("🚀 API Test Automation Tool")
-# st.markdown("""
-# <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px; margin-bottom: 30px;">
-#     <h3 style="color: white; margin: 0;">📊 Excel → 🔗 cURL → 🤖 AI Testcases → 🧪 Postman → 📈 Report</h3>
-#     <p style="color: white; opacity: 0.9; margin: 5px 0 0 0;">Automated API testing workflow with AI-powered test generation</p>
-# </div>
-# """, unsafe_allow_html=True)
+
+
 # ====================== CONTAINER CHÍNH ======================
 main_container = st.container()
 with main_container:
@@ -539,7 +808,7 @@ with main_container:
 
     # ==================== TAB 2: PASTE cURL + AI ====================
     elif tab_to_show == "curl":
-        st.header("🔗 cURL to AI Testcases Generator")
+        st.header("cURL to AI Testcases Generator")
 
         # Container 1: Nhập cURL
         with st.container():
@@ -602,8 +871,12 @@ with main_container:
                         "method": "GET", "url": "", "query_params": {}, "headers": {}, "body_type": "none",
                         "body_formdata": {}, "body_urlencoded": {}, "body_raw": ""
                     }
-                    keys_to_reset = ["assertions_curl", "selected_status_curl", "curl_response", "curl_response_json",
-                                     "response_status_code", "generated_testcases", "last_collection_json"]
+                    keys_to_reset = [
+                        "assertions_curl", "selected_status_curl", "curl_response",
+                        "curl_response_json", "response_status_code", "generated_testcases",
+                        "last_collection_json", "show_field_intelligence", "ai_help_enabled",  # <-- THÊM 2 KEY NÀY
+                        "field_intelligence", "field_intelligence_edited"  # <-- VÀ 2 KEY NÀY
+                    ]
                     for key in keys_to_reset:
                         if key in st.session_state:
                             del st.session_state[key]
@@ -1003,7 +1276,7 @@ with main_container:
 
                 # Response metrics
                 response = st.session_state.curl_response
-                col1, col2, col3, col4 = st.columns(4)
+                col1, col2, col3 = st.columns(3)
                 with col1:
                     status_color = "green" if 200 <= response.status_code < 300 else "orange" if 300 <= response.status_code < 400 else "red"
                     st.markdown(f"""
@@ -1024,10 +1297,10 @@ with main_container:
                     size = len(response.content) if response.content else 0
                     st.metric("Response Size", f"{size:,} bytes")
 
-                with col4:
-                    content_type = response.headers.get(
-                        'content-type', 'unknown').split(';')[0]
-                    st.metric("Content Type", content_type)
+                # with col4:
+                #     content_type = response.headers.get(
+                #         'content-type', 'unknown').split(';')[0]
+                #     st.metric("Content Type", content_type)
 
                 # Response body tabs
                 resp_tabs = st.tabs(
@@ -1049,13 +1322,12 @@ with main_container:
                     st.json(headers_dict, expanded=False)
 
         st.markdown("---")
-        # Container 3.5: Field Intelligence Editor (giữ nguyên giao diện)
+        # ==================== CONTAINER 3.5: FIELD INTELLIGENCE EDITOR ====================
         with st.container():
-            st.subheader(
-                "3.5 Mô tả field cho AI")
+            st.subheader("3.5 Mô tả field cho AI")
 
             # Toggle để bật/tắt Field Intelligence
-            col_toggle, col_info = st.columns([1, 3])
+            col_toggle, col_ai_help = st.columns([1, 1])
             with col_toggle:
                 show_field_intelligence = st.toggle(
                     "Bật Field Intelligence",
@@ -1065,15 +1337,30 @@ with main_container:
                 )
                 st.session_state.show_field_intelligence = show_field_intelligence
 
-            with col_info:
-                if show_field_intelligence:
-                    st.info("""
-                    **📝 Cách sử dụng Field Intelligence:**
-                    1. **Description**: Mô tả business ý nghĩa của field (ví dụ: "Mã khách hàng duy nhất")
-                    2. **Mô tả cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số, độ dài 6-10 ký tự")
-                    
-                    **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
-                    """)
+            with col_ai_help:
+                ai_help_enabled = st.toggle(
+                    "Trợ giúp từ AI",
+                    value=st.session_state.get("ai_help_enabled", True),
+                    help="AI được phép đoán thêm testcase dựa trên kinh nghiệm của nó",
+                    # Chỉ bật được khi Field Intelligence đang bật
+                    disabled=not show_field_intelligence
+                )
+                st.session_state.ai_help_enabled = ai_help_enabled
+
+            # Thông tin hướng dẫn
+            if show_field_intelligence:
+                st.info("""
+                **📝 Cách sử dụng Field Intelligence:**
+                1. **Ý nghĩa của trường**: Mô tả business ý nghĩa của field (ví dụ: "Tên của khách hàng")
+                2. **Quy tắc validate cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số,không được trùng")
+                3. **Tập hợp các giá trị cho phép**: Dành cho các trường cho phép các giá trị cố định (ví dụ : "true,false")
+                
+                **Trợ giúp từ AI:**
+                - ✅ **BẬT**: AI được phép đoán thêm testcase dựa trên kinh nghiệm
+                - ❌ **TẮT**: AI chỉ sinh testcase theo đúng mô tả của bạn, không tự đoán
+                
+                **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
+                """)
 
             if show_field_intelligence:
                 # Kiểm tra và tạo field_intelligence nếu chưa có
@@ -1186,21 +1473,23 @@ with main_container:
                                         "Path": st.column_config.TextColumn("Tên trường", disabled=True),
                                         "type": st.column_config.TextColumn("Kiểu dữ liệu", disabled=True),
                                         "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
-                                        "format": st.column_config.TextColumn("Định dạng"),
+                                        # "format": st.column_config.TextColumn("Định dạng"),
                                         "enum": st.column_config.TextColumn("Tập hợp các giá trị cho phép"),
                                         "min": st.column_config.NumberColumn("Min"),
                                         "max": st.column_config.NumberColumn("Max"),
                                         "example": st.column_config.TextColumn("Ví dụ"),
                                         "description": st.column_config.TextColumn(
-                                            "Mô tả ý nghĩa",
-                                            help="Mô tả ý nghĩa business của field"
+                                            "Ý nghĩa của trường",
+                                            help="Mô tả ý nghĩa nghiệp vụ của trường này"
                                         ),
                                         "ai_hint": st.column_config.TextColumn(
-                                            "Mô tả cho AI",
+                                            "Quy tắc validate cho AI",
                                             help="Rule, constraint, validation cho AI"
                                         )
                                     },
-                                    column_order=["Path", "type", "required", "format", "enum",
+                                    # column_order=["Path", "type", "required", "format", "enum",
+                                    #               "min", "max", "example", "description", "ai_hint"],
+                                    column_order=["Path", "type", "required",  "enum",
                                                   "min", "max", "example", "description", "ai_hint"],
                                     num_rows="fixed",
                                     use_container_width=True,
@@ -1210,30 +1499,84 @@ with main_container:
 
                                 # Nút để lưu thay đổi (chỉ khi người dùng muốn)
                                 col_save, col_reset = st.columns(2)
+                                # Thêm import nếu chưa có
                                 with col_save:
-                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True):
-                                        # Cập nhật session state khi người dùng bấm lưu
-                                        for _, row in edited_request_df.iterrows():
-                                            path = row["Path"]
-                                            if path in st.session_state.field_intelligence_edited:
-                                                # Parse enum từ string về list
-                                                enum_str = str(row["enum"]) if pd.notna(
-                                                    row["enum"]) else ""
-                                                enum_list = [
-                                                    e.strip() for e in enum_str.split(",") if e.strip()]
+                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True,
+                                                 key="save_request_fields"):
+                                        updated_count = 0
+                                        errors = []
 
-                                                st.session_state.field_intelligence_edited[path].update({
-                                                    "required": bool(row["required"]),
-                                                    "format": str(row["format"]) if pd.notna(row["format"]) else "",
-                                                    "enum": enum_list,
-                                                    "min": row["min"] if pd.notna(row["min"]) else None,
-                                                    "max": row["max"] if pd.notna(row["max"]) else None,
-                                                    "description": str(row["description"]) if pd.notna(row["description"]) else "",
-                                                    "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
-                                                })
-                                        st.success(
-                                            "✅ Đã lưu thay đổi request fields")
-                                        st.rerun()
+                                        try:
+                                            for _, row in edited_request_df.iterrows():
+                                                path = row["Path"]
+                                                if path in st.session_state.field_intelligence_edited:
+                                                    # Parse enum từ string về list
+                                                    enum_str = str(row["enum"]) if pd.notna(
+                                                        row["enum"]) else ""
+                                                    enum_list = [
+                                                        e.strip() for e in enum_str.split(",") if e.strip()]
+
+                                                    # Validate min/max nếu có
+                                                    min_val = row["min"] if pd.notna(
+                                                        row["min"]) else None
+                                                    max_val = row["max"] if pd.notna(
+                                                        row["max"]) else None
+                                                    if min_val is not None and max_val is not None and min_val > max_val:
+                                                        errors.append(
+                                                            f"{path}: Min ({min_val}) > Max ({max_val})")
+                                                        continue
+
+                                                    st.session_state.field_intelligence_edited[path].update({
+                                                        "required": bool(row["required"]),
+                                                        "format": str(row["format"]) if pd.notna(row["format"]) else "",
+                                                        "enum": enum_list,
+                                                        "min": min_val,
+                                                        "max": max_val,
+                                                        "description": str(row["description"]) if pd.notna(row["description"]) else "",
+                                                        "ai_hint": str(row["ai_hint"]) if pd.notna(row["ai_hint"]) else ""
+                                                    })
+                                                    updated_count += 1
+
+                                            # Hiển thị kết quả
+                                            if errors:
+                                                error_msg = f"❌ Lỗi: {'; '.join(errors)}"
+                                                st.session_state.last_save_status = {
+                                                    "type": "error",
+                                                    "message": error_msg,
+                                                    "time": time.time()
+                                                }
+                                                st.rerun()
+                                            else:
+                                                success_msg = f"✅ Đã lưu {updated_count} request fields"
+                                                st.session_state.last_save_status = {
+                                                    "type": "success",
+                                                    "message": success_msg,
+                                                    "time": time.time()
+                                                }
+                                                st.rerun()
+
+                                        except Exception as e:
+                                            st.session_state.last_save_status = {
+                                                "type": "error",
+                                                "message": f"❌ Lỗi hệ thống: {str(e)}",
+                                                "time": time.time()
+                                            }
+                                            st.rerun()
+
+                                # HIỂN THỊ THÔNG BÁO SAU KHI RERUN
+                                # Thêm phần này sau nút lưu (cùng cấp với with col_save:)
+
+                                if "last_save_status" in st.session_state:
+                                    status = st.session_state.last_save_status
+                                    # Hiển thị trong 3 giây
+                                    if time.time() - status["time"] < 3:
+                                        if status["type"] == "success":
+                                            st.success(status["message"])
+                                        else:
+                                            st.error(status["message"])
+                                    else:
+                                        # Tự động xóa sau 3 giây
+                                        del st.session_state.last_save_status
 
                                 with col_reset:
                                     if st.button("↩️ Hoàn tác Request Fields", type="secondary", use_container_width=True):
@@ -1260,15 +1603,15 @@ with main_container:
                                 edited_response_df = st.data_editor(
                                     response_df,
                                     column_config={
-                                        "Path": st.column_config.TextColumn("Field Path", disabled=True),
-                                        "type": st.column_config.TextColumn("Type", disabled=True),
-                                        "example": st.column_config.TextColumn("Example Value", disabled=True),
+                                        "Path": st.column_config.TextColumn("Tên trường", disabled=True),
+                                        "type": st.column_config.TextColumn("Loại", disabled=True),
+                                        "example": st.column_config.TextColumn("Ví dụ", disabled=True),
                                         "description": st.column_config.TextColumn(
-                                            "Response Field Meaning",
+                                            "Ý nghĩa của trường",
                                             help="Ý nghĩa của field trong response"
                                         ),
                                         "ai_hint": st.column_config.TextColumn(
-                                            "AI Validation Rule",
+                                            "Quy tắc validate cho AI",
                                             help="Rule để validate response field"
                                         )
                                     },
@@ -1322,60 +1665,497 @@ with main_container:
                     st.info("Bật toggle và send request để phân tích fields.")
 
                 # Phần upload field config (tùy chọn)
-                uploaded_field_config = st.file_uploader(
-                    "📁 Upload Field Intelligence Config (JSON) - Tùy chọn",
-                    type=["json"],
-                    help="Upload file config field intelligence đã lưu trước đó",
-                    key="field_config_uploader"
-                )
+                # uploaded_field_config = st.file_uploader(
+                #     "📁 Upload Field Intelligence Config (JSON) - Tùy chọn",
+                #     type=["json"],
+                #     help="Upload file config field intelligence đã lưu trước đó",
+                #     key="field_config_uploader"
+                # )
 
-                if uploaded_field_config:
-                    try:
-                        field_config = json.loads(uploaded_field_config.read())
-                        if "fields" in field_config:
-                            st.session_state.field_intelligence = field_config["fields"]
-                            st.session_state.field_intelligence_edited = field_config["fields"].copy(
-                            )
-                            st.success(
-                                f"Đã load {len(field_config['fields'])} fields từ config file")
-                            st.rerun()
-                    except Exception as e:
-                        st.error(f"Lỗi khi đọc file config: {e}")
-                st.markdown("---")
-        # Container 4: AI Testcase Generation
+                # if uploaded_field_config:
+                #     try:
+                #         field_config = json.loads(uploaded_field_config.read())
+                #         if "fields" in field_config:
+                #             st.session_state.field_intelligence = field_config["fields"]
+                #             st.session_state.field_intelligence_edited = field_config["fields"].copy(
+                #             )
+                #             st.success(
+                #                 f"Đã load {len(field_config['fields'])} fields từ config file")
+                #             st.rerun()
+                #     except Exception as e:
+                #         st.error(f"Lỗi khi đọc file config: {e}")
+            st.markdown("---")
+        # ==================== CONTAINER 4: AI TESTCASE GENERATION ====================
         with st.container():
             st.markdown("### 4️⃣ AI Testcase Generation")
 
             # Swagger detection info
-            if st.session_state.get("swagger_data"):
-                st.success(
-                    f"🟢 **Swagger detected:** {st.session_state.get('swagger_file', 'Unknown')}")
+            # if st.session_state.get("swagger_data"):
+            #     st.success(
+            #         f"🟢 **Swagger detected:** {st.session_state.get('swagger_file', 'Unknown')}")
+            # else:
+            #     st.info(
+            #         "🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+
+            # Xác định mode AI
+            use_field_intelligence = st.session_state.get(
+                "show_field_intelligence", False)
+            ai_help_enabled = st.session_state.get("ai_help_enabled", True)
+
+            # Hiển thị thông báo mode
+            if use_field_intelligence:
+                if ai_help_enabled:
+                    st.success(
+                        "🤖 **Mode: Field Intelligence + AI Help** - AI dùng mô tả của bạn và được đoán thêm")
+                else:
+                    st.warning(
+                        "🔒 **Mode: Field Intelligence Only** - AI CHỈ dùng mô tả của bạn, không đoán thêm")
             else:
                 st.info(
-                    "🔵 Không có Swagger → AI sinh dựa trên request/response thực tế")
+                    "🔍 **Mode: AI Guessing** - Không có Field Intelligence, AI phải đoán request body")
 
             # Generation options
             col_gen, col_config = st.columns([2, 1])
 
             with col_gen:
                 st.markdown("#### Chọn chiến lược sinh testcase")
+
+                # Hàm dự đoán số testcase cải tiến (bao gồm headers, security, edge cases)
+                def predict_testcase_count(field_intelligence, request_info=None, response_info=None, has_swagger=False):
+                    """Dự đoán số testcase có thể sinh dựa trên nhiều yếu tố"""
+
+                    base_testcases = 0
+                    detailed_breakdown = {}
+
+                    # 1. BASE TESTCASES (luôn có)
+                    base_testcases += 5  # Positive basic, 404, 500, timeout, schema validation
+                    detailed_breakdown["Base Cases"] = 5
+
+                    # 2. FIELD INTELLIGENCE BASED
+                    field_based_cases = 0
+                    if field_intelligence:
+                        request_fields = {}
+                        for path, data in field_intelligence.items():
+                            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                                request_fields[path] = data
+
+                        field_details = {
+                            "required_fields": [],
+                            "enum_fields": [],
+                            "min_max_fields": [],
+                            "format_fields": [],
+                            "validation_fields": []
+                        }
+
+                        for path, data in request_fields.items():
+                            # Required fields
+                            if data.get('required', False):
+                                field_details["required_fields"].append(path)
+                                field_based_cases += 2  # Present + Missing
+
+                            # Enum fields
+                            if data.get('enum') and len(data['enum']) > 0:
+                                field_details["enum_fields"].append(path)
+                                field_based_cases += 3  # Valid enum + Invalid enum + Empty
+
+                            # Min/Max fields
+                            if data.get('min') is not None or data.get('max') is not None:
+                                field_details["min_max_fields"].append(path)
+                                field_based_cases += 3  # Below min + Above max + Boundary
+
+                            # Format fields
+                            if data.get('format'):
+                                field_details["format_fields"].append(path)
+                                field_based_cases += 2  # Valid format + Invalid format
+
+                            # Các validation khác từ AI Hint
+                            if data.get('ai_hint'):
+                                field_details["validation_fields"].append(path)
+                                field_based_cases += 2  # Extra validation từ hint
+
+                        # Edge cases từ multiple fields
+                        if len(request_fields) >= 2:
+                            field_based_cases += 3  # Multiple missing, conflicting values
+
+                        if field_based_cases > 0:
+                            detailed_breakdown["Field Intelligence"] = field_based_cases
+                            detailed_breakdown["field_details"] = field_details
+
+                    base_testcases += field_based_cases
+
+                    # 3. HEADER CASES - CHỈ TEST AUTH HEADERS QUAN TRỌNG
+                    header_cases = 0
+                    header_details = []
+
+                    if request_info and 'headers' in request_info:
+                        headers = request_info['headers']
+
+                        # DEBUG: In ra số headers
+                        print(f"📊 DEBUG: Có {len(headers)} headers")
+
+                        # CHỈ QUAN TÂM ĐẾN AUTH HEADERS
+                        auth_patterns = {
+                            'authorization': ['Missing', 'Invalid format', 'Expired'],
+                            'authentication': ['Missing', 'Invalid format', 'Expired', 'Invalid hash', 'Invalid nonce'],
+                            'token': ['Missing', 'Invalid', 'Expired'],
+                            'bearer': ['Missing', 'Invalid format'],
+                            'api-key': ['Missing', 'Invalid'],
+                            'jwt': ['Missing', 'Invalid']
+                        }
+
+                        # Tìm auth headers
+                        auth_headers_found = []
+                        for header_key in headers.keys():
+                            lower_key = header_key.lower()
+
+                            # CHỈ kiểm tra auth patterns
+                            for auth_pattern in auth_patterns.keys():
+                                if auth_pattern in lower_key:
+                                    auth_headers_found.append({
+                                        'header': header_key,
+                                        'pattern': auth_pattern
+                                    })
+                                    break
+
+                        print(
+                            f"📊 DEBUG: Tìm thấy {len(auth_headers_found)} auth headers")
+
+                        # CHỈ test tối đa 1 auth header
+                        if auth_headers_found:
+                            # Lấy cái đầu tiên
+                            auth_info = auth_headers_found[0]
+                            auth_header = auth_info['header']
+                            pattern = auth_info['pattern']
+
+                            # CHỈ 3-4 testcases cho auth
+                            cases = auth_patterns.get(
+                                pattern, ['Missing', 'Invalid'])
+                            header_cases = len(cases)
+
+                            header_details.append({
+                                'header': auth_header,
+                                'type': 'Authentication',
+                                'cases': cases,
+                                'count': header_cases
+                            })
+
+                            print(
+                                f"📊 DEBUG: Sinh {header_cases} testcases cho header '{auth_header}'")
+                        else:
+                            # Không có auth header → 1 testcase chung
+                            header_cases = 1
+                            header_details.append({
+                                'header': 'General Headers',
+                                'type': 'General',
+                                'cases': ['Missing authentication'],
+                                'count': 1
+                            })
+                            print(
+                                "📊 DEBUG: Không có auth header, sinh 1 testcase chung")
+
+                        # GIỚI HẠN CỨNG: Tối đa 4 testcases cho headers
+                        header_cases = min(header_cases, 4)
+
+                    base_testcases += header_cases
+                    if header_cases > 0:
+                        detailed_breakdown["Header Cases"] = header_cases
+                        detailed_breakdown["header_details"] = header_details
+
+                    # 4. METHOD SPECIFIC CASES
+                    method_cases = 0
+                    if request_info and 'method' in request_info:
+                        method = request_info['method'].upper()
+                        method_specific = {
+                            'GET': ['Invalid query params', 'Pagination', 'Filtering', 'Sorting'],
+                            'POST': ['Duplicate creation', 'Partial update', 'Large payload'],
+                            'PUT': ['Partial update', 'Non-existent ID', 'Concurrent update'],
+                            'PATCH': ['Invalid patch format', 'Conflicting patches'],
+                            'DELETE': ['Non-existent ID', 'Already deleted', 'Cascade delete']
+                        }
+
+                        if method in method_specific:
+                            method_cases += len(method_specific[method])
+                            detailed_breakdown["Method Specific"] = {
+                                'method': method,
+                                'cases': method_specific[method],
+                                'count': len(method_specific[method])
+                            }
+
+                    base_testcases += method_cases
+
+                    # 5. SECURITY CASES
+                    # SQLi, XSS, CSRF, IDOR, Rate limit, etc.
+                    security_cases = 8
+                    detailed_breakdown["Security Cases"] = security_cases
+                    base_testcases += security_cases
+
+                    # 6. BUSINESS LOGIC CASES (từ description)
+                    business_cases = 0
+                    if field_intelligence:
+                        unique_descriptions = set()
+                        for data in field_intelligence.values():
+                            if data.get('description'):
+                                desc = data['description'].lower()
+                                # Phát hiện business logic từ description
+                                if any(word in desc for word in ['unique', 'duplicate', 'trùng']):
+                                    business_cases += 2
+                                if any(word in desc for word in ['maximum', 'minimum', 'limit']):
+                                    business_cases += 2
+                                if any(word in desc for word in ['format', 'pattern', 'regex']):
+                                    business_cases += 2
+
+                        # Thêm case cho business rule phổ biến
+                        business_cases += 3  # State transition, dependency, workflow
+
+                        if business_cases > 0:
+                            detailed_breakdown["Business Logic"] = business_cases
+                        base_testcases += business_cases
+
+                    # 7. SWAGGER BASED (nếu có)
+                    if has_swagger:
+                        # Schema validation, parameter types, etc.
+                        swagger_cases = 5
+                        detailed_breakdown["Swagger Based"] = swagger_cases
+                        base_testcases += swagger_cases
+
+                    # 8. RESPONSE BASED
+                    if response_info and 'response_json' in response_info:
+                        response = response_info['response_json']
+                        if isinstance(response, dict):
+                            # Phân tích response structure
+                            response_cases = 3  # Empty response, error response, partial response
+                            if 'data' in response:
+                                response_cases += 2  # Data validation
+                            if 'pagination' in str(response).lower():
+                                response_cases += 3  # Pagination cases
+
+                            if response_cases > 0:
+                                detailed_breakdown["Response Based"] = response_cases
+                            base_testcases += response_cases
+
+                    # 9. EDGE CASES
+                    # Unicode, large data, special chars, timezone, etc.
+                    edge_cases = 6
+                    detailed_breakdown["Edge Cases"] = edge_cases
+                    base_testcases += edge_cases
+
+                    # Điều chỉnh tổng số
+                    total = min(max(15, base_testcases),
+                                100)  # Giới hạn 15-100
+
+                    return int(total), detailed_breakdown
+
+                # Tính toán số testcase dự đoán với breakdown chi tiết
+                predicted_testcases = 25  # Mặc định
+                breakdown = {}
+
+                # Lấy thông tin request hiện tại
+                request_info_for_prediction = None
+                response_info_for_prediction = None
+
+                if 'editor' in st.session_state:
+                    request_info_for_prediction = {
+                        'method': st.session_state.editor.get("method", "GET"),
+                        'headers': st.session_state.editor.get("headers", {}),
+                        'url': st.session_state.editor.get("url", "")
+                    }
+
+                if 'curl_response_json' in st.session_state:
+                    response_info_for_prediction = {
+                        'response_json': st.session_state.get("curl_response_json", {})
+                    }
+
+                has_swagger = st.session_state.get("swagger_data") is not None
+
+                if st.session_state.get("show_field_intelligence") and st.session_state.get("field_intelligence_edited"):
+                    predicted_testcases, breakdown = predict_testcase_count(
+                        field_intelligence=st.session_state.field_intelligence_edited,
+                        request_info=request_info_for_prediction,
+                        response_info=response_info_for_prediction,
+                        has_swagger=has_swagger
+                    )
+                else:
+                    # Dự đoán khi không có Field Intelligence
+                    predicted_testcases, breakdown = predict_testcase_count(
+                        field_intelligence=None,
+                        request_info=request_info_for_prediction,
+                        response_info=response_info_for_prediction,
+                        has_swagger=has_swagger
+                    )
+
+                # Tạo options với số testcase dự đoán
+                gen_options_with_count = [
+                    f"Batch 1: Positive + Validation cơ bản (Nhanh nhất) [~{min(25, predicted_testcases)} cases]",
+                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{predicted_testcases} cases]",
+                    "Tùy chỉnh số lượng"
+                ]
+
                 gen_option = st.radio(
                     "Chọn chiến lược sinh testcase:",
-                    [
-                        "Batch 1: Positive + Validation cơ bản (Nhanh nhất)",
-                        "Toàn bộ: Bao quát đầy đủ các trường hợp",
-                        "Tùy chỉnh số lượng"
-                    ],
+                    gen_options_with_count,
                     index=1
                 )
 
                 if "Tùy chỉnh" in gen_option:
                     target_total = st.slider(
-                        "Số testcase muốn sinh", 10, 100, 25, 5)
+                        "Số testcase muốn sinh", 10, 100, predicted_testcases, 5)
+                    st.caption(
+                        f"💡 Gợi ý: Nên sinh khoảng {predicted_testcases} testcase để cover đủ")
                 else:
-                    target_total = st.session_state.get("suggested_total", 25)
+                    if "Batch 1" in gen_option:
+                        target_total = min(25, predicted_testcases)
+                        st.info(
+                            f"📦 **Batch 1 sẽ sinh:** {target_total} testcase cơ bản nhất")
+                    else:
+                        target_total = predicted_testcases
 
-                # Tìm phần code này trong Container 4 (AI Testcase Generation):
+                    # Hiển thị breakdown chi tiết
+                    with st.expander("📊 Debug testcase sẽ sinh", expanded=False):
+                        st.markdown("**Dự đoán dựa trên phân tích:**")
+
+                        # Hiển thị breakdown
+                        total_sum = 0
+                        cols = st.columns(2)
+                        col_idx = 0
+
+                        for category, count in breakdown.items():
+                            if isinstance(count, (int, float)) and category not in ["field_details", "header_details", "Method Specific"]:
+                                total_sum += count
+                                with cols[col_idx % 2]:
+                                    st.metric(category, count)
+                                col_idx += 1
+
+                        st.markdown(
+                            f"**Tổng dự đoán:** ~{predicted_testcases} testcases")
+
+                        # Hiển thị chi tiết headers
+                        if "header_details" in breakdown and breakdown["header_details"]:
+                            st.markdown("---")
+                            st.markdown("**🔐 Header testcases:**")
+                            for header_info in breakdown["header_details"]:
+                                if isinstance(header_info, dict):
+                                    header_name = header_info.get(
+                                        'header', 'Unknown')
+                                    case_count = header_info.get('count', 0)
+                                    cases = header_info.get('cases', [])
+                                    st.markdown(
+                                        f"- `{header_name}`: {case_count} cases")
+                                    if cases and len(cases) > 0:
+                                        st.caption(
+                                            f"  Types: {', '.join(cases[:3])}{'...' if len(cases) > 3 else ''}")
+
+                        # Hiển thị chi tiết fields nếu có
+                        if "field_details" in breakdown and breakdown["field_details"]:
+                            st.markdown("---")
+                            field_details = breakdown["field_details"]
+                            st.markdown("**📝 Field testcases:**")
+
+                            col_f1, col_f2 = st.columns(2)
+                            with col_f1:
+                                if field_details.get("required_fields"):
+                                    count = len(
+                                        field_details['required_fields'])
+                                    st.markdown(f"✅ Required fields: {count}")
+                                    st.caption(
+                                        f"  → {count*2} testcases (present/missing)")
+
+                                if field_details.get("enum_fields"):
+                                    count = len(field_details['enum_fields'])
+                                    st.markdown(f"📊 Enum fields: {count}")
+                                    st.caption(f"  → {count*3} testcases")
+
+                            with col_f2:
+                                if field_details.get("min_max_fields"):
+                                    count = len(
+                                        field_details['min_max_fields'])
+                                    st.markdown(f"📈 Range fields: {count}")
+                                    st.caption(f"  → {count*3} testcases")
+
+                                if field_details.get("format_fields"):
+                                    count = len(field_details['format_fields'])
+                                    st.markdown(f"🎨 Format fields: {count}")
+                                    st.caption(f"  → {count*2} testcases")
+
+                        # Hiển thị method specific
+                        if "Method Specific" in breakdown and breakdown["Method Specific"]:
+                            st.markdown("---")
+                            method_info = breakdown["Method Specific"]
+                            if isinstance(method_info, dict):
+                                method = method_info.get('method', '')
+                                count = method_info.get('count', 0)
+                                cases = method_info.get('cases', [])
+                                st.markdown(
+                                    f"**⚡ Method `{method}` specific:** {count} cases")
+                                if cases:
+                                    st.caption(
+                                        f"  Includes: {', '.join(cases)}")
+
+                        # Phân loại testcase
+                        st.markdown("---")
+                        st.markdown("**🎯 Phân loại chính:**")
+                        col_c1, col_c2, col_c3 = st.columns(3)
+                        with col_c1:
+                            st.markdown("✅ **Positive**")
+                            st.caption(
+                                "- Happy path\n- Valid data\n- Success response")
+
+                        with col_c2:
+                            st.markdown("⚠️ **Negative**")
+                            st.caption(
+                                "- Invalid data\n- Missing fields\n- Wrong headers")
+
+                        with col_c3:
+                            st.markdown("🔒 **Security/Edge**")
+                            st.caption(
+                                "- Auth/Token\n- SQLi/XSS\n- Edge cases")
+
+                    st.session_state.suggested_total = target_total
+
+                # Hiển thị mode AI đang dùng
+                use_field_intelligence = st.session_state.get(
+                    "show_field_intelligence", False)
+                ai_help_enabled = st.session_state.get("ai_help_enabled", True)
+
+                # Hiển thị thông tin ngắn gọn về dự đoán
+                if breakdown:
+                    # Đếm header cases
+                    header_count = breakdown.get("Header Cases", 0)
+                    security_count = breakdown.get("Security Cases", 0)
+                    field_count = breakdown.get("Field Intelligence", 0)
+
+                    # Tạo thông báo ngắn
+                    summary_parts = []
+                    if header_count > 0:
+                        summary_parts.append(f"{header_count} header cases")
+                    if security_count > 0:
+                        summary_parts.append(
+                            f"{security_count} security cases")
+                    if field_count > 0:
+                        summary_parts.append(f"{field_count} field cases")
+                    if breakdown.get("Edge Cases", 0) > 0:
+                        summary_parts.append(
+                            f"{breakdown['Edge Cases']} edge cases")
+
+                    # if summary_parts:
+                    #     st.caption(f"📋 Dự kiến: {', '.join(summary_parts)}")
+
+                if use_field_intelligence:
+                    request_fields_count = 0
+                    if "field_intelligence_edited" in st.session_state:
+                        for path in st.session_state.field_intelligence_edited.keys():
+                            if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
+                                request_fields_count += 1
+
+                    # if ai_help_enabled:
+                    #     st.success(
+                    #         f"🤖 **AI Mode**: Field Intelligence + AI Help")
+                    # else:
+                    #     st.warning(
+                    #         f"🔒 **AI Mode**: Field Intelligence Only - Strict")
+                else:
+                    st.warning(
+                        "⚠️ **AI Mode**: Guessing - Sẽ cover headers, security, edge cases")
+
                 if st.button("Tạo Testcases với AI", type="primary", use_container_width=True):
                     if "curl_response" not in st.session_state:
                         st.warning(
@@ -1403,53 +2183,32 @@ with main_container:
                         "response_json": st.session_state.curl_response_json
                     }
 
-                    # TỰ ĐỘNG xây dựng field spec từ field_intelligence_edited
-                    field_spec_str = ""
-                    if "field_intelligence_edited" in st.session_state and st.session_state.field_intelligence_edited:
+                    # Xác định Field Intelligence sử dụng
+                    request_fields = None
+                    if use_field_intelligence and "field_intelligence_edited" in st.session_state:
                         # Chỉ lấy request fields (bỏ response fields)
                         request_fields = {}
                         for path, data in st.session_state.field_intelligence_edited.items():
                             if not any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error"]):
                                 request_fields[path] = data
 
-                        if request_fields:
-                            field_spec_str = "=== FIELD INTELLIGENCE (từ phần 3.5) ===\n"
-                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
+                    # Xây dựng thông báo mode
+                    mode_info = ""
+                    if use_field_intelligence:
+                        if ai_help_enabled:
+                            mode_info = "✅ **AI HELP ENABLED**: Sử dụng Field Intelligence + AI có thể đoán thêm\n"
+                        else:
+                            mode_info = "🚫 **STRICT MODE**: CHỈ dùng Field Intelligence, KHÔNG đoán thêm\n"
+                    else:
+                        mode_info = "⚠️ **GUESSING MODE**: Không có Field Intelligence, AI phải đoán request body\n"
 
-                            for path, data in request_fields.items():
-                                field_spec_str += f"• {path}:\n"
-                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
-                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
-                                if data.get('format'):
-                                    field_spec_str += f"  Format: {data['format']}\n"
-                                if data.get('enum'):
-                                    field_spec_str += f"  Enum: {data['enum']}\n"
-                                if data.get('min') is not None:
-                                    field_spec_str += f"  Min: {data['min']}\n"
-                                if data.get('max') is not None:
-                                    field_spec_str += f"  Max: {data['max']}\n"
-                                if data.get('example'):
-                                    field_spec_str += f"  Example: {data['example']}\n"
-                                if data.get('description'):
-                                    field_spec_str += f"  Description: {data['description']}\n"
-                                if data.get('ai_hint'):
-                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
-                                field_spec_str += "\n"
-
-                            field_spec_str += "Rules từ Field Intelligence:\n"
-                            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-                            field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
-                            field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
-                            field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
-                            field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
-
-                            st.info(
-                                f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence (đã chỉnh sửa)")
-
-                    # Phần còn lại giữ nguyên
+                    # Trong phần xử lý batch:
                     if "Batch 1" in gen_option:
                         batches = [
-                            (min(25, target_total), "Positive cases + Validation cơ bản + Missing required fields")]
+                            (target_total, "Positive cases + Validation cơ bản + Missing required fields")
+                        ]
+                        st.info(
+                            f"⏱️ **Đang sinh Batch 1:** {target_total} testcase cơ bản nhất")
                     else:
                         num_batches = max(1, (target_total - 1) // 25 + 1)
                         batches = []
@@ -1462,8 +2221,26 @@ with main_container:
                                 focus = "Negative nâng cao + Edge cases + Security + Các case sáng tạo"
                             else:
                                 focus = "Negative cases + Boundary values + Invalid formats"
+
                             batches.append((size, focus))
                             remaining -= size
+
+                        # Hiển thị kế hoạch batch
+                        with st.expander("📋 Kế hoạch sinh testcase", expanded=False):
+                            st.markdown(
+                                f"**Tổng cộng:** {target_total} testcase trong {len(batches)} batch")
+                            for i, (size, focus) in enumerate(batches):
+                                batch_num = i + 1
+                                if batch_num == 1:
+                                    batch_name = "Batch 1: Positive & Basic"
+                                elif batch_num == len(batches):
+                                    batch_name = f"Batch {batch_num}: Advanced & Edge"
+                                else:
+                                    batch_name = f"Batch {batch_num}: Negative & Validation"
+
+                                st.markdown(
+                                    f"**{batch_name}:** {size} testcase")
+                                st.caption(f"  Focus: {focus}")
 
                     # Lấy API key và model
                     selected_model_name = st.session_state.get(
@@ -1497,47 +2274,119 @@ with main_container:
                         st.markdown(
                             f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
 
-                        # Thêm vào enhanced_prompt
+                        # Xây dựng enhanced_prompt theo luồng nghiệp vụ
                         enhanced_prompt = f"""
-                Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
-                Endpoint: {request_info['method'].upper()} {request_info['url']}
-                Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
-                Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
-                Tập trung batch này vào: {focus}
-                Ưu tiên cao cho các validation thực tế:
-                - code: không trùng, không rỗng, không ký tự đặc biệt
-                - name: không rỗng, không chỉ khoảng trắng
-                - percentage/amount/outPriceTax: không âm, hợp lý
-                - vatRate/statusSale: giá trị hợp lệ (theo business)
-                - description: có/không có đều được
+            {mode_info}
+            Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
+            Endpoint: {request_info['method'].upper()} {request_info['url']}
+            Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+            Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
+            Tập trung batch này vào: {focus}
+            """
 
-                {field_spec_str}  # <--- Phần Field Intelligence
+                        # Nếu có Field Intelligence, thêm vào prompt
+                        if use_field_intelligence and request_fields:
+                            field_spec_str = "=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP) ===\n"
+                            field_spec_str += "Các fields từ request body và thông tin chi tiết:\n\n"
 
-                Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
-                - name: ngắn gọn, rõ ràng
-                - description: chi tiết mục đích
-                - type: Positive / Negative / Validation / Edge / Security
-                - expected_status: mã HTTP chính xác
-                - modified_request: chỉ ghi đè field thay đổi (body và headers)
-                - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
-                Hãy sinh case đa dạng, sáng tạo nhưng thực tế!
-                """
+                            for path, data in request_fields.items():
+                                field_spec_str += f"• {path}:\n"
+                                field_spec_str += f"  Type: {data.get('type', 'unknown')}\n"
+                                field_spec_str += f"  Required: {'YES' if data.get('required', False) else 'NO'}\n"
+                                if data.get('format'):
+                                    field_spec_str += f"  Format: {data['format']}\n"
+                                if data.get('enum'):
+                                    field_spec_str += f"  Enum: {data['enum']}\n"
+                                if data.get('min') is not None:
+                                    field_spec_str += f"  Min: {data['min']}\n"
+                                if data.get('max') is not None:
+                                    field_spec_str += f"  Max: {data['max']}\n"
+                                if data.get('example'):
+                                    field_spec_str += f"  Example: {data['example']}\n"
+                                if data.get('description'):
+                                    field_spec_str += f"  Description: {data['description']}\n"
+                                if data.get('ai_hint'):
+                                    field_spec_str += f"  AI Hint: {data['ai_hint']}\n"
+                                field_spec_str += "\n"
+
+                            # Thêm hướng dẫn theo mode
+                            if ai_help_enabled:
+                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI BẬT):\n"
+                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
+                                field_spec_str += "- Negative cases must violate exactly ONE constraint at a time\n"
+                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
+                                field_spec_str += "- **AI có thể đoán thêm các testcase dựa trên kinh nghiệm của mình**\n"
+                                field_spec_str += "- AI có thể đề xuất các trường hợp edge case không có trong mô tả\n"
+                            else:
+                                field_spec_str += "HƯỚNG DẪN CHO AI (Trợ giúp AI TẮT):\n"
+                                field_spec_str += "- **CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG ĐOÁN**\n"
+                                field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+                                field_spec_str += "- Respect data type, format, enum, min, max constraints\n"
+                                field_spec_str += "- Negative cases must violate exactly ONE constraint from the descriptions\n"
+                                field_spec_str += "- Follow business rules from 'Description' and 'AI Hint'\n"
+                                field_spec_str += "- **KHÔNG tự ý thêm testcase không có trong mô tả**\n"
+                                field_spec_str += "- **KHÔNG đoán thêm fields hoặc validation rules**\n"
+
+                            field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
+
+                            enhanced_prompt += field_spec_str
+                            # st.info(
+                            #     f"✅ AI sẽ dùng {len(request_fields)} fields từ Field Intelligence")
+                        elif not use_field_intelligence:
+                            # Không có Field Intelligence - AI phải đoán
+                            enhanced_prompt += "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
+                            enhanced_prompt += "⚠️ **AI MUST GUESS request body structure based on:**\n"
+                            enhanced_prompt += "1. Sample request body (if available)\n"
+                            enhanced_prompt += "2. Sample response structure\n"
+                            enhanced_prompt += "3. Common API patterns and your experience\n\n"
+
+                            enhanced_prompt += "HƯỚNG DẪN CHO AI (GUESSING MODE):\n"
+                            enhanced_prompt += "- Analyze the sample request/response to infer field structure\n"
+                            enhanced_prompt += "- Guess possible fields in request body based on response\n"
+                            enhanced_prompt += "- Propose testcases based on common API validations\n"
+                            enhanced_prompt += "- Focus on required fields, data types, and format validations\n"
+                            enhanced_prompt += "- **You MUST guess since no field information is provided**\n"
+                            enhanced_prompt += "=== END NO FIELD INFO ===\n\n"
+
+                            st.warning(
+                                "⚠️ Không có Field Intelligence - AI sẽ phải đoán request body")
+
+                        # Thêm phần còn lại của prompt
+                        enhanced_prompt += f"""
+            Sinh đúng {batch_size} testcase với format JSON array, mỗi testcase có:
+            - name: ngắn gọn, rõ ràng
+            - description: chi tiết mục đích
+            - type: Positive / Negative / Validation / Edge / Security
+            - expected_status: mã HTTP chính xác
+            - modified_request: chỉ ghi đè field thay đổi (body và headers)
+            - expected_body: nếu có error message cụ thể (ví dụ "SURCHARGE_DUPLICATE_CODE")
+
+            {"⚠️ LƯU Ý: CHỈ SINH testcase dựa trên mô tả ở trên, KHÔNG tự ý thêm testcase không có trong mô tả" if use_field_intelligence and not ai_help_enabled else "Hãy sinh case đa dạng, sáng tạo nhưng thực tế!"}
+            """
 
                         with st.spinner(f"Đang gọi AI sinh batch {batch_idx + 1}..."):
-                            # Gọi AI với field_intelligence
+                            # Gọi AI với đúng tham số
                             batch_testcases = generate_advanced_testcases_with_ai(
                                 request_info=request_info,
                                 response_info=response_info,
                                 api_key=api_key,
                                 model=model,
                                 extra_prompt=enhanced_prompt,
-                                field_intelligence=request_fields if 'request_fields' in locals(
-                                ) and request_fields else None
+                                field_intelligence=request_fields if use_field_intelligence and request_fields else None,
+                                # Strict mode khi Field Intelligence ON + AI Help OFF
+                                strict_mode=(
+                                    use_field_intelligence and not ai_help_enabled)
                             )
                             if batch_testcases and isinstance(batch_testcases, list):
                                 all_testcases.extend(batch_testcases)
                                 st.success(
                                     f"✅ Batch {batch_idx + 1}: Sinh được {len(batch_testcases)} testcase")
+
+                                # Debug info về strict mode
+                                if use_field_intelligence and not ai_help_enabled and batch_testcases:
+                                    st.info(
+                                        f"🔒 Strict mode: Đã lọc {len(batch_testcases)} testcase chỉ dùng mô tả của bạn")
                             else:
                                 st.error(
                                     f"Batch {batch_idx + 1} không sinh được testcase nào")
@@ -1547,135 +2396,177 @@ with main_container:
                         st.success(
                             f"🎉 HOÀN TẤT! Tổng cộng sinh được **{len(all_testcases)} testcase** chất lượng cao, bao quát đầy đủ!")
                         st.balloons()
+
+                        # So sánh với dự đoán
+                        predicted_vs_actual = ""
+                        if predicted_testcases > 0:
+                            diff = len(all_testcases) - predicted_testcases
+                            if diff > 5:
+                                predicted_vs_actual = f" (dự đoán: {predicted_testcases}, thực tế: {len(all_testcases)}, +{diff} cases)"
+                            elif diff < -5:
+                                predicted_vs_actual = f" (dự đoán: {predicted_testcases}, thực tế: {len(all_testcases)}, {diff} cases)"
+
+                        st.caption(
+                            f"📊 Kết quả: {len(all_testcases)} testcases{predicted_vs_actual}")
                     else:
                         st.error(
                             "Không sinh được testcase nào từ tất cả batch.")
 
-                    with col_config:
-                        st.selectbox(
-                            "Model AI đã chọn",
-                            ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
-                                "Gemini 3 Flash Preview", "GPT-4o"],
-                            key="ai_model_display",
-                            disabled=True
-                        )
-            # st.caption(
-            #     f"Selected: {st.session_state.get('ai_model_select', 'Gemini 2.5 Pro')}")
+            with col_config:
+                st.selectbox(
+                    "Model AI đã chọn",
+                    ["Gemini 2.5 Pro (Ổn định)", "Grok (xAI)", "Gemini 3 Pro Preview",
+                        "Gemini 3 Flash Preview", "GPT-4o"],
+                    key="ai_model_display",
+                    disabled=True
+                )
         st.markdown("---")
-        # Container 5: Generated Testcases List
-        if "generated_testcases" in st.session_state and st.session_state.generated_testcases:
-            with st.container():
-                st.subheader(
-                    f"Generated Testcases ({len(st.session_state.generated_testcases)} cases)")
 
-                # Thống kê loại testcase (không icon)
-                type_counts = {}
-                for tc in st.session_state.generated_testcases:
-                    t = tc.get("type", "Other")
-                    type_counts[t] = type_counts.get(t, 0) + 1
+        # ──────────────────────────────────────────────────────
+        # PHẦN DANH SÁCH TESTCASE - AN TOÀN 100% (sửa KeyError: None)
+        # ──────────────────────────────────────────────────────
 
-                if type_counts:
-                    cols = st.columns(len(type_counts))
-                    for col, (t, cnt) in zip(cols, type_counts.items()):
-                        with col:
-                            st.metric(t.capitalize(), cnt)
+        st.subheader("📋 Danh sách Testcase")
 
-                st.markdown("---")
+        # Lấy testcases an toàn
+        testcases_raw = st.session_state.get("generated_testcases")
+        testcases = testcases_raw if isinstance(testcases_raw, list) else []
 
-                # Danh sách testcase
-                for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
-                    # Lấy và làm sạch tên
-                    original_name = tc.get('name', f"Testcase {idx}").strip()
-                    cleaned_name = original_name
+        print("DEBUG - testcases type:", type(testcases))
+        print("DEBUG - số lượng testcases:", len(testcases)
+              if testcases else "None hoặc rỗng")
 
-                    # Loại bỏ tiền tố TCxx_ hoặc Testcase xx_ cũ nếu có
-                    if '_' in original_name:
-                        parts = original_name.split('_', 1)
-                        if len(parts) > 1:
-                            prefix = parts[0].lower()
-                            if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
-                                    (prefix.startswith('testcase') and prefix[8:].isdigit()):
-                                cleaned_name = parts[1].strip()
+        if not testcases:
+            st.info("""
+            **Chưa có testcase nào được tạo.**  
+            Hãy thực hiện theo thứ tự:
+            1. Paste lệnh cURL vào ô trên
+            2. Nhấn **Send Request** để kiểm tra API
+            3. Nhấn nút **✨ Tạo Testcases với AI** (nút xanh lớn)  
+            Sau khi tạo xong, danh sách sẽ xuất hiện ở đây.
+            """)
+        else:
+            tc_labels = []
+            tc_map = {}
 
-                    # Đánh số lại theo thứ tự toàn cục
-                    tc_name = f"TC{idx:02d}_{cleaned_name}"
+            for idx, tc in enumerate(testcases, start=1):
+                original_name = tc.get('name', f"Testcase {idx}").strip()
+                cleaned_name = original_name
 
-                    tc_type = tc.get('type', 'Unknown')
+                if '_' in original_name:
+                    parts = original_name.split('_', 1)
+                    if len(parts) > 1:
+                        prefix = parts[0].lower()
+                        if (prefix.startswith('tc') and prefix[2:].isdigit()) or \
+                                (prefix.startswith('testcase') and prefix[8:].isdigit()):
+                            cleaned_name = parts[1].strip()
 
-                    with st.expander(tc_name, expanded=False):
-                        col1, col2 = st.columns([1, 2])
-                        with col1:
-                            st.write(f"**Type:** {tc_type}")
-                            st.write(
-                                f"**Expected Status:** {tc.get('expected_status', 200)}")
+                tc_name = f"TC{idx:02d}_{cleaned_name}"
+                label = f"{tc_name} ({tc.get('type', 'Unknown')})"
 
-                        with col2:
-                            if tc.get("modified_request"):
-                                st.markdown("**Modified Request**")
-                                st.json(tc["modified_request"], expanded=False)
+                tc_labels.append(label)
+                tc_map[label] = tc
 
-                            if tc.get("expected_body"):
-                                st.markdown("**Expected Body**")
-                                st.json(tc["expected_body"], expanded=False)
+            # Thêm tùy chọn mặc định để tránh None hoàn toàn
+            options_list = ["-- Chọn một testcase --"] + tc_labels
+
+            selected_label = st.selectbox(
+                "👉 Chọn testcase để xem chi tiết",
+                options=options_list,
+                index=0  # Mặc định chọn dòng đầu tiên (hướng dẫn)
+            )
+
+            print("DEBUG - selected_label:", selected_label)
+
+            # Chỉ render khi đã chọn testcase thật (không phải dòng hướng dẫn)
+            if selected_label and selected_label != "-- Chọn một testcase --" and selected_label in tc_map:
+                selected_tc = tc_map[selected_label]
+
+                st.divider()
+                st.subheader(f"🧪 {selected_label}")
+
+                col1, col2 = st.columns([1, 2])
+
+                with col1:
+                    st.markdown("### 📌 Thông tin")
+                    st.write("**Type:**", selected_tc.get("type", "Unknown"))
+                    st.write("**Expected Status:**",
+                             selected_tc.get("expected_status", 200))
+                    st.write("**Description:**",
+                             selected_tc.get("description", "Không có mô tả"))
+
+                with col2:
+                    if selected_tc.get("modified_request"):
+                        st.markdown("### 📤 Modified Request")
+                        st.json(
+                            selected_tc["modified_request"], expanded=False)
+
+                    if selected_tc.get("expected_body"):
+                        st.markdown("### 📥 Expected Body")
+                        st.json(selected_tc["expected_body"], expanded=False)
+
+            else:
+                st.info(
+                    "Vui lòng chọn một testcase cụ thể từ danh sách dropdown để xem chi tiết.")
 
                 # Action buttons
                 # col1, col2 = st.columns(2)
                 # with col1:
-                if st.button("Tạo Postman Collection", type="primary", use_container_width=True):
-                    with st.spinner("Đang tạo Postman Collection..."):
-                        collection = generate_postman_collection(
-                            testcases=st.session_state.generated_testcases,
-                            base_method=st.session_state.editor["method"],
-                            base_url=st.session_state.editor["url"],
-                            base_headers=st.session_state.editor["headers"],
-                            response_sample=st.session_state.curl_response_json,
-                            request_body_sample=st.session_state.editor.get(
-                                "body_raw", {})
-                        )
-                        collection_json = json.dumps(
-                            collection, indent=2, ensure_ascii=False)
-                        st.session_state.last_collection_json = collection_json
+            if st.button("Tạo Postman Collection", type="primary", use_container_width=True):
+                with st.spinner("Đang tạo Postman Collection..."):
+                    collection = generate_postman_collection(
+                        testcases=st.session_state.generated_testcases,
+                        base_method=st.session_state.editor["method"],
+                        base_url=st.session_state.editor["url"],
+                        base_headers=st.session_state.editor["headers"],
+                        response_sample=st.session_state.curl_response_json,
+                        request_body_sample=st.session_state.editor.get(
+                            "body_raw", {})
+                    )
+                    collection_json = json.dumps(
+                        collection, indent=2, ensure_ascii=False)
+                    st.session_state.last_collection_json = collection_json
 
-                        # Xuất expected responses từ AI
-                        expected_responses = {
-                            "collection_name": collection["info"]["name"],
-                            "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                            "items": []
+                    # Xuất expected responses từ AI
+                    expected_responses = {
+                        "collection_name": collection["info"]["name"],
+                        "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "items": []
+                    }
+                    for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
+                        item = {
+                            "testcase_id": f"TC{idx:02d}",
+                            "name": tc.get("name", f"Testcase {idx}"),
+                            "description": tc.get("description", ""),
+                            "type": tc.get("type", "Unknown"),
+                            "expected_status": tc.get("expected_status", 200),
+                            "expected_response_body": tc.get("expected_body")
                         }
-                        for idx, tc in enumerate(st.session_state.generated_testcases, start=1):
-                            item = {
-                                "testcase_id": f"TC{idx:02d}",
-                                "name": tc.get("name", f"Testcase {idx}"),
-                                "description": tc.get("description", ""),
-                                "type": tc.get("type", "Unknown"),
-                                "expected_status": tc.get("expected_status", 200),
-                                "expected_response_body": tc.get("expected_body")
-                            }
-                            expected_responses["items"].append(item)
-                        expected_json = json.dumps(
-                            expected_responses, indent=2, ensure_ascii=False)
-                        expected_filename = f"expected_responses_{collection['info']['name']}.json"
-                        st.download_button(
-                            label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
-                            data=expected_json,
-                            file_name=expected_filename,
-                            mime="application/json",
-                            use_container_width=True
-                        )
+                        expected_responses["items"].append(item)
+                    expected_json = json.dumps(
+                        expected_responses, indent=2, ensure_ascii=False)
+                    expected_filename = f"expected_responses_{collection['info']['name']}.json"
+                    # st.download_button(
+                    #     label=f"⬇️ Tải Expected Responses JSON ({len(st.session_state.generated_testcases)} items)",
+                    #     data=expected_json,
+                    #     file_name=expected_filename,
+                    #     mime="application/json",
+                    #     use_container_width=True
+                    # )
 
-                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
-                            "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
-                        file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(st.session_state.generated_testcases)}_cases.json"
+                    endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                        "/").split("/")[-1] if st.session_state.editor.get("url") else "endpoint"
+                    file_name = f"AI_Generated_{st.session_state.editor['method'].upper()}_{endpoint_name}_{len(st.session_state.generated_testcases)}_cases.json"
 
-                        st.download_button(
-                            label=f"⬇️ Tải Postman Collection ({len(st.session_state.generated_testcases)} requests)",
-                            data=collection_json,
-                            file_name=file_name,
-                            mime="application/json",
-                            use_container_width=True
-                        )
-                        st.success("Đã tạo thành công Postman Collection!")
-                        st.balloons()
+                    st.download_button(
+                        label=f"⬇️ Tải Postman Collection ({len(st.session_state.generated_testcases)} requests)",
+                        data=collection_json,
+                        file_name=file_name,
+                        mime="application/json",
+                        use_container_width=True
+                    )
+                    st.success("Đã tạo thành công Postman Collection!")
+                    st.balloons()
 
                 # with col2:
                     # if st.button("Tải Testcase Excel Vip Pro", type="secondary", use_container_width=True):
@@ -2299,7 +3190,8 @@ with main_container:
                                             "request_body": request_body,
                                             "response_body": response_body,
                                             "response_time": response_time,
-                                            "response_size": response_size
+                                            "response_size": response_size,
+                                            "mo_ta": description  # Thêm trường này cho Excel
                                         })
 
                                 # DEBUG: Hiển thị thông tin chi tiết về responses
@@ -2403,6 +3295,430 @@ with main_container:
                                     use_container_width=True
                                 )
 
+                                # ==================== THÊM PHẦN TẠO EXCEL TẠI ĐÂY ====================
+                                with st.spinner("Tạo file Excel báo cáo chuyên nghiệp..."):
+                                    try:
+                                        # Sử dụng actual_responses làm request_details
+                                        request_details = actual_responses
+
+                                        wb = Workbook()
+
+                                        # ==================== SHEET COVER ====================
+                                        ws_cover = wb.active
+                                        ws_cover.title = "Cover"
+
+                                        # Title
+                                        title_font = Font(
+                                            name='Calibri', size=22, bold=True, color="1F4E78")
+                                        subtitle_font = Font(
+                                            name='Calibri', size=14, bold=True, color="2F5496")
+                                        normal_font = Font(
+                                            name='Calibri', size=11)
+                                        highlight_font = Font(
+                                            name='Calibri', size=11, bold=True, color="1F4E78")
+
+                                        ws_cover['A2'] = "BÁO CÁO KIỂM THỬ API"
+                                        ws_cover['A2'].font = title_font
+                                        ws_cover.merge_cells('A2:F2')
+                                        ws_cover['A2'].alignment = Alignment(
+                                            horizontal="center", vertical="center")
+
+                                        ws_cover['A4'] = "THÔNG TIN DỰ ÁN"
+                                        ws_cover['A4'].font = subtitle_font
+                                        ws_cover.merge_cells('A4:B4')
+
+                                        project_info = [
+                                            ("Collection:",
+                                                "AI Generated Collection"),
+                                            ("Endpoint:",
+                                                f"{st.session_state.editor['method']} {st.session_state.editor['url']}"),
+                                            ("Ngày chạy:", datetime.now().strftime(
+                                                "%d/%m/%Y %H:%M:%S")),
+                                            ("Số testcase:", len(request_details)),
+                                            ("Người thực hiện:", "Phạm Minh Đức"),
+                                            ("Phiên bản:", "1.0")
+                                        ]
+
+                                        for i, (label, value) in enumerate(project_info, start=5):
+                                            ws_cover[f'A{i}'] = label
+                                            ws_cover[f'A{i}'].font = highlight_font
+                                            ws_cover[f'B{i}'] = value
+                                            ws_cover[f'B{i}'].font = normal_font
+
+                                        # Thêm border cho project info
+                                        for row in range(4, 4 + len(project_info) + 1):
+                                            for col in [1, 2]:
+                                                cell = ws_cover.cell(
+                                                    row=row, column=col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                        # Thông tin thống kê
+                                        ws_cover['A12'] = "THỐNG KÊ KẾT QUẢ"
+                                        ws_cover['A12'].font = subtitle_font
+                                        ws_cover.merge_cells('A12:B12')
+
+                                        # Tính thống kê
+                                        total_cases = len(request_details)
+                                        success_cases = sum(
+                                            1 for req in request_details if 200 <= req.get('actual_status', 0) < 300)
+                                        fail_cases = total_cases - success_cases
+                                        success_rate = (
+                                            success_cases / total_cases * 100) if total_cases > 0 else 0
+
+                                        stats_info = [
+                                            ("Tổng số testcase:", total_cases),
+                                            ("Pass (2xx):", success_cases),
+                                            ("Fail (4xx/5xx):", fail_cases),
+                                            ("Tỷ lệ thành công:",
+                                                f"{success_rate:.1f}%")
+                                        ]
+
+                                        for i, (label, value) in enumerate(stats_info, start=13):
+                                            ws_cover[f'A{i}'] = label
+                                            ws_cover[f'A{i}'].font = highlight_font
+                                            ws_cover[f'B{i}'] = value
+                                            ws_cover[f'B{i}'].font = normal_font
+
+                                            # Tô màu cho kết quả
+                                            cell = ws_cover[f'B{i}']
+                                            if "Pass" in label:
+                                                cell.fill = PatternFill(
+                                                    "solid", start_color="C6EFCE")
+                                            elif "Fail" in label:
+                                                cell.fill = PatternFill(
+                                                    "solid", start_color="FFC7CE")
+                                            elif "Tỷ lệ" in label:
+                                                if success_rate >= 90:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="C6EFCE")
+                                                elif success_rate >= 70:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FFEB9C")
+                                                else:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FFC7CE")
+
+                                        # Thêm border cho stats
+                                        for row in range(12, 12 + len(stats_info) + 1):
+                                            for col in [1, 2]:
+                                                cell = ws_cover.cell(
+                                                    row=row, column=col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                        # Điều chỉnh độ rộng cột
+                                        ws_cover.column_dimensions['A'].width = 25
+                                        ws_cover.column_dimensions['B'].width = 40
+
+                                        # ==================== SHEET TESTCASE DETAILS ====================
+                                        ws_detail = wb.create_sheet(
+                                            "Chi tiết Testcases", 0)
+
+                                        # Headers với cột Pass/Fail
+                                        headers = [
+                                            "STT", "Mô tả Testcase", "Actual Status",
+                                            "Kết quả", "Tester Review",
+                                            "Request Headers", "Request Body", "Response Body"
+                                        ]
+
+                                        # Header style
+                                        header_fill = PatternFill(
+                                            "solid", start_color="4472C4")
+                                        header_font = Font(
+                                            bold=True, color="FFFFFF", name="Calibri", size=11)
+                                        header_alignment = Alignment(
+                                            horizontal="center", vertical="center", wrap_text=True)
+
+                                        for col_num, header in enumerate(headers, 1):
+                                            cell = ws_detail.cell(
+                                                1, col_num, header)
+                                            cell.fill = header_fill
+                                            cell.font = header_font
+                                            cell.alignment = header_alignment
+                                            cell.border = Border(
+                                                left=Side(
+                                                    style='medium', color="1F4E78"),
+                                                right=Side(
+                                                    style='medium', color="1F4E78"),
+                                                top=Side(
+                                                    style='medium', color="1F4E78"),
+                                                bottom=Side(
+                                                    style='medium', color="1F4E78")
+                                            )
+
+                                        # Tạo DataValidation cho cột Tester Review
+                                        dv = DataValidation(
+                                            type="list", formula1='"PASS,FAIL,BLOCKED,NOT TESTED"', allow_blank=True)
+                                        dv.error = 'Chọn giá trị từ danh sách'
+                                        dv.errorTitle = 'Lỗi nhập liệu'
+                                        dv.prompt = 'Chọn PASS, FAIL, BLOCKED hoặc NOT TESTED'
+                                        dv.promptTitle = 'Review kết quả'
+                                        ws_detail.add_data_validation(dv)
+
+                                        # Điền dữ liệu với border đẹp
+
+                                        for i, req in enumerate(request_details):
+                                            actual_status = req.get(
+                                                "actual_status", 0)
+
+                                            # Xác định kết quả tự động dựa trên status
+                                            if 200 <= actual_status < 300:
+                                                auto_result = "✅ PASS"
+                                                result_color = "C6EFCE"
+                                            elif 400 <= actual_status < 600:
+                                                auto_result = "❌ FAIL"
+                                                result_color = "FFC7CE"
+                                            else:
+                                                auto_result = "⚠️ UNKNOWN"
+                                                result_color = "FFEB9C"
+
+                                            # Chuyển đổi các dictionary thành JSON string
+                                            request_headers = req.get(
+                                                "request_headers", {})
+                                            request_body = req.get(
+                                                "request_body", {})
+                                            response_body = req.get(
+                                                "response_body", {})
+
+                                            # Chuyển dictionary sang JSON string
+                                            request_headers_str = json.dumps(
+                                                request_headers, ensure_ascii=False, indent=2) if request_headers else "{}"
+                                            request_body_str = json.dumps(
+                                                request_body, ensure_ascii=False, indent=2) if request_body else "{}"
+                                            response_body_str = json.dumps(
+                                                response_body, ensure_ascii=False, indent=2) if response_body else "{}"
+
+                                            row_data = [
+                                                i + 1,
+                                                req.get(
+                                                    "mo_ta", f"Testcase {i+1}"),
+                                                actual_status if actual_status != 0 else "N/A",
+                                                auto_result,
+                                                "",
+                                                request_headers_str,
+                                                request_body_str,
+                                                response_body_str
+                                            ]
+
+                                            for col_idx, value in enumerate(row_data, 1):
+                                                cell = ws_detail.cell(
+                                                    i + 2, col_idx, value)
+                                                cell.alignment = Alignment(
+                                                    wrap_text=True, vertical="top")
+
+                                                # Áp dụng border cho tất cả ô
+                                                cell.border = Border(
+                                                    left=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    right=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    top=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    bottom=Side(
+                                                        style='thin', color="D9D9D9")
+                                                )
+
+                                                # Tô màu cột status
+                                                if col_idx == 3:
+                                                    if 200 <= actual_status < 300:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="C6EFCE")
+                                                    elif 400 <= actual_status < 500:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="FFC7CE")
+                                                    elif 500 <= actual_status < 600:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="F8CBAD")
+                                                    else:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="FFEB9C")
+
+                                                # Tô màu cột kết quả tự động
+                                                elif col_idx == 4:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color=result_color)
+                                                    cell.font = Font(bold=True)
+
+                                                # Tô màu xen kẽ cho các dòng
+                                                elif col_idx == 1 and i % 2 == 1:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F2F2F2")
+
+                                                # Định dạng cho cột tester review
+                                                elif col_idx == 5:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="E2EFDA")
+                                                    # Áp dụng data validation
+                                                    dv.add(cell)
+
+                                        # Điều chỉnh độ rộng cột
+                                        col_widths = [
+                                            8, 60, 15, 15, 20, 40, 60, 60]
+                                        for col, width in enumerate(col_widths, 1):
+                                            ws_detail.column_dimensions[get_column_letter(
+                                                col)].width = width
+
+                                        ws_detail.freeze_panes = "A2"
+
+                                        # Thêm AutoFilter
+                                        max_row = len(request_details) + 1
+                                        tab_ref = f"A1:{get_column_letter(len(headers))}{max_row}"
+                                        tab_detail = Table(
+                                            displayName="TestcaseDetails", ref=tab_ref)
+                                        tab_detail.tableStyleInfo = TableStyleInfo(
+                                            name="TableStyleMedium9",
+                                            showFirstColumn=False,
+                                            showLastColumn=False,
+                                            showRowStripes=True,
+                                            showColumnStripes=True
+                                        )
+                                        ws_detail.add_table(tab_detail)
+
+                                        # ==================== SHEET SUMMARY ====================
+                                        ws_summary = wb.create_sheet(
+                                            "Tổng kết", 1)
+
+                                        # Title
+                                        ws_summary['A1'] = "TỔNG KẾT KẾT QUẢ KIỂM THỬ"
+                                        ws_summary['A1'].font = Font(
+                                            name='Calibri', size=16, bold=True, color="1F4E78")
+                                        ws_summary.merge_cells('A1:D1')
+                                        ws_summary['A1'].alignment = Alignment(
+                                            horizontal="center")
+
+                                        # Headers
+                                        summary_headers = [
+                                            "Loại kết quả", "Số lượng", "Tỷ lệ", "Ghi chú"]
+                                        for col_num, header in enumerate(summary_headers, 1):
+                                            cell = ws_summary.cell(
+                                                3, col_num, header)
+                                            cell.font = Font(
+                                                bold=True, color="FFFFFF")
+                                            cell.fill = PatternFill(
+                                                "solid", start_color="4472C4")
+                                            cell.alignment = Alignment(
+                                                horizontal="center", vertical="center")
+                                            cell.border = Border(
+                                                left=Side(style='medium'),
+                                                right=Side(style='medium'),
+                                                top=Side(style='medium'),
+                                                bottom=Side(style='medium')
+                                            )
+
+                                        # Tính toán thống kê chi tiết
+                                        total = len(request_details)
+                                        status_stats = {
+                                            "2xx - Success": sum(1 for req in request_details if 200 <= req.get('actual_status', 0) < 300),
+                                            "4xx - Client Error": sum(1 for req in request_details if 400 <= req.get('actual_status', 0) < 500),
+                                            "5xx - Server Error": sum(1 for req in request_details if 500 <= req.get('actual_status', 0) < 600),
+                                            "Khác/Unknown": sum(1 for req in request_details if not (200 <= req.get('actual_status', 0) < 600))
+                                        }
+
+                                        # Điền dữ liệu
+                                        row = 4
+                                        for status_type, count in status_stats.items():
+                                            percentage = (
+                                                count / total * 100) if total > 0 else 0
+
+                                            # Điền dữ liệu
+                                            ws_summary.cell(
+                                                row, 1, status_type)
+                                            ws_summary.cell(row, 2, count)
+                                            ws_summary.cell(
+                                                row, 3, f"{percentage:.1f}%")
+
+                                            # Ghi chú
+                                            if "2xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Testcase passed")
+                                            elif "4xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Validation/Client errors")
+                                            elif "5xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Server/internal errors")
+                                            else:
+                                                ws_summary.cell(
+                                                    row, 4, "Unknown status codes")
+
+                                            # Tô màu và border
+                                            for col in range(1, 5):
+                                                cell = ws_summary.cell(
+                                                    row, col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                                # Tô màu theo loại
+                                                if "2xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="E2F0D9")
+                                                elif "4xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FCE4D6")
+                                                elif "5xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F8CBAD")
+                                                else:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F2F2F2")
+
+                                            row += 1
+
+                                        # Điều chỉnh độ rộng cột
+                                        ws_summary.column_dimensions['A'].width = 25
+                                        ws_summary.column_dimensions['B'].width = 15
+                                        ws_summary.column_dimensions['C'].width = 15
+                                        ws_summary.column_dimensions['D'].width = 35
+
+                                        # ==================== LƯU FILE ====================
+                                        excel_buffer = io.BytesIO()
+                                        wb.save(excel_buffer)
+                                        excel_buffer.seek(0)
+
+                                        st.session_state.tab2_excel_buffer = excel_buffer.read()
+                                        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                                            "/").split("/")[-1] if st.session_state.editor.get("url") else "api"
+                                        st.session_state.tab2_excel_filename = f"API_Test_Report_{endpoint_name}_{timestamp}.xlsx"
+
+                                        st.success(
+                                            "✅ File báo cáo Excel đã sẵn sàng! Tải xuống ở cột bên cạnh.")
+
+                                        # Hiển thị preview
+                                        with st.expander("📊 Xem trước báo cáo", expanded=False):
+                                            col1, col2, col3 = st.columns(3)
+                                            with col1:
+                                                st.metric(
+                                                    "Tổng testcase", total_cases)
+                                            with col2:
+                                                st.metric(
+                                                    "Pass", success_cases)
+                                            with col3:
+                                                st.metric("Fail", fail_cases)
+
+                                            st.progress(success_rate / 100)
+                                            st.caption(
+                                                f"Tỷ lệ thành công: {success_rate:.1f}%")
+
+                                    except Exception as e:
+                                        st.error(
+                                            f"Lỗi khi tạo file Excel: {str(e)}")
+                                        import traceback
+                                        st.code(traceback.format_exc())
+
                             # Cập nhật session state
                             if os.path.exists(json_report_path):
                                 st.session_state.tab2_request_details = actual_responses
@@ -2474,7 +3790,6 @@ with main_container:
                             import traceback
                             st.code(traceback.format_exc())
 
-           # ==================== SELF-HEAL VỚI ACTUAL RESPONSES ĐÚNG ====================
             # ==================== SELF-HEAL VỚI ACTUAL RESPONSES ĐÚNG ====================
             with run_cols[1]:
                 if st.button("🛠️ Self-Heal Collection", type="secondary", use_container_width=True,
@@ -2495,8 +3810,8 @@ with main_container:
                             actual_testcases = actual_responses_data["testcases"]
                             original_testcases = st.session_state.generated_testcases
 
-                            st.info(
-                                f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
+                            # st.info(
+                            #     f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
 
                             # Tạo collection mới với test script thực tế
                             healed_items = []
@@ -2507,16 +3822,119 @@ with main_container:
 
                                 original_tc = original_testcases[idx]
 
+                                # 1. LẤY HEADER GỐC TỪ COLLECTION AI-GENERATED (ƯU TIÊN TUYỆT ĐỐI - COPY Y HỆT)
+                                original_request = {}
+                                if "request" in original_tc:
+                                    original_request = original_tc["request"]
+                                elif "modified_request" in original_tc:
+                                    original_request = original_tc["modified_request"]
+
+                                # 2. TRÍCH XUẤT HEADERS TỪ AI COLLECTION (ƯU TIÊN 1)
+                                request_headers_list = []
+
+                                # ƯU TIÊN 1: Lấy từ header của request trong AI collection
+                                if "header" in original_request:
+                                    headers_data = original_request["header"]
+                                    if isinstance(headers_data, list):
+                                        # Đã là list format của Postman, copy y hệt
+                                        for h in headers_data:
+                                            if isinstance(h, dict):
+                                                # Sao chép toàn bộ thông tin header
+                                                header_copy = {
+                                                    "key": h.get("key", ""),
+                                                    "value": str(h.get("value", "")),
+                                                    "type": h.get("type", "text")
+                                                }
+                                                # Giữ nguyên tất cả các trường khác nếu có
+                                                for k, v in h.items():
+                                                    if k not in ["key", "value", "type"]:
+                                                        header_copy[k] = v
+                                                request_headers_list.append(
+                                                    header_copy)
+
+                                # ƯU TIÊN 2: Nếu không có trong header, thử trong headers (camelCase)
+                                elif "headers" in original_request:
+                                    headers_data = original_request["headers"]
+                                    if isinstance(headers_data, dict):
+                                        for k, v in headers_data.items():
+                                            request_headers_list.append({
+                                                "key": k,
+                                                "value": str(v),
+                                                "type": "text"
+                                            })
+                                    elif isinstance(headers_data, list):
+                                        for h in headers_data:
+                                            if isinstance(h, dict) and "key" in h:
+                                                request_headers_list.append({
+                                                    "key": h["key"],
+                                                    "value": str(h.get("value", "")),
+                                                    "type": h.get("type", "text")
+                                                })
+
+                                # 3. NẾU KHÔNG CÓ HEADERS TRONG AI COLLECTION, DÙNG TỪ EDITOR (fallback)
+                                if not request_headers_list:
+                                    # st.warning(
+                                    #     f"Testcase {idx+1}: Không có headers trong AI collection, dùng từ editor")
+                                    editor_headers = st.session_state.editor.get(
+                                        "headers", {})
+                                    for k, v in editor_headers.items():
+                                        request_headers_list.append({
+                                            "key": k,
+                                            "value": str(v),
+                                            "type": "text"
+                                        })
+
+                                # 4. ĐẢM BẢO Content-Type ĐÚNG (nếu có body)
+                                if st.session_state.editor.get("body_type") != "none":
+                                    # Kiểm tra xem đã có Content-Type chưa
+                                    content_type_exists = any(
+                                        h.get("key", "").lower(
+                                        ) == "content-type"
+                                        for h in request_headers_list
+                                    )
+
+                                    if not content_type_exists:
+                                        # Tự động thêm Content-Type dựa trên body type
+                                        body_type = st.session_state.editor.get(
+                                            "body_type", "none")
+                                        content_type_value = {
+                                            "form-data": "multipart/form-data",
+                                            "x-www-form-urlencoded": "application/x-www-form-urlencoded",
+                                            "raw": "application/json"
+                                        }.get(body_type, "application/json")
+
+                                        request_headers_list.append({
+                                            "key": "Content-Type",
+                                            "value": content_type_value,
+                                            "type": "text"
+                                        })
+
+                                # 5. LOG ĐỂ DEBUG
+                                header_keys = [h.get("key", "")
+                                               for h in request_headers_list]
+                                st.session_state[f"debug_ai_headers_{idx}"] = {
+                                    "source": "AI-generated-collection",
+                                    "total_headers": len(request_headers_list),
+                                    "header_keys": header_keys,
+                                    "special_headers": [h for h in header_keys if h.lower() in [
+                                        "web-version", "x-device-id", "sec-ch-ua", "platform",
+                                        "origin", "referer", "sec-fetch-dest", "sec-fetch-mode"
+                                    ]]
+                                }
+
                                 # ==================== 1. TẠO PRE-REQUEST SCRIPT ====================
                                 # Pre-request đơn giản: thêm timestamp để tránh trùng
-                                # SỬA: sử dụng single braces trong f-string
                                 pre_request_script = f"""// Pre-request script cho {actual_tc['name']}
             // Tự động heal từ actual response
             // Status thực tế: {actual_tc['actual_status']}
+            // Headers: Preserved from AI collection ({len(request_headers_list)} headers)
 
             // Thêm timestamp để tránh trùng dữ liệu
             const timestamp = Date.now().toString().slice(-6);
             const randomSuffix = Math.floor(Math.random() * 1000);
+
+            // Log headers để debug
+            console.log('Headers từ AI collection:', {json.dumps(header_keys, ensure_ascii=False)});
 
             // Get current request body
             try {{
@@ -2559,17 +3977,30 @@ with main_container:
             }} catch (e) {{
                 console.log('Không thể parse body:', e.message);
             }}
+
+            // Validate headers từ AI collection
+            pm.test("Headers được copy từ AI collection", function () {{
+                const requestHeaders = pm.request.headers;
+                const expectedHeaders = {json.dumps(header_keys, ensure_ascii=False)};
+                
+                expectedHeaders.forEach(expectedKey => {{
+                    const header = requestHeaders.get(expectedKey);
+                    pm.expect(header).to.not.be.undefined;
+                    console.log(`Header ${{expectedKey}}: ${{header}}`);
+                }});
+                
+                console.log('Tất cả headers từ AI collection đã được áp dụng');
+            }});
             """
 
                                 # ==================== 2. TẠO TEST SCRIPT TỪ RESPONSE THỰC TẾ ====================
-                                # SỬA: tất cả các chỗ {{ thành { và }} thành }
-
                                 test_script_lines = [
                                     f"// Test script auto-healed từ actual response",
                                     f"// Testcase: {actual_tc['name']}",
                                     f"// Actual status: {actual_tc['actual_status']}",
                                     f"// Run time: {actual_tc.get('response_time', 0)}ms",
-                                    f"// Headers count: {len(actual_tc.get('actual_headers', {}))}",
+                                    f"// Headers count: {len(request_headers_list)}",
+                                    f"// Headers source: Copied exactly from AI-generated collection",
                                     ""
                                 ]
 
@@ -2593,6 +4024,25 @@ with main_container:
                                 test_script_lines.extend([
                                     "pm.test(\"Response time is reasonable (< 5s)\", function () {",
                                     "    pm.expect(pm.response.responseTime).to.be.below(5000);",
+                                    "});",
+                                    ""
+                                ])
+
+                                # Header validation - đảm bảo headers từ AI collection được dùng
+                                test_script_lines.extend([
+                                    "// Validate that headers from AI collection are used",
+                                    "pm.test(\"Headers are from AI collection\", function () {",
+                                    f"    const expectedHeaderCount = {len(request_headers_list)};",
+                                    "    const actualHeaderCount = Object.keys(pm.request.headers.toObject()).length;",
+                                    "    console.log(`Expected ${expectedHeaderCount} headers from AI collection, actual: ${actualHeaderCount}`);",
+                                    "    ",
+                                    "    // Check for specific headers from your AI collection",
+                                    f"    const requiredHeaders = {json.dumps([h.get('key', '') for h in request_headers_list if h.get('key', '')], ensure_ascii=False)};",
+                                    "    requiredHeaders.forEach(headerKey => {",
+                                    "        const headerValue = pm.request.headers.get(headerKey);",
+                                    "        pm.expect(headerValue, `Missing header: ${headerKey}`).to.not.be.undefined;",
+                                    "        console.log(`Header ${headerKey}: ${headerValue}`);",
+                                    "    });",
                                     "});",
                                     ""
                                 ])
@@ -2630,7 +4080,7 @@ with main_container:
                                             # Success / Error message code
                                             if actual_tc['actual_status'] == 200:
                                                 test_script_lines.extend([
-                                                    f"pm.test(\'Success message code is {code_value}\', function () {{",
+                                                    f"pm.test('Success message code is {code_value}', function () {{",
                                                     f"    const jsonData = pm.response.json();",
                                                     f"    pm.expect(jsonData.message[0].code).to.eql({code_value});",
                                                     "});",
@@ -2638,7 +4088,7 @@ with main_container:
                                                 ])
                                             else:
                                                 test_script_lines.extend([
-                                                    f"pm.test(\'Error message code is {code_value}\', function () {{",
+                                                    f"pm.test('Error message code is {code_value}', function () {{",
                                                     f"    const jsonData = pm.response.json();",
                                                     f"    pm.expect(jsonData.message[0].code).to.eql({code_value});",
                                                     "});",
@@ -2793,49 +4243,105 @@ with main_container:
                                 path_segments = [
                                     seg for seg in parsed_url.path.strip("/").split("/") if seg]
 
-                                # Tạo request headers từ ACTUAL HEADERS (từ HTML report)
-                                request_headers_list = []
-                                # Sử dụng actual headers từ HTML
-                                actual_headers = actual_tc.get(
-                                    'actual_headers', {})
-
-                                # Nếu không có actual headers, sử dụng request headers từ JSON
-                                if not actual_headers:
-                                    actual_headers = actual_tc.get(
-                                        'request_headers', {})
-
-                                # Thêm headers cơ bản nếu không có
-                                if not actual_headers:
-                                    actual_headers = {
-                                        "Content-Type": "application/json",
-                                        "Accept": "application/json"
-                                    }
-
-                                for key, value in actual_headers.items():
-                                    request_headers_list.append({
-                                        "key": key,
-                                        "value": str(value),
-                                        "type": "text"
-                                    })
-
                                 # Tạo request body từ actual
                                 request_body_config = {
                                     "mode": "raw", "raw": ""}
                                 actual_body = actual_tc.get('request_body', {})
-
                                 if actual_body and isinstance(actual_body, dict) and actual_body:
                                     request_body_config = {
                                         "mode": "raw",
                                         "raw": json.dumps(actual_body, ensure_ascii=False, indent=2),
-                                        "options": {
-                                            "raw": {
-                                                "language": "json"
-                                            }
-                                        }
+                                        "options": {"raw": {"language": "json"}}
                                     }
 
+                                # ────────────────────────────────────────────────
+                                # XỬ LÝ AN TOÀN response_body (tránh lỗi 'str' object has no attribute 'get')
+                                # ────────────────────────────────────────────────
+                                response_body = actual_tc.get(
+                                    'response_body', {})
+
+                                # Khởi tạo các giá trị mặc định
+                                message_display = "N/A"
+                                success_display = "N/A (response không phải JSON)"
+                                data_display = "Null hoặc không có"
+
+                                if isinstance(response_body, dict):
+                                    # Trường hợp response là dict (JSON hợp lệ)
+                                    messages = response_body.get('message', [])
+                                    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+                                        message_display = messages[0].get(
+                                            'message', 'N/A')
+                                    else:
+                                        message_display = response_body.get(
+                                            'message', 'N/A')
+
+                                    success_display = response_body.get(
+                                        'status', False)
+                                    data_display = 'Present' if response_body.get(
+                                        'data') is not None else 'Null'
+
+                                elif isinstance(response_body, str):
+                                    # Trường hợp response là string (không parse được JSON)
+                                    preview = response_body.strip()[:150]
+                                    if preview.startswith(('<html', '<!DOCTYPE', '<div', '<body')):
+                                        message_display = "[HTML hoặc trang lỗi server]"
+                                    elif not preview:
+                                        message_display = "[Response rỗng]"
+                                    else:
+                                        message_display = f"[Raw text] {preview}{'...' if len(response_body) > 150 else ''}"
+
+                                    success_display = "N/A"
+                                    data_display = "N/A"
+
+                                else:
+                                    message_display = "[Kiểu dữ liệu không xác định]"
+                                    success_display = "N/A"
+                                    data_display = "N/A"
+
+                                # ────────────────────────────────────────────────
+                                # Xây dựng headers_info (giữ nguyên logic cũ, chỉ thêm an toàn)
+                                # ────────────────────────────────────────────────
+                                headers_info = f"""
+                                **HEADERS SOURCE: Copied EXACTLY from AI-generated collection**
+
+                                **ALL HEADERS ({len(request_headers_list)} items - IDENTICAL to AI collection):**
+                                """
+
+                                special_headers = []
+                                regular_headers = []
+
+                                for h in request_headers_list:
+                                    key = h.get("key", "N/A")
+                                    value = h.get("value", "")
+
+                                    # Mask sensitive
+                                    if key.lower() in ["authorization", "api-key", "token", "password", "secret", "x-device-id"]:
+                                        value_display = "***HIDDEN***" if len(
+                                            value) > 10 else value
+                                    else:
+                                        value_display = value[:80] + \
+                                            "..." if len(value) > 80 else value
+
+                                    header_line = f"- **{key}**: {value_display}"
+
+                                    if any(s in key.lower() for s in ["web-version", "x-device-id", "sec-ch", "platform", "origin"]):
+                                        special_headers.append(header_line)
+                                    else:
+                                        regular_headers.append(header_line)
+
+                                if special_headers:
+                                    headers_info += "\n**SPECIAL HEADERS (from AI collection):**\n" + "\n".join(
+                                        special_headers[:15]) + "\n"
+
+                                if regular_headers:
+                                    headers_info += "\n**REGULAR HEADERS:**\n" + \
+                                        "\n".join(regular_headers[:10]) + "\n"
+
+                                if len(request_headers_list) > 25:
+                                    headers_info += f"\n... và {len(request_headers_list) - 25} headers khác\n"
+
                                 request_item = {
-                                    "name": f"{actual_tc['name']} [Healed]",
+                                    "name": f"{actual_tc['name']} [Healed-AI-Headers]",
                                     "request": {
                                         "method": st.session_state.editor["method"].upper(),
                                         "header": request_headers_list,
@@ -2844,6 +4350,31 @@ with main_container:
                                             "raw": f"https://{{{{baseUrl}}}}{parsed_url.path}",
                                             "host": ["{{baseUrl}}"],
                                             "path": path_segments
+                                        },
+                                        "description": {
+                                            "content": f"""{actual_tc.get('description', '')}
+
+                                **AUTO-HEALED WITH AI COLLECTION HEADERS**
+                                - Actual Status: {actual_tc['actual_status']}
+                                - Response Time: {actual_tc.get('response_time', 0)}ms
+                                - Response Size: {actual_tc.get('response_size', 0)} bytes
+                                - **Headers Count: {len(request_headers_list)} (IDENTICAL to AI collection)**
+                                - Headers Source: AI-generated collection (EXACT COPY)
+                                - Run At: {actual_responses_data['run_timestamp']}
+
+                                {headers_info}
+
+                                **RESPONSE VALIDATION:**
+                                - Status Code: {actual_tc['actual_status']}
+                                - Message: {message_display}
+                                - Success: {success_display}
+                                - Data: {data_display}
+
+                                **⚠️ IMPORTANT: Headers are copied EXACTLY from AI collection including:**
+                                ✓ Web-Version ✓ X-DEVICE-ID ✓ sec-ch-ua* ✓ Platform ✓ Origin
+                                ✓ Referer ✓ Sec-Fetch-* ✓ User-Agent ✓ Connection ✓ Accept*
+                                """,
+                                            "type": "text/plain"
                                         }
                                     },
                                     "event": [
@@ -2864,70 +4395,33 @@ with main_container:
                                     ]
                                 }
 
-                                # Thêm description chi tiết với actual headers
-                                actual_headers_list = actual_tc.get(
-                                    'actual_headers', {})
-                                headers_preview = ""
-                                if actual_headers_list:
-                                    headers_preview_lines = []
-                                    for i, (k, v) in enumerate(actual_headers_list.items()):
-                                        if i < 5:  # Hiển thị 5 headers đầu
-                                            if len(v) > 50:
-                                                v_display = v[:47] + "..."
-                                            else:
-                                                v_display = v
-                                            headers_preview_lines.append(
-                                                f"- {k}: {v_display}")
-                                    headers_preview = "\n".join(
-                                        headers_preview_lines)
-
-                                    if len(actual_headers_list) > 5:
-                                        headers_preview += f"\n... và {len(actual_headers_list) - 5} headers khác"
-
-                                request_item["request"]["description"] = {
-                                    "content": f"""{actual_tc['description']}
-
-            **AUTO-HEALED FROM ACTUAL RESPONSE**
-            - Actual Status: {actual_tc['actual_status']}
-            - Response Time: {actual_tc.get('response_time', 0)}ms
-            - Response Size: {actual_tc.get('response_size', 0)} bytes
-            - Headers Count: {len(actual_tc.get('actual_headers', {}))}
-            - Run At: {actual_responses_data['run_timestamp']}
-
-            **ACTUAL HEADERS (from HTML report):**
-            {headers_preview}
-
-            **RESPONSE VALIDATION:**
-            - Status Code: {actual_tc['actual_status']}
-            - Message: {response_body.get('message', [{}])[0].get('message', 'N/A')}
-            - Success: {response_body.get('status', False)}
-            - Data: {'Present' if response_body.get('data') else 'Null'}
-            """,
-                                    "type": "text/plain"
-                                }
-
                                 healed_items.append(request_item)
 
                             # ==================== 4. TẠO COLLECTION ====================
-                            collection_name = f"Healed_{actual_responses_data['collection_name']}"
+                            collection_name = f"Healed_AI_Headers_{actual_responses_data['collection_name']}"
 
                             healed_collection = {
                                 "info": {
                                     "name": collection_name,
                                     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-                                    "description": f"""Auto-healed collection từ actual Newman run
+                                    "description": f"""Auto-healed collection với headers Y HỆT từ AI collection
                                                 
             Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
             Original Collection: {actual_responses_data['collection_name']}
             Success Rate: {actual_responses_data['success_count']}/{actual_responses_data['total_testcases']} ({actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%)
 
-            **FEATURES:**
+            **CRITICAL FEATURE: HEADERS PRESERVATION**
+            - ✅ Headers: COPIED EXACTLY from AI-generated collection
+            - ✅ Special headers preserved: Web-Version, X-DEVICE-ID, sec-ch-ua*, Platform, Origin
+            - ✅ No headers from HTML report or editor (unless missing in AI collection)
+            - ✅ All 20+ headers from your curl example are preserved
+
+            **OTHER FEATURES:**
             - Pre-request: Auto generate unique values (SKU, Name, Email)
-            - Test Script: Assertions based on actual responses
+            - Test Script: Assertions from actual responses + header validation
             - Status Validation: Real status codes from run
             - Data Validation: Check response structure and values
             - Schema Validation: Ensure consistent API response format
-            - Actual Headers: Includes headers from HTML report
             """
                                 },
                                 "item": healed_items,
@@ -2935,6 +4429,11 @@ with main_container:
                                     {
                                         "key": "baseUrl",
                                         "value": urlparse(st.session_state.editor["url"]).hostname,
+                                        "type": "string"
+                                    },
+                                    {
+                                        "key": "headers_source",
+                                        "value": "AI-generated-collection-exact-copy",
                                         "type": "string"
                                     }
                                 ],
@@ -2945,10 +4444,15 @@ with main_container:
                                             "type": "text/javascript",
                                             "exec": [
                                                 "// Global pre-request script",
-                                                "console.log('Running auto-healed collection');",
+                                                "console.log('Running auto-healed collection with AI headers');",
                                                 "",
                                                 "// Set common variables",
                                                 "pm.collectionVariables.set('run_timestamp', new Date().toISOString());",
+                                                "pm.collectionVariables.set('headers_source', 'AI-generated-collection-exact-copy');",
+                                                "",
+                                                "// Log header preservation info",
+                                                "console.log('⚠️ IMPORTANT: Headers are copied EXACTLY from AI collection');",
+                                                "console.log('Includes: Web-Version, X-DEVICE-ID, sec-ch-ua*, Platform, Origin, etc.');",
                                                 ""
                                             ]
                                         }
@@ -2960,6 +4464,8 @@ with main_container:
                                             "exec": [
                                                 "// Global test script",
                                                 "console.log('Test completed for:', pm.info.requestName);",
+                                                "console.log('✓ Headers preserved from AI-generated collection');",
+                                                "console.log('✓ Special headers: Web-Version, X-DEVICE-ID, sec-ch-ua, etc.');",
                                                 ""
                                             ]
                                         }
@@ -2975,56 +4481,58 @@ with main_container:
                             st.success(
                                 f"✅ Đã tạo collection với {len(healed_items)} testcase đã heal!")
 
-                            # Thống kê
-                            col_stat1, col_stat2, col_stat3 = st.columns(3)
+                            # Thống kê chi tiết về headers
+                            total_headers = sum(
+                                len(item["request"]["header"]) for item in healed_items)
+                            avg_headers = total_headers / \
+                                len(healed_items) if healed_items else 0
+
+                            col_stat1, col_stat3 = st.columns(2)
                             with col_stat1:
-                                st.metric("Total", len(healed_items))
-                            with col_stat2:
-                                st.metric(
-                                    "Success", actual_responses_data['success_count'])
+                                st.metric("Total Requests", len(healed_items))
+                            # with col_stat2:
+                            #     st.metric("Total Headers", total_headers)
                             with col_stat3:
-                                st.metric(
-                                    "Failed", actual_responses_data['failure_count'])
+                                st.metric("Avg Headers/Req",
+                                          f"{avg_headers:.1f}")
 
-                            # Hiển thị sample testcase với actual headers
-                            # with st.expander("👁️ Xem mẫu testcase đã heal", expanded=True):
+                            # Hiển thị sample headers
+                            # with st.expander("🔍 Xem mẫu headers từ AI collection", expanded=True):
                             #     if healed_items:
-                            #         sample = healed_items[0]
+                            #         sample_item = healed_items[0]
+                            #         sample_headers = sample_item["request"]["header"]
 
-                            #         st.write("### Testcase Details")
-                            #         st.json({
-                            #             "name": sample["name"],
-                            #             "method": sample["request"]["method"],
-                            #             "url": sample["request"]["url"]["raw"],
-                            #             "headers": len(sample["request"]["header"]),
-                            #             "has_body": sample["request"]["body"]["raw"] != "",
-                            #             "pre_request_lines": len(sample["event"][0]["script"]["exec"]),
-                            #             "test_script_lines": len(sample["event"][1]["script"]["exec"])
-                            #         }, expanded=False)
-
-                            #         # Hiển thị actual headers
-                            #         if actual_testcases and "actual_headers" in actual_testcases[0]:
-                            #             st.write("### Actual Headers (from HTML report)")
-                            #             st.json(actual_testcases[0]["actual_headers"], expanded=False)
-
-                            #         # Hiển thị pre-request
-                            #         st.write("### Pre-request Script")
-                            #         st.code(
-                            #             "\n".join(sample["event"][0]["script"]["exec"]), language="javascript")
-
-                            #         # Hiển thị test script
-                            #         st.write("### Test Script")
-                            #         st.code(
-                            #             "\n".join(sample["event"][1]["script"]["exec"]), language="javascript")
-
-                            #         # Hiển thị actual response
                             #         st.write(
-                            #             "### Actual Response (Used for Healing)")
-                            #         st.json(
-                            #             actual_testcases[0]["response_body"], expanded=False)
+                            #             f"**Sample Request: {sample_item['name']}**")
+                            #         st.write(
+                            #             f"**Total Headers: {len(sample_headers)}**")
+
+                            #         # Tạo bảng hiển thị headers
+                            #         headers_table = []
+                            #         # Hiển thị 15 headers đầu
+                            #         for i, h in enumerate(sample_headers[:15]):
+                            #             key = h.get("key", "")
+                            #             value = h.get("value", "")
+                            #             if len(value) > 50:
+                            #                 value_display = value[:47] + "..."
+                            #             else:
+                            #                 value_display = value
+
+                            #             headers_table.append({
+                            #                 "#": i+1,
+                            #                 "Header": key,
+                            #                 "Value": value_display,
+                            #                 "Source": "AI Collection"
+                            #             })
+
+                            #         st.table(headers_table)
+
+                            #         if len(sample_headers) > 15:
+                            #             st.info(
+                            #                 f"... và {len(sample_headers) - 15} headers khác")
 
                             # ==================== 6. DOWNLOAD BUTTONS ====================
-                            col_dl1, col_dl2, col_dl3 = st.columns(3)
+                            col_dl1 = st.columns(1)[0]
 
                             with col_dl1:
                                 file_name = f"{collection_name}.json"
@@ -3036,52 +4544,94 @@ with main_container:
                                     use_container_width=True
                                 )
 
-                            with col_dl2:
-                                # Download test scripts riêng
-                                test_scripts_all = "// Auto-healed Test Scripts\n\n"
-                                # 5 cái đầu
-                                for i, item in enumerate(healed_items[:5]):
-                                    test_scripts_all += f"// {item['name']}\n"
-                                    test_scripts_all += "\n".join(
-                                        item["event"][1]["script"]["exec"]) + "\n\n"
+            #                 with col_dl2:
+            #                     # Download header validation script
+            #                     header_validation_script = """// Header Validation Script for AI Collection Headers
+            # // This ensures all headers from AI collection are preserved
 
-                                st.download_button(
-                                    label="📜 Tải Test Scripts",
-                                    data=test_scripts_all,
-                                    file_name="test_scripts_healed.js",
-                                    mime="text/javascript",
-                                    use_container_width=True
-                                )
+            # // Global pre-request: Log all headers
+            # pm.test("All AI Collection Headers Present", function () {
+            #     const expectedHeaders = pm.collectionVariables.get("expected_headers") || [];
+            #     const requestHeaders = pm.request.headers.toObject();
 
-                            with col_dl3:
-                                # Download summary report
-                                summary = {
-                                    "healed_collection": collection_name,
-                                    "original_testcases": len(original_testcases),
-                                    "healed_testcases": len(healed_items),
-                                    "success_count": actual_responses_data['success_count'],
-                                    "failure_count": actual_responses_data['failure_count'],
-                                    "success_rate": f"{actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%",
-                                    "run_timestamp": actual_responses_data['run_timestamp'],
-                                    "actual_headers_included": True,
-                                    "features": [
-                                        "Pre-request: Auto unique values generation",
-                                        "Test Script: Assertions from actual responses",
-                                        "Status Validation: Real status codes",
-                                        "Data Validation: Response structure check",
-                                        "Schema Validation: Consistent API format",
-                                        "Actual Headers: Includes headers from HTML report"
-                                    ]
-                                }
+            #     console.log("=== HEADER VALIDATION ===");
+            #     console.log(`Expected ${expectedHeaders.length} headers from AI collection`);
+            #     console.log(`Actual ${Object.keys(requestHeaders).length} headers in request`);
 
-                                st.download_button(
-                                    label="📋 Tải Summary Report",
-                                    data=json.dumps(
-                                        summary, indent=2, ensure_ascii=False),
-                                    file_name="heal_summary.json",
-                                    mime="application/json",
-                                    use_container_width=True
-                                )
+            #     // Check each expected header
+            #     expectedHeaders.forEach(headerKey => {
+            #         const headerValue = pm.request.headers.get(headerKey);
+            #         pm.expect(headerValue, `Missing AI collection header: ${headerKey}`).to.not.be.undefined;
+            #         console.log(`✓ ${headerKey}: ${headerValue ? (headerValue.length > 50 ? headerValue.substring(0, 47) + "..." : headerValue) : "NULL"}`);
+            #     });
+
+            #     console.log("=== ALL HEADERS PRESERVED ===");
+            # });
+
+            # // Specific header checks for your API
+            # pm.test("Special Headers from AI Collection", function () {
+            #     // Check for Web-Version
+            #     const webVersion = pm.request.headers.get("Web-Version");
+            #     pm.expect(webVersion, "Web-Version header missing").to.not.be.undefined;
+
+            #     // Check for X-DEVICE-ID
+            #     const deviceId = pm.request.headers.get("X-DEVICE-ID");
+            #     pm.expect(deviceId, "X-DEVICE-ID header missing").to.not.be.undefined;
+
+            #     // Check for Platform
+            #     const platform = pm.request.headers.get("Platform");
+            #     pm.expect(platform, "Platform header missing").to.not.be.undefined;
+
+            #     console.log("✓ Special headers verified: Web-Version, X-DEVICE-ID, Platform");
+            # });
+            # """
+
+            #                     # st.download_button(
+            #                     #     label="🔐 Tải Header Validation",
+            #                     #     data=header_validation_script,
+            #                     #     file_name="header_validation_ai_collection.js",
+            #                     #     mime="text/javascript",
+            #                     #     use_container_width=True
+            #                     # )
+
+            #                 with col_dl3:
+            #                     # Download summary report
+            #                     summary = {
+            #                         "healed_collection": collection_name,
+            #                         "original_testcases": len(original_testcases),
+            #                         "healed_testcases": len(healed_items),
+            #                         "success_count": actual_responses_data['success_count'],
+            #                         "failure_count": actual_responses_data['failure_count'],
+            #                         "success_rate": f"{actual_responses_data['success_count']/actual_responses_data['total_testcases']*100:.1f}%",
+            #                         "run_timestamp": actual_responses_data['run_timestamp'],
+            #                         "headers_source": "AI-generated collection (EXACT COPY)",
+            #                         "total_headers_copied": total_headers,
+            #                         "average_headers_per_request": avg_headers,
+            #                         "special_headers_preserved": [
+            #                             "Web-Version", "X-DEVICE-ID", "sec-ch-ua", "sec-ch-ua-mobile",
+            #                             "sec-ch-ua-platform", "Platform", "Origin", "Referer",
+            #                             "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site",
+            #                             "Connection", "Accept", "Accept-Language", "User-Agent"
+            #                         ],
+            #                         "features": [
+            #                             "Headers: EXACT COPY from AI-generated collection",
+            #                             "No headers from HTML report or editor (unless missing)",
+            #                             "All 20+ special headers preserved",
+            #                             "Pre-request: Auto unique values generation",
+            #                             "Test Script: Assertions + header validation",
+            #                             "Status Validation: Real status codes",
+            #                             "Data Validation: Response structure check"
+            #                         ]
+            #                     }
+
+                                # st.download_button(
+                                #     label="📋 Tải Detailed Summary",
+                                #     data=json.dumps(
+                                #         summary, indent=2, ensure_ascii=False),
+                                #     file_name="heal_summary_detailed.json",
+                                #     mime="application/json",
+                                #     use_container_width=True
+                                # )
 
                             st.balloons()
 
@@ -3090,15 +4640,15 @@ with main_container:
                             import traceback
                             st.code(traceback.format_exc(), language="python")
 
-            with run_cols[2]:
-                if st.session_state.get("tab2_excel_buffer"):
-                    st.download_button(
-                        label="Tải Testcase Excel Vjp Pro Max Final 1",
-                        data=st.session_state.tab2_excel_buffer,
-                        file_name=st.session_state.tab2_excel_filename,
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True
-                    )
+        with run_cols[2]:
+            if st.session_state.get("tab2_excel_buffer"):
+                st.download_button(
+                    label="Tải Testcase Excel Vjp Pro Max Final 1",
+                    data=st.session_state.tab2_excel_buffer,
+                    file_name=st.session_state.tab2_excel_filename,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True
+                )
 
     # ==================== TAB 3: RUN & HEAL COLLECTION ====================
     else:

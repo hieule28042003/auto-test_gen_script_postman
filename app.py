@@ -114,6 +114,7 @@ def predict_testcase_count(field_intelligence, request_info=None, response_info=
             # CHỈ QUAN TÂM ĐẾN AUTH/TOKEN HEADERS
             auth_header_patterns = {
                 'authorization': ['Missing', 'Invalid format', 'Expired', 'Invalid token'],
+                'authentication': ['Missing', 'Invalid format', 'Expired', 'Invalid hash', 'Invalid nonce'],
                 'token': ['Missing', 'Invalid', 'Expired'],
                 'api-key': ['Missing', 'Invalid'],
                 'bearer': ['Missing', 'Invalid format', 'Expired']
@@ -3189,7 +3190,8 @@ with main_container:
                                             "request_body": request_body,
                                             "response_body": response_body,
                                             "response_time": response_time,
-                                            "response_size": response_size
+                                            "response_size": response_size,
+                                            "mo_ta": description  # Thêm trường này cho Excel
                                         })
 
                                 # DEBUG: Hiển thị thông tin chi tiết về responses
@@ -3292,6 +3294,430 @@ with main_container:
                                     mime="application/json",
                                     use_container_width=True
                                 )
+
+                                # ==================== THÊM PHẦN TẠO EXCEL TẠI ĐÂY ====================
+                                with st.spinner("Tạo file Excel báo cáo chuyên nghiệp..."):
+                                    try:
+                                        # Sử dụng actual_responses làm request_details
+                                        request_details = actual_responses
+
+                                        wb = Workbook()
+
+                                        # ==================== SHEET COVER ====================
+                                        ws_cover = wb.active
+                                        ws_cover.title = "Cover"
+
+                                        # Title
+                                        title_font = Font(
+                                            name='Calibri', size=22, bold=True, color="1F4E78")
+                                        subtitle_font = Font(
+                                            name='Calibri', size=14, bold=True, color="2F5496")
+                                        normal_font = Font(
+                                            name='Calibri', size=11)
+                                        highlight_font = Font(
+                                            name='Calibri', size=11, bold=True, color="1F4E78")
+
+                                        ws_cover['A2'] = "BÁO CÁO KIỂM THỬ API"
+                                        ws_cover['A2'].font = title_font
+                                        ws_cover.merge_cells('A2:F2')
+                                        ws_cover['A2'].alignment = Alignment(
+                                            horizontal="center", vertical="center")
+
+                                        ws_cover['A4'] = "THÔNG TIN DỰ ÁN"
+                                        ws_cover['A4'].font = subtitle_font
+                                        ws_cover.merge_cells('A4:B4')
+
+                                        project_info = [
+                                            ("Collection:",
+                                                "AI Generated Collection"),
+                                            ("Endpoint:",
+                                                f"{st.session_state.editor['method']} {st.session_state.editor['url']}"),
+                                            ("Ngày chạy:", datetime.now().strftime(
+                                                "%d/%m/%Y %H:%M:%S")),
+                                            ("Số testcase:", len(request_details)),
+                                            ("Người thực hiện:", "Phạm Minh Đức"),
+                                            ("Phiên bản:", "1.0")
+                                        ]
+
+                                        for i, (label, value) in enumerate(project_info, start=5):
+                                            ws_cover[f'A{i}'] = label
+                                            ws_cover[f'A{i}'].font = highlight_font
+                                            ws_cover[f'B{i}'] = value
+                                            ws_cover[f'B{i}'].font = normal_font
+
+                                        # Thêm border cho project info
+                                        for row in range(4, 4 + len(project_info) + 1):
+                                            for col in [1, 2]:
+                                                cell = ws_cover.cell(
+                                                    row=row, column=col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                        # Thông tin thống kê
+                                        ws_cover['A12'] = "THỐNG KÊ KẾT QUẢ"
+                                        ws_cover['A12'].font = subtitle_font
+                                        ws_cover.merge_cells('A12:B12')
+
+                                        # Tính thống kê
+                                        total_cases = len(request_details)
+                                        success_cases = sum(
+                                            1 for req in request_details if 200 <= req.get('actual_status', 0) < 300)
+                                        fail_cases = total_cases - success_cases
+                                        success_rate = (
+                                            success_cases / total_cases * 100) if total_cases > 0 else 0
+
+                                        stats_info = [
+                                            ("Tổng số testcase:", total_cases),
+                                            ("Pass (2xx):", success_cases),
+                                            ("Fail (4xx/5xx):", fail_cases),
+                                            ("Tỷ lệ thành công:",
+                                                f"{success_rate:.1f}%")
+                                        ]
+
+                                        for i, (label, value) in enumerate(stats_info, start=13):
+                                            ws_cover[f'A{i}'] = label
+                                            ws_cover[f'A{i}'].font = highlight_font
+                                            ws_cover[f'B{i}'] = value
+                                            ws_cover[f'B{i}'].font = normal_font
+
+                                            # Tô màu cho kết quả
+                                            cell = ws_cover[f'B{i}']
+                                            if "Pass" in label:
+                                                cell.fill = PatternFill(
+                                                    "solid", start_color="C6EFCE")
+                                            elif "Fail" in label:
+                                                cell.fill = PatternFill(
+                                                    "solid", start_color="FFC7CE")
+                                            elif "Tỷ lệ" in label:
+                                                if success_rate >= 90:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="C6EFCE")
+                                                elif success_rate >= 70:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FFEB9C")
+                                                else:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FFC7CE")
+
+                                        # Thêm border cho stats
+                                        for row in range(12, 12 + len(stats_info) + 1):
+                                            for col in [1, 2]:
+                                                cell = ws_cover.cell(
+                                                    row=row, column=col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                        # Điều chỉnh độ rộng cột
+                                        ws_cover.column_dimensions['A'].width = 25
+                                        ws_cover.column_dimensions['B'].width = 40
+
+                                        # ==================== SHEET TESTCASE DETAILS ====================
+                                        ws_detail = wb.create_sheet(
+                                            "Chi tiết Testcases", 0)
+
+                                        # Headers với cột Pass/Fail
+                                        headers = [
+                                            "STT", "Mô tả Testcase", "Actual Status",
+                                            "Kết quả", "Tester Review",
+                                            "Request Headers", "Request Body", "Response Body"
+                                        ]
+
+                                        # Header style
+                                        header_fill = PatternFill(
+                                            "solid", start_color="4472C4")
+                                        header_font = Font(
+                                            bold=True, color="FFFFFF", name="Calibri", size=11)
+                                        header_alignment = Alignment(
+                                            horizontal="center", vertical="center", wrap_text=True)
+
+                                        for col_num, header in enumerate(headers, 1):
+                                            cell = ws_detail.cell(
+                                                1, col_num, header)
+                                            cell.fill = header_fill
+                                            cell.font = header_font
+                                            cell.alignment = header_alignment
+                                            cell.border = Border(
+                                                left=Side(
+                                                    style='medium', color="1F4E78"),
+                                                right=Side(
+                                                    style='medium', color="1F4E78"),
+                                                top=Side(
+                                                    style='medium', color="1F4E78"),
+                                                bottom=Side(
+                                                    style='medium', color="1F4E78")
+                                            )
+
+                                        # Tạo DataValidation cho cột Tester Review
+                                        dv = DataValidation(
+                                            type="list", formula1='"PASS,FAIL,BLOCKED,NOT TESTED"', allow_blank=True)
+                                        dv.error = 'Chọn giá trị từ danh sách'
+                                        dv.errorTitle = 'Lỗi nhập liệu'
+                                        dv.prompt = 'Chọn PASS, FAIL, BLOCKED hoặc NOT TESTED'
+                                        dv.promptTitle = 'Review kết quả'
+                                        ws_detail.add_data_validation(dv)
+
+                                        # Điền dữ liệu với border đẹp
+
+                                        for i, req in enumerate(request_details):
+                                            actual_status = req.get(
+                                                "actual_status", 0)
+
+                                            # Xác định kết quả tự động dựa trên status
+                                            if 200 <= actual_status < 300:
+                                                auto_result = "✅ PASS"
+                                                result_color = "C6EFCE"
+                                            elif 400 <= actual_status < 600:
+                                                auto_result = "❌ FAIL"
+                                                result_color = "FFC7CE"
+                                            else:
+                                                auto_result = "⚠️ UNKNOWN"
+                                                result_color = "FFEB9C"
+
+                                            # Chuyển đổi các dictionary thành JSON string
+                                            request_headers = req.get(
+                                                "request_headers", {})
+                                            request_body = req.get(
+                                                "request_body", {})
+                                            response_body = req.get(
+                                                "response_body", {})
+
+                                            # Chuyển dictionary sang JSON string
+                                            request_headers_str = json.dumps(
+                                                request_headers, ensure_ascii=False, indent=2) if request_headers else "{}"
+                                            request_body_str = json.dumps(
+                                                request_body, ensure_ascii=False, indent=2) if request_body else "{}"
+                                            response_body_str = json.dumps(
+                                                response_body, ensure_ascii=False, indent=2) if response_body else "{}"
+
+                                            row_data = [
+                                                i + 1,
+                                                req.get(
+                                                    "mo_ta", f"Testcase {i+1}"),
+                                                actual_status if actual_status != 0 else "N/A",
+                                                auto_result,
+                                                "",
+                                                request_headers_str,
+                                                request_body_str,
+                                                response_body_str
+                                            ]
+
+                                            for col_idx, value in enumerate(row_data, 1):
+                                                cell = ws_detail.cell(
+                                                    i + 2, col_idx, value)
+                                                cell.alignment = Alignment(
+                                                    wrap_text=True, vertical="top")
+
+                                                # Áp dụng border cho tất cả ô
+                                                cell.border = Border(
+                                                    left=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    right=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    top=Side(
+                                                        style='thin', color="D9D9D9"),
+                                                    bottom=Side(
+                                                        style='thin', color="D9D9D9")
+                                                )
+
+                                                # Tô màu cột status
+                                                if col_idx == 3:
+                                                    if 200 <= actual_status < 300:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="C6EFCE")
+                                                    elif 400 <= actual_status < 500:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="FFC7CE")
+                                                    elif 500 <= actual_status < 600:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="F8CBAD")
+                                                    else:
+                                                        cell.fill = PatternFill(
+                                                            "solid", start_color="FFEB9C")
+
+                                                # Tô màu cột kết quả tự động
+                                                elif col_idx == 4:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color=result_color)
+                                                    cell.font = Font(bold=True)
+
+                                                # Tô màu xen kẽ cho các dòng
+                                                elif col_idx == 1 and i % 2 == 1:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F2F2F2")
+
+                                                # Định dạng cho cột tester review
+                                                elif col_idx == 5:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="E2EFDA")
+                                                    # Áp dụng data validation
+                                                    dv.add(cell)
+
+                                        # Điều chỉnh độ rộng cột
+                                        col_widths = [
+                                            8, 60, 15, 15, 20, 40, 60, 60]
+                                        for col, width in enumerate(col_widths, 1):
+                                            ws_detail.column_dimensions[get_column_letter(
+                                                col)].width = width
+
+                                        ws_detail.freeze_panes = "A2"
+
+                                        # Thêm AutoFilter
+                                        max_row = len(request_details) + 1
+                                        tab_ref = f"A1:{get_column_letter(len(headers))}{max_row}"
+                                        tab_detail = Table(
+                                            displayName="TestcaseDetails", ref=tab_ref)
+                                        tab_detail.tableStyleInfo = TableStyleInfo(
+                                            name="TableStyleMedium9",
+                                            showFirstColumn=False,
+                                            showLastColumn=False,
+                                            showRowStripes=True,
+                                            showColumnStripes=True
+                                        )
+                                        ws_detail.add_table(tab_detail)
+
+                                        # ==================== SHEET SUMMARY ====================
+                                        ws_summary = wb.create_sheet(
+                                            "Tổng kết", 1)
+
+                                        # Title
+                                        ws_summary['A1'] = "TỔNG KẾT KẾT QUẢ KIỂM THỬ"
+                                        ws_summary['A1'].font = Font(
+                                            name='Calibri', size=16, bold=True, color="1F4E78")
+                                        ws_summary.merge_cells('A1:D1')
+                                        ws_summary['A1'].alignment = Alignment(
+                                            horizontal="center")
+
+                                        # Headers
+                                        summary_headers = [
+                                            "Loại kết quả", "Số lượng", "Tỷ lệ", "Ghi chú"]
+                                        for col_num, header in enumerate(summary_headers, 1):
+                                            cell = ws_summary.cell(
+                                                3, col_num, header)
+                                            cell.font = Font(
+                                                bold=True, color="FFFFFF")
+                                            cell.fill = PatternFill(
+                                                "solid", start_color="4472C4")
+                                            cell.alignment = Alignment(
+                                                horizontal="center", vertical="center")
+                                            cell.border = Border(
+                                                left=Side(style='medium'),
+                                                right=Side(style='medium'),
+                                                top=Side(style='medium'),
+                                                bottom=Side(style='medium')
+                                            )
+
+                                        # Tính toán thống kê chi tiết
+                                        total = len(request_details)
+                                        status_stats = {
+                                            "2xx - Success": sum(1 for req in request_details if 200 <= req.get('actual_status', 0) < 300),
+                                            "4xx - Client Error": sum(1 for req in request_details if 400 <= req.get('actual_status', 0) < 500),
+                                            "5xx - Server Error": sum(1 for req in request_details if 500 <= req.get('actual_status', 0) < 600),
+                                            "Khác/Unknown": sum(1 for req in request_details if not (200 <= req.get('actual_status', 0) < 600))
+                                        }
+
+                                        # Điền dữ liệu
+                                        row = 4
+                                        for status_type, count in status_stats.items():
+                                            percentage = (
+                                                count / total * 100) if total > 0 else 0
+
+                                            # Điền dữ liệu
+                                            ws_summary.cell(
+                                                row, 1, status_type)
+                                            ws_summary.cell(row, 2, count)
+                                            ws_summary.cell(
+                                                row, 3, f"{percentage:.1f}%")
+
+                                            # Ghi chú
+                                            if "2xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Testcase passed")
+                                            elif "4xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Validation/Client errors")
+                                            elif "5xx" in status_type:
+                                                ws_summary.cell(
+                                                    row, 4, "Server/internal errors")
+                                            else:
+                                                ws_summary.cell(
+                                                    row, 4, "Unknown status codes")
+
+                                            # Tô màu và border
+                                            for col in range(1, 5):
+                                                cell = ws_summary.cell(
+                                                    row, col)
+                                                cell.border = Border(
+                                                    left=Side(style='thin'),
+                                                    right=Side(style='thin'),
+                                                    top=Side(style='thin'),
+                                                    bottom=Side(style='thin')
+                                                )
+
+                                                # Tô màu theo loại
+                                                if "2xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="E2F0D9")
+                                                elif "4xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="FCE4D6")
+                                                elif "5xx" in status_type:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F8CBAD")
+                                                else:
+                                                    cell.fill = PatternFill(
+                                                        "solid", start_color="F2F2F2")
+
+                                            row += 1
+
+                                        # Điều chỉnh độ rộng cột
+                                        ws_summary.column_dimensions['A'].width = 25
+                                        ws_summary.column_dimensions['B'].width = 15
+                                        ws_summary.column_dimensions['C'].width = 15
+                                        ws_summary.column_dimensions['D'].width = 35
+
+                                        # ==================== LƯU FILE ====================
+                                        excel_buffer = io.BytesIO()
+                                        wb.save(excel_buffer)
+                                        excel_buffer.seek(0)
+
+                                        st.session_state.tab2_excel_buffer = excel_buffer.read()
+                                        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+                                        endpoint_name = urlparse(st.session_state.editor["url"]).path.strip(
+                                            "/").split("/")[-1] if st.session_state.editor.get("url") else "api"
+                                        st.session_state.tab2_excel_filename = f"API_Test_Report_{endpoint_name}_{timestamp}.xlsx"
+
+                                        st.success(
+                                            "✅ File báo cáo Excel đã sẵn sàng! Tải xuống ở cột bên cạnh.")
+
+                                        # Hiển thị preview
+                                        with st.expander("📊 Xem trước báo cáo", expanded=False):
+                                            col1, col2, col3 = st.columns(3)
+                                            with col1:
+                                                st.metric(
+                                                    "Tổng testcase", total_cases)
+                                            with col2:
+                                                st.metric(
+                                                    "Pass", success_cases)
+                                            with col3:
+                                                st.metric("Fail", fail_cases)
+
+                                            st.progress(success_rate / 100)
+                                            st.caption(
+                                                f"Tỷ lệ thành công: {success_rate:.1f}%")
+
+                                    except Exception as e:
+                                        st.error(
+                                            f"Lỗi khi tạo file Excel: {str(e)}")
+                                        import traceback
+                                        st.code(traceback.format_exc())
 
                             # Cập nhật session state
                             if os.path.exists(json_report_path):
@@ -4214,15 +4640,15 @@ with main_container:
                             import traceback
                             st.code(traceback.format_exc(), language="python")
 
-            with run_cols[2]:
-                if st.session_state.get("tab2_excel_buffer"):
-                    st.download_button(
-                        label="Tải Testcase Excel Vjp Pro Max Final 1",
-                        data=st.session_state.tab2_excel_buffer,
-                        file_name=st.session_state.tab2_excel_filename,
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True
-                    )
+        with run_cols[2]:
+            if st.session_state.get("tab2_excel_buffer"):
+                st.download_button(
+                    label="Tải Testcase Excel Vjp Pro Max Final 1",
+                    data=st.session_state.tab2_excel_buffer,
+                    file_name=st.session_state.tab2_excel_filename,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True
+                )
 
     # ==================== TAB 3: RUN & HEAL COLLECTION ====================
     else:
