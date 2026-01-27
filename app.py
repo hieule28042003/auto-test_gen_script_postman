@@ -4,7 +4,7 @@ import os
 import subprocess as sp
 import tempfile
 import time
-
+import datetime
 from openpyxl.comments import Comment
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl import Workbook, load_workbook
@@ -28,7 +28,8 @@ from components.generators import (
     generate_postman_test,
     generate_advanced_testcases_with_ai,
     generate_postman_test_from_ai_case,
-    generate_testcases_from_swagger
+    generate_testcases_from_swagger,
+    generate_simple_pre_request
 )
 from components.ui import render_dynamic_config, render_assertion_ui, render_header_config
 import sys
@@ -1373,15 +1374,17 @@ with main_container:
 
             # Kiểm tra có gì để lấy
             has_swagger = st.session_state.get("swagger_data") is not None
-            has_body = False
-            if st.session_state.editor.get("body_raw"):
+            # Cho phép dùng body ngay cả khi Swagger không có (kể cả body rỗng {})
+            body_raw_str = st.session_state.editor.get("body_raw", "")
+            has_body = bool(body_raw_str.strip())
+            if not has_body:
                 try:
                     body_parsed = json.loads(
-                        st.session_state.editor["body_raw"])
-                    has_body = isinstance(
-                        body_parsed, dict) and len(body_parsed) > 0
+                        body_raw_str) if body_raw_str else {}
+                    # Nếu parse được dict (kể cả rỗng) vẫn cho phép chọn nguồn body
+                    has_body = isinstance(body_parsed, dict)
                 except:
-                    pass
+                    has_body = False
 
             # Tạo options dựa trên có gì
             source_options = []
@@ -2038,7 +2041,7 @@ with main_container:
                         headers = request_info['headers']
 
                         # DEBUG: In ra số headers
-                        print(f"📊 DEBUG: Có {len(headers)} headers")
+                        # print(f"📊 DEBUG: Có {len(headers)} headers")
 
                         # CHỈ QUAN TÂM ĐẾN AUTH HEADERS
                         auth_patterns = {
@@ -2064,8 +2067,8 @@ with main_container:
                                     })
                                     break
 
-                        print(
-                            f"📊 DEBUG: Tìm thấy {len(auth_headers_found)} auth headers")
+                        # print(
+                        #     f"📊 DEBUG: Tìm thấy {len(auth_headers_found)} auth headers")
 
                         # CHỈ test tối đa 1 auth header
                         if auth_headers_found:
@@ -2086,8 +2089,8 @@ with main_container:
                                 'count': header_cases
                             })
 
-                            print(
-                                f"📊 DEBUG: Sinh {header_cases} testcases cho header '{auth_header}'")
+                            # print(
+                            #     f"📊 DEBUG: Sinh {header_cases} testcases cho header '{auth_header}'")
                         else:
                             # Không có auth header → 1 testcase chung
                             header_cases = 1
@@ -2827,9 +2830,9 @@ with main_container:
         testcases_raw = st.session_state.get("generated_testcases")
         testcases = testcases_raw if isinstance(testcases_raw, list) else []
 
-        print("DEBUG - testcases type:", type(testcases))
-        print("DEBUG - số lượng testcases:", len(testcases)
-              if testcases else "None hoặc rỗng")
+        # print("DEBUG - testcases type:", type(testcases))
+        # print("DEBUG - số lượng testcases:", len(testcases)
+        #   if testcases else "None hoặc rỗng")
 
         if not testcases:
             st.info("""
@@ -4547,6 +4550,23 @@ with main_container:
                             actual_testcases = actual_responses_data["testcases"]
                             original_testcases = st.session_state.generated_testcases
 
+                            # Map request/pre-request from AI-generated collection (y nguyên)
+                            ai_items_map = {}
+                            try:
+                                ai_collection_raw = st.session_state.get(
+                                    "last_collection_json")
+                                if ai_collection_raw:
+                                    ai_coll = json.loads(ai_collection_raw)
+                                    for group in ai_coll.get("item", []):
+                                        for itm in group.get("item", []):
+                                            name = itm.get("name")
+                                            if name:
+                                                ai_items_map[name.strip()
+                                                             ] = itm
+                            except Exception as e:
+                                print(
+                                    f"WARN: Cannot parse AI collection for self-heal: {e}")
+
                             # st.info(
                             #     f"📊 Sẽ heal {len(actual_testcases)} testcase từ actual responses")
 
@@ -4559,35 +4579,52 @@ with main_container:
 
                                 original_tc = original_testcases[idx]
 
-                                # 1. LẤY HEADER GỐC TỪ COLLECTION AI-GENERATED (ƯU TIÊN TUYỆT ĐỐI - COPY Y HỆT)
+                                # 1. LẤY REQUEST/PRE-REQUEST GỐC TỪ COLLECTION AI-GENERATED (ƯU TIÊN TUYỆT ĐỐI)
                                 original_request = {}
-                                if "request" in original_tc:
-                                    original_request = original_tc["request"]
-                                elif "modified_request" in original_tc:
-                                    original_request = original_tc["modified_request"]
+                                original_pre_script_lines = []
+
+                                ai_item = ai_items_map.get(
+                                    actual_tc.get('name', '').strip())
+                                if not ai_item:
+                                    # thử match lỏng
+                                    for key, itm in ai_items_map.items():
+                                        if key in actual_tc.get('name', '') or actual_tc.get('name', '') in key:
+                                            ai_item = itm
+                                            break
+
+                                if ai_item:
+                                    original_request = ai_item.get(
+                                        "request", {}) or {}
+                                    # Lấy pre-request script gốc nếu có
+                                    for ev in ai_item.get("event", []):
+                                        if ev.get("listen") == "prerequest":
+                                            script_exec = ev.get(
+                                                "script", {}).get("exec")
+                                            if isinstance(script_exec, list):
+                                                original_pre_script_lines = script_exec
+                                            elif isinstance(script_exec, str):
+                                                original_pre_script_lines = script_exec.split(
+                                                    "\n")
+                                            break
+                                else:
+                                    if "request" in original_tc:
+                                        original_request = original_tc["request"]
+                                    elif "modified_request" in original_tc:
+                                        original_request = original_tc["modified_request"]
 
                                 # 2. TRÍCH XUẤT HEADERS TỪ AI COLLECTION (ƯU TIÊN 1)
                                 request_headers_list = []
+                                headers_from_ai = False
 
-                                # ƯU TIÊN 1: Lấy từ header của request trong AI collection
+                                # ƯU TIÊN 1: Lấy từ header của request trong AI collection (y nguyên)
                                 if "header" in original_request:
                                     headers_data = original_request["header"]
                                     if isinstance(headers_data, list):
-                                        # Đã là list format của Postman, copy y hệt
                                         for h in headers_data:
                                             if isinstance(h, dict):
-                                                # Sao chép toàn bộ thông tin header
-                                                header_copy = {
-                                                    "key": h.get("key", ""),
-                                                    "value": str(h.get("value", "")),
-                                                    "type": h.get("type", "text")
-                                                }
-                                                # Giữ nguyên tất cả các trường khác nếu có
-                                                for k, v in h.items():
-                                                    if k not in ["key", "value", "type"]:
-                                                        header_copy[k] = v
                                                 request_headers_list.append(
-                                                    header_copy)
+                                                    h.copy())
+                                                headers_from_ai = True
 
                                 # ƯU TIÊN 2: Nếu không có trong header, thử trong headers (camelCase)
                                 elif "headers" in original_request:
@@ -4621,9 +4658,8 @@ with main_container:
                                             "type": "text"
                                         })
 
-                                # 4. ĐẢM BẢO Content-Type ĐÚNG (nếu có body)
-                                if st.session_state.editor.get("body_type") != "none":
-                                    # Kiểm tra xem đã có Content-Type chưa
+                                # 4. ĐẢM BẢO Content-Type ĐÚNG (chỉ khi không có header từ AI)
+                                if not headers_from_ai and st.session_state.editor.get("body_type") != "none":
                                     content_type_exists = any(
                                         h.get("key", "").lower(
                                         ) == "content-type"
@@ -4631,7 +4667,6 @@ with main_container:
                                     )
 
                                     if not content_type_exists:
-                                        # Tự động thêm Content-Type dựa trên body type
                                         body_type = st.session_state.editor.get(
                                             "body_type", "none")
                                         content_type_value = {
@@ -4660,97 +4695,41 @@ with main_container:
                                 }
 
                                 # ==================== 1. TẠO PRE-REQUEST SCRIPT ====================
-                                # Pre-request đơn giản: thêm timestamp để tránh trùng
-                                pre_request_script = f"""// Pre-request script cho {actual_tc['name']}
-                                // Tự động heal từ actual response
-                                // Status thực tế: {actual_tc['actual_status']}
-                                // Headers: ALWAYS preserved from editor + AI collection
+                                # Nếu AI collection có pre-request, dùng y nguyên. Nếu không, fallback như cũ.
+                                if original_pre_script_lines:
+                                    pre_request_script = "\n".join(
+                                        original_pre_script_lines)
+                                else:
+                                    field_intel_all = st.session_state.get(
+                                        "field_intelligence_edited") or {}
+                                    field_intel_request = {
+                                        path: data for path, data in field_intel_all.items()
+                                        if not any(prefix in path.lower() for prefix in [
+                                            "response", "data.", "result.", "items.", "error"
+                                        ])
+                                    }
 
-                                // Thêm timestamp để tránh trùng dữ liệu
-                                const timestamp = Date.now().toString().slice(-6);
-                                const randomSuffix = Math.floor(Math.random() * 1000);
+                                    pre_request_script = generate_simple_pre_request(
+                                        actual_tc.get('request_body', {}),
+                                        field_intel_request,
+                                        actual_tc.get('name', '')
+                                    )
 
-                                console.log('🔄 Starting pre-request for:', '{actual_tc['name']}');
-
-                                // Get current request body
-                                try {{
-                                    let body = JSON.parse(pm.request.body.raw || '{{}}');
-                                    
-                                    console.log('Original body keys:', Object.keys(body));
-                                    
-                                    // Thêm timestamp cho các trường có thể trùng
-                                    Object.keys(body).forEach(key => {{
-                                        const lowerKey = key.toLowerCase();
-                                        
-                                        // SKU, Code, ID - luôn unique
-                                        if (lowerKey.includes('sku') || lowerKey.includes('code') || lowerKey.includes('id') || lowerKey.includes('ma')) {{
-                                            if (typeof body[key] === 'string') {{
-                                                const base = body[key].replace(/_[0-9]{{6}}_[0-9]{{3}}$/, '');
-                                                body[key] = base + '_' + timestamp + '_' + randomSuffix;
-                                                console.log(`✓ Made ${{key}} unique: ${{body[key]}}`);
-                                            }}
-                                        }}
-                                        
-                                        // Name - thêm timestamp để dễ nhận diện
-                                        else if (lowerKey.includes('name') || lowerKey.includes('ten')) {{
-                                            if (typeof body[key] === 'string') {{
-                                                if (!body[key].includes('[Auto_')) {{
-                                                    body[key] = body[key] + ' [Auto_' + timestamp + ']';
-                                                    console.log(`✓ Added auto tag to ${{key}}: ${{body[key]}}`);
-                                                }}
-                                            }}
-                                        }}
-                                        
-                                        // Email - thêm random
-                                        else if (lowerKey.includes('email')) {{
-                                            if (typeof body[key] === 'string' && body[key].includes('@')) {{
-                                                const [localPart, domain] = body[key].split('@');
-                                                const cleanLocal = localPart.replace(/_[0-9]+_[0-9]+$/, '');
-                                                body[key] = cleanLocal + '_' + timestamp + '@' + domain;
-                                                console.log(`✓ Made email unique: ${{body[key]}}`);
-                                            }}
-                                        }}
-                                    }});
-                                    
-                                    // Update request body
-                                    pm.request.body.update({{
-                                        mode: 'raw',
-                                        raw: JSON.stringify(body, null, 2)
-                                    }});
-                                    
-                                    console.log('✅ Pre-request executed successfully');
-                                    console.log('Modified body preview:', JSON.stringify(body, null, 2).substring(0, 300));
-                                    
-                                }} catch (e) {{
-                                    console.log('⚠️ Could not parse body:', e.message);
-                                }}
-
-                                // ==================== ALWAYS INCLUDE HEADERS ====================
-                                // Thêm headers nếu thiếu (safety check)
-                                const currentHeaders = pm.request.headers.toObject();
-                                console.log('Current headers count:', Object.keys(currentHeaders).length);
-                                console.log('Header keys:', Object.keys(currentHeaders));
-
-                                // Đảm bảo có Content-Type nếu có body
-                                try {{
-                                    const body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {{}};
-                                    if (Object.keys(body).length > 0) {{
-                                        const hasContentType = Object.keys(currentHeaders).some(key => 
-                                            key.toLowerCase() === 'content-type'
-                                        );
-                                        if (!hasContentType) {{
-                                            pm.request.headers.add({{
-                                                key: 'Content-Type',
-                                                value: 'application/json'
-                                            }});
-                                            console.log('➕ Added missing Content-Type header');
-                                        }}
-                                    }}
-                                }} catch (e) {{
-                                    // Ignore parse errors
-                                    console.log('Note checking Content-Type:', e.message);
-                                }}
-                                """
+                                    # Bổ sung bước safety cho Content-Type (giữ behavior cũ)
+                                    pre_request_script += """
+// Header safety for self-heal
+try {
+    const body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};
+    const hasBody = Object.keys(body).length > 0;
+    const hasContentType = pm.request.headers.has('Content-Type');
+    if (hasBody && !hasContentType) {
+        pm.request.headers.add({ key: 'Content-Type', value: 'application/json' });
+        console.log('➕ Added missing Content-Type header (self-heal)');
+    }
+} catch (e) {
+    console.log('Header safety skipped:', e.message);
+}
+"""
 
                                 # ==================== 2. TẠO TEST SCRIPT TỪ RESPONSE THỰC TẾ ====================
                                 test_script_lines = [
@@ -5017,16 +4996,21 @@ with main_container:
                                 path_segments = [
                                     seg for seg in parsed_url.path.strip("/").split("/") if seg]
 
-                                # Tạo request body từ actual
+                                # Tạo request body: ưu tiên y nguyên từ AI collection nếu có
                                 request_body_config = {
                                     "mode": "raw", "raw": ""}
-                                actual_body = actual_tc.get('request_body', {})
-                                if actual_body and isinstance(actual_body, dict) and actual_body:
-                                    request_body_config = {
-                                        "mode": "raw",
-                                        "raw": json.dumps(actual_body, ensure_ascii=False, indent=2),
-                                        "options": {"raw": {"language": "json"}}
-                                    }
+                                if original_request.get("body"):
+                                    request_body_config = original_request.get(
+                                        "body")
+                                else:
+                                    actual_body = actual_tc.get(
+                                        'request_body', {})
+                                    if actual_body and isinstance(actual_body, dict) and actual_body:
+                                        request_body_config = {
+                                            "mode": "raw",
+                                            "raw": json.dumps(actual_body, ensure_ascii=False, indent=2),
+                                            "options": {"raw": {"language": "json"}}
+                                        }
 
                                 # ────────────────────────────────────────────────
                                 # QUAN TRỌNG: XÁC ĐỊNH HEADERS CHO REQUEST ITEM

@@ -325,269 +325,396 @@ def generate_advanced_testcases_with_ai(
     request_info,
     response_info,
     api_key,
-    model,
+    model="gemini-3-pro-preview",
     extra_prompt="",
     field_intelligence=None,
     strict_mode=False,
-    user_requirements_are_mandatory=True,
-    ai_help_enabled=True
+    user_requirements_are_mandatory=False,  # <-- THÊM THAM SỐ NÀY
+    ai_help_enabled=True  # <-- THÊM THAM SỐ NÀY
 ):
     """
-    Generate testcases với AI, đảm bảo mỗi testcase có đầy đủ headers
+    Sinh testcase bằng AI với 3 luồng:
+    1. Có field_intelligence + strict_mode=True: CHỈ dùng mô tả, không đoán
+    2. Có field_intelligence + strict_mode=False: Dùng mô tả + AI được đoán thêm
+    3. Không có field_intelligence: AI phải đoán dựa trên swagger/request/response
     """
+    if not api_key:
+        return []
 
-    import json
-    import time
-    from openai import OpenAI
-    import google.generativeai as genai
+    # ==================== XÂY DỰNG FIELD SPEC THEO LUỒNG ====================
+    field_spec_str = ""
 
-    print(f"DEBUG: Generating testcases with AI (model: {model})")
-    print(
-        f"DEBUG: Field intelligence provided: {field_intelligence is not None}")
-    print(
-        f"DEBUG: Request headers count: {len(request_info.get('headers', {}))}")
+    # LUỒNG 1 & 2: Có Field Intelligence
+    if field_intelligence and isinstance(field_intelligence, dict) and field_intelligence:
+        field_spec_str = "\n=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP - BẮT BUỘC TUÂN THỦ) ===\n"
+        field_spec_str += "**TẤT CẢ TESTCASES PHẢI DỰA TRÊN THÔNG TIN NÀY, ĐÂY LÀ ĐIỀU KIỆN KIÊN QUYẾT:**\n\n"
 
-    # Chuẩn bị prompt
+        # Phân loại fields để dễ nhìn
+        required_fields = []
+        enum_fields = []
+        range_fields = []
+        other_fields_info = []
+
+        for field_name, spec in field_intelligence.items():
+            field_info = f"• **{field_name}**:\n"
+            field_info += f"  Type: {spec.get('type', 'unknown')}\n"
+
+            if spec.get('required'):
+                field_info += f"  **Required: YES (BẮT BUỘC phải có trong positive case)**\n"
+                required_fields.append(field_name)
+
+            if spec.get('format'):
+                field_info += f"  Format: {spec['format']}\n"
+
+            if spec.get('enum'):
+                field_info += f"  Allowed Values: {spec['enum']}\n"
+                enum_fields.append((field_name, spec['enum']))
+
+            if spec.get('min') is not None or spec.get('max') is not None:
+                min_val = spec.get('min', 'không giới hạn')
+                max_val = spec.get('max', 'không giới hạn')
+                field_info += f"  Range: {min_val} đến {max_val}\n"
+                range_fields.append((field_name, min_val, max_val))
+
+            if spec.get('example'):
+                field_info += f"  Example: {spec['example']}\n"
+
+            if spec.get('description'):
+                field_info += f"  Description: {spec['description']}\n"
+
+            if spec.get('ai_hint'):
+                field_info += f"  AI Hint (quy tắc validate): {spec['ai_hint']}\n"
+
+            other_fields_info.append(field_info + "\n")
+
+        # Hiển thị tổng hợp
+        if required_fields:
+            field_spec_str += f"\n**REQUIRED FIELDS ({len(required_fields)} - BẮT BUỘC):**\n"
+            for field in required_fields:
+                field_spec_str += f"- {field}\n"
+            field_spec_str += "\n"
+
+        if enum_fields:
+            field_spec_str += f"\n**ENUM FIELDS ({len(enum_fields)} - chỉ dùng giá trị cố định):**\n"
+            for field, values in enum_fields:
+                field_spec_str += f"- {field}: {values}\n"
+            field_spec_str += "\n"
+
+        if range_fields:
+            field_spec_str += f"\n**RANGE FIELDS ({len(range_fields)} - có giới hạn):**\n"
+            for field, min_val, max_val in range_fields:
+                field_spec_str += f"- {field}: từ {min_val} đến {max_val}\n"
+            field_spec_str += "\n"
+
+        # Thêm tất cả chi tiết
+        field_spec_str += "\n**CHI TIẾT TỪNG FIELD:**\n"
+        for field_info in other_fields_info:
+            field_spec_str += field_info
+
+        # THÊM HƯỚNG DẪN THEO STRICT MODE VÀ AI HELP
+        field_spec_str += "=== HƯỚNG DẪN CHO AI ===\n"
+
+        if not ai_help_enabled or strict_mode:
+            field_spec_str += "🚫 **STRICT MODE: CHỈ dùng thông tin ở trên, KHÔNG tự đoán thêm**\n"
+            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+            field_spec_str += "- Respect data types, formats, and enum values EXACTLY as described\n"
+            field_spec_str += "- Negative cases should violate EXACTLY ONE constraint from the descriptions\n"
+            field_spec_str += "- **DO NOT invent new fields or validation rules**\n"
+            field_spec_str += "- **DO NOT add testcases based on your own experience**\n"
+            field_spec_str += "- **ONLY use the field information provided above**\n"
+        else:
+            field_spec_str += "✅ **AI HELP ENABLED: Có thể đề xuất thêm NHƯNG PHẢI DỰA TRÊN RULES Ở TRÊN**\n"
+            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
+            field_spec_str += "- Respect data types, formats, and enum values\n"
+            field_spec_str += "- Negative cases should violate ONE constraint at a time\n"
+            field_spec_str += "- Follow business rules from descriptions/hints\n"
+            field_spec_str += "- **Bạn có thể đề xuất THÊM testcase nhưng PHẢI:**\n"
+            field_spec_str += "  1. Dùng các fields đã có trong danh sách trên\n"
+            field_spec_str += "  2. Tuân thủ tất cả rules đã định nghĩa\n"
+            field_spec_str += "  3. Chỉ đề xuất thêm DỰA TRÊN patterns thường gặp\n"
+            field_spec_str += "  4. KHÔNG được thêm fields mới không có trong mô tả\n"
+
+        field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
+
+    # LUỒNG 3: Không có Field Intelligence
+    elif not field_intelligence:
+        field_spec_str = "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
+        field_spec_str += "⚠️ **AI MUST GUESS request body structure based on:**\n"
+        field_spec_str += "1. Sample request body (if available)\n"
+        field_spec_str += "2. Sample response structure\n"
+        field_spec_str += "3. Common API patterns and your experience\n\n"
+
+        field_spec_str += "HƯỚNG DẪN CHO AI (GUESSING MODE):\n"
+        field_spec_str += "- Analyze the sample request/response to infer field structure\n"
+        field_spec_str += "- Guess possible fields in request body based on response\n"
+        field_spec_str += "- Propose testcases based on common API validations\n"
+        field_spec_str += "- Focus on required fields, data types, and format validations\n"
+        field_spec_str += "- **You MUST guess since no field information is provided**\n"
+        field_spec_str += "=== END NO FIELD INFO ===\n\n"
+
+    # ==================== XÂY DỰNG PROMPT CHÍNH ====================
+    # Trong phần prompt chính, thêm phần này:
     prompt = f"""
-You are an expert API QA engineer. Generate high-quality testcases for this endpoint:
+Bạn là chuyên gia kiểm thử API tự động hóa hàng đầu. Nhiệm vụ của bạn là sinh ra các testcase chất lượng cao, chính xác cho endpoint sau.
 
-Endpoint: {request_info['method'].upper()} {request_info['url']}
+**ENDPOINT THÔNG TIN:**
+- Method: {request_info.get('method', 'POST').upper()}
+- URL: {request_info.get('url', 'unknown')}
 
-Request Sample:
-{json.dumps(request_info.get('body_parsed') or {}, indent=2)}
+**REQUEST BODY MẪU (HAPPY PATH - BẮT BUỘC LÀM CƠ SỞ CHO TẤT CẢ TESTCASE):**
+{json.dumps(request_info.get('body_parsed', {}), indent=2, ensure_ascii=False) or 'Không có body mẫu (có thể là GET hoặc body rỗng)'}
 
-Response Sample (status {response_info['status_code']}):
-{json.dumps(response_info['response_json'], indent=2)}
+**RESPONSE MẪU (nếu có):**
+{json.dumps(response_info.get('response_json', {}), indent=2, ensure_ascii=False) or 'Không có response mẫu'}
 
-Request Headers:
-{json.dumps(request_info.get('headers', {}), indent=2)}
+{field_spec_str}
 
-{extra_prompt}
+{extra_prompt if extra_prompt else ''}
 
-IMPORTANT: Each testcase MUST include:
-1. name: Short descriptive name
-2. description: Detailed purpose
-3. type: Positive / Negative / Validation / Edge / Security
-4. expected_status: HTTP status code
-5. modified_request: ONLY fields that change (body and headers)
-6. expected_body: Specific error messages if any
+**QUY TẮC BẮT BUỘC - PHẢI TUÂN THỦ 100%, VI PHẠM SẼ LÀM HỎNG TOÀN BỘ KẾT QUẢ:**
 
-CRITICAL RULE: Each testcase MUST preserve original request headers unless explicitly testing header changes.
-If modified_request includes headers, it should ONLY include the headers being changed/tested.
+1. modified_request.body PHẢI là JSON object THỰC TẾ mà server nhận được sau khi áp dụng thay đổi testcase.
+   → KHÔNG PHẢI là mô tả thay đổi, KHÔNG PHẢI instruction, KHÔNG PHẢI patch/delta.
+2. Luôn bắt đầu từ **request body mẫu** ở trên (happy path), SAU ĐÓ CHỈ chỉnh sửa ĐÚNG những gì cần test.
+   → Giữ nguyên TOÀN BỘ các field khác, KHÔNG tự ý xóa hoặc thêm field ngoài ý định testcase.
+3. **Positive case**: Giữ gần như nguyên vẹn body mẫu, có thể thay đổi nhẹ một vài field để tránh duplicate nếu cần. TẤT CẢ required fields PHẢI có mặt và hợp lệ.
+4. **Negative missing field**: Chỉ XÓA HẲN DUY NHẤT 1 field required, giữ nguyên tất cả field còn lại với giá trị từ mẫu.
+5. **Negative invalid value**: Giữ nguyên tất cả field, CHỈ thay đổi GIÁ TRỊ của đúng 1 field thành giá trị không hợp lệ.
+6. **KHÔNG ĐƯỢC** thêm bất kỳ field mới nào không có trong request mẫu hoặc field intelligence.
+7. **CẤM TUYỆT ĐỐI** các cấu trúc meta/instruction sau trong modified_request.body:
+   - "body_remove", "remove_fields", "missing", "missing_fields"
+   - "action", "changes", "set", "delete", "override", "patch", "update", "delta"
+   - Bất kỳ key nào mang ý nghĩa "hành động" hoặc "mô tả thay đổi"
 
-Generate testcases as a JSON array.
+**VÍ DỤ BẮT BUỘC NOI THEO CHÍNH XÁC (đúng):**
+
+Request mẫu:
+{{
+  "customerName": "Nguyễn Văn A",
+  "taxCode": "0101234567",
+  "email": "vana@example.com",
+  "phone": "0912345678",
+  "address": "Hà Nội"
+}}
+
+Positive case (đúng):
+"modified_request": {{
+  "body": {{
+    "customerName": "Nguyễn Văn B",          // thay đổi nhẹ
+    "taxCode": "0101234567",
+    "email": "vana@example.com",
+    "phone": "0912345678",
+    "address": "Hà Nội"
+  }}
+}}
+
+Negative - Missing customerName (đúng):
+"modified_request": {{
+  "body": {{
+    "taxCode": "0101234567",
+    "email": "vana@example.com",
+    "phone": "0912345678",
+    "address": "Hà Nội"
+  }}
+}}
+
+Negative - Invalid taxCode (đúng):
+"modified_request": {{
+  "body": {{
+    "customerName": "Nguyễn Văn A",
+    "taxCode": "INVALID-TAXCODE-!!!",       // invalid
+    "email": "vana@example.com",
+    "phone": "0912345678",
+    "address": "Hà Nội"
+  }}
+}}
+
+**CẤM – SAI – KHÔNG ĐƯỢC sinh ra (ví dụ sai):**
+"modified_request": {{
+  "body": {{
+    "body_remove": ["customerName"]
+  }}
+}}
+→ Sai hoàn toàn! Không được dùng key meta kiểu này.
+
+**YÊU CẦU CHUNG:**
+- Sinh khoảng 12–20 testcase: 1–2 Positive, còn lại Negative (missing, invalid, range, enum, format), Edge, Security nếu phù hợp.
+- Mỗi testcase chỉ vi phạm/duy trì ĐÚNG MỘT điều kiện.
+- expected_status: 200 cho positive, 400/422 cho validation error, 401/403 cho auth, v.v.
+- Return **CHỈ** một mảng JSON array, KHÔNG có bất kỳ text giải thích, comment, markdown nào ngoài JSON.
+
+**ĐỊNH DẠNG OUTPUT CHÍNH XÁC (JSON array):**
+[
+  {{
+    "name": "TC01_Positive_ValidRequest",
+    "description": "Gửi request hợp lệ đầy đủ thông tin",
+    "type": "Positive",
+    "expected_status": 200,
+    "modified_request": {{
+      "body": {{ ... }},          // body JSON thực tế
+      "headers": {{ "Content-Type": "application/json" }}
+    }},
+    "expected_body": {{ ... }}    // optional
+  }},
+  ...
+]
+
+{"⚠️ **STRICT MODE**: CHỈ dùng field intelligence, KHÔNG tự đoán thêm!" if strict_mode or not ai_help_enabled else "💡 **AI HELP**: Đề xuất thêm nhưng PHẢI DỰA TRÊN field intelligence."}
 """
 
     try:
-        # Call AI based on model
-        if "grok" in model.lower():
-            client = OpenAI(
-                base_url="https://api.x.ai/v1",
-                api_key=api_key
-            )
-            response = client.chat.completions.create(
-                model="grok-beta",
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.7,
-                max_tokens=4000
-            )
-            content = response.choices[0].message.content
-
-        elif "gemini" in model.lower():
-            genai.configure(api_key=api_key)
-            ai_model = genai.GenerativeModel(model)
-            response = ai_model.generate_content(prompt)
-            content = response.text
-
-        elif "gpt" in model.lower():
-            client = OpenAI(api_key=api_key)
-            response = client.chat.completions.create(
-                model=model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.7,
-                max_tokens=4000
-            )
-            content = response.choices[0].message.content
-
-        else:
-            raise ValueError(f"Unsupported model: {model}")
-
-        # Parse AI response
-        print(f"DEBUG: AI response length: {len(content)} chars")
-
-        # Extract JSON from response (handle markdown code blocks)
-        if "```json" in content:
-            content = content.split("```json")[1].split("```")[0].strip()
-        elif "```" in content:
-            content = content.split("```")[1].split("```")[0].strip()
-
-        # Parse JSON
-        try:
-            testcases = json.loads(content)
-        except json.JSONDecodeError as e:
-            print(f"ERROR parsing JSON: {e}")
-            print(f"Raw content: {content[:500]}...")
-
-            # Try to find JSON array
-            import re
-            json_match = re.search(r'\[\s*\{.*\}\s*\]', content, re.DOTALL)
-            if json_match:
-                testcases = json.loads(json_match.group(0))
-            else:
-                raise
-
-        # ==================== ĐẢM BẢO HEADERS TRONG MỖI TESTCASE ====================
-        print(f"DEBUG: Processing {len(testcases)} testcases for headers...")
-
-        # Lấy headers gốc từ request
-        original_headers = request_info.get('headers', {}).copy()
-
-        # Đảm bảo Content-Type nếu có body
-        if request_info.get('body_parsed'):
-            if 'Content-Type' not in [k.lower() for k in original_headers.keys()]:
-                original_headers['Content-Type'] = 'application/json'
-
-        for i, tc in enumerate(testcases):
-            # Debug info
-            print(f"DEBUG Testcase {i+1}: '{tc.get('name', 'Unnamed')}'")
-
-            # Đảm bảo có modified_request
-            if "modified_request" not in tc:
-                tc["modified_request"] = {}
-
-            modified_request = tc["modified_request"]
-
-            # Xử lý HEADERS
-            headers_in_tc = modified_request.get("headers", {})
-
-            # Case 1: Testcase không thay đổi headers → dùng headers gốc
-            if not headers_in_tc:
-                modified_request["headers"] = original_headers.copy()
-                print(
-                    f"  → Added original headers ({len(original_headers)} headers)")
-
-            # Case 2: Testcase chỉ thay đổi một vài headers → merge với headers gốc
-            else:
-                # Tạo headers mới: bắt đầu từ gốc, update với changes
-                merged_headers = original_headers.copy()
-                merged_headers.update(headers_in_tc)
-                modified_request["headers"] = merged_headers
-                print(
-                    f"  → Merged headers: {len(original_headers)} original + {len(headers_in_tc)} changes = {len(merged_headers)} total")
-
-            # Xử lý BODY
-            body_in_tc = modified_request.get("body", {})
-
-            # Case A: Testcase có body thay đổi → đảm bảo Content-Type
-            if body_in_tc:
-                current_headers = modified_request.get("headers", {})
-                if 'Content-Type' not in [k.lower() for k in current_headers.keys()]:
-                    modified_request["headers"]["Content-Type"] = 'application/json'
-                    print(f"  → Added Content-Type for body")
-
-            # Case B: Testcase test missing body → remove Content-Type
-            elif "body" in modified_request and modified_request["body"] is None:
-                headers = modified_request.get("headers", {})
-                # Xóa Content-Type nếu body là null/empty
-                content_type_keys = [
-                    k for k in headers.keys() if k.lower() == 'content-type']
-                for key in content_type_keys:
-                    del headers[key]
-                print(f"  → Removed Content-Type (no body)")
-
-            # Log final headers
-            final_headers = modified_request.get("headers", {})
-            print(f"  → Final headers: {len(final_headers)} items")
-            if final_headers:
-                print(f"     Keys: {list(final_headers.keys())}")
-
-        # ==================== THÊM FIELD INTELLIGENCE RULES VÀO DESCRIPTION ====================
-        if field_intelligence:
-            print(f"DEBUG: Adding field intelligence info to testcases")
-
-            for tc in testcases:
-                if "description" not in tc:
-                    tc["description"] = ""
-
-                # Thêm field intelligence summary
-                field_summary = "\n\n=== FIELD INTELLIGENCE RULES ===\n"
-
-                req_fields = []
-                for path, data in field_intelligence.items():
-                    # Chỉ lấy request fields
-                    if any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error."]):
-                        continue
-
-                    field_name = path.split('.')[-1]
-                    rules = []
-
-                    if data.get('required', False):
-                        rules.append("REQUIRED")
-
-                    if data.get('enum'):
-                        rules.append(f"ENUM: {data['enum']}")
-
-                    if data.get('ai_hint'):
-                        rules.append(f"HINT: {data['ai_hint']}")
-
-                    if data.get('description'):
-                        rules.append(f"DESC: {data['description']}")
-
-                    if rules:
-                        req_fields.append(
-                            f"- {field_name}: {', '.join(rules)}")
-
-                if req_fields:
-                    field_summary += "\n".join(req_fields)
-                    tc["description"] += field_summary
-
-        print(
-            f"DEBUG: Testcase generation completed with {len(testcases)} testcases")
-
-        # Thêm metadata
-        for i, tc in enumerate(testcases):
-            tc["_metadata"] = {
-                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "model": model,
-                "has_field_intelligence": field_intelligence is not None,
-                "headers_count": len(tc.get("modified_request", {}).get("headers", {})),
-                "original_url": request_info['url'],
-                "original_method": request_info['method']
-            }
-
-        return testcases
-
-    except Exception as e:
-        print(f"ERROR in generate_advanced_testcases_with_ai: {str(e)}")
-        import traceback
-        print(traceback.format_exc())
-
-        # Fallback: create basic testcases
-        basic_testcases = [
-            {
-                "name": "Positive_HappyPath",
-                "description": "Basic positive test with all required fields",
-                "type": "Positive",
-                "expected_status": 200,
-                "modified_request": {
-                    "headers": request_info.get('headers', {}).copy(),
-                    "body": request_info.get('body_parsed', {}).copy()
-                },
-                "_metadata": {
-                    "fallback": True,
-                    "error": str(e)
+        # Gọi AI API (giữ nguyên phần này)
+        if "gemini" in model.lower():
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "temperature": 0.7,
+                    "maxOutputTokens": 8192
                 }
             }
-        ]
+            headers = {"Content-Type": "application/json"}
+        elif "grok" in model.lower():
+            url = "https://api.x.ai/v1/chat/completions"
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.7,
+                "max_tokens": 6000
+            }
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
+        else:
+            url = "https://api.openai.com/v1/chat/completions"
+            payload = {
+                "model": model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.7,
+                "max_tokens": 6000
+            }
+            headers = {"Authorization": f"Bearer {api_key}",
+                       "Content-Type": "application/json"}
 
-        # Ensure Content-Type
-        for tc in basic_testcases:
-            if tc["modified_request"].get("body"):
-                headers = tc["modified_request"].get("headers", {})
-                if 'Content-Type' not in [k.lower() for k in headers.keys()]:
-                    headers['Content-Type'] = 'application/json'
+        resp = requests.post(url, json=payload, headers=headers, timeout=150)
+        if resp.status_code != 200:
+            print(f"AI Error: {resp.status_code} - {resp.text}")
+            return []
 
-        return basic_testcases
+        content = resp.json()
+        if "gemini" in model.lower():
+            text = content["candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            text = content["choices"][0]["message"]["content"]
+
+        text = text.strip().strip("```json").strip("```").strip()
+
+        # Extract JSON array
+        start = text.find('[')
+        if start == -1:
+            return []
+        json_str = text[start:]
+
+        try:
+            testcases = json.loads(json_str)
+            testcases = normalize_ai_testcases(
+                testcases, request_info.get('body_parsed', {}))
+            # ==================== VALIDATE TRONG STRICT MODE HOẶC AI HELP DISABLED ====================
+            if (strict_mode or not ai_help_enabled) and field_intelligence:
+                validated_testcases = []
+                for tc in testcases:
+                    if 'modified_request' in tc and 'body' in tc['modified_request']:
+                        # Lấy tất cả fields trong request body
+                        request_body = tc['modified_request']['body']
+                        if isinstance(request_body, dict):
+                            # Flatten để kiểm tra nested fields
+                            flat_request = flatten_json(request_body)
+
+                            # Kiểm tra từng field có trong field_intelligence không
+                            all_valid = True
+                            for field_path in flat_request.keys():
+                                # Tìm field path tương ứng trong field_intelligence
+                                found = False
+                                for fi_path in field_intelligence.keys():
+                                    # So sánh path: field_path có bắt đầu bằng fi_path không
+                                    # hoặc là field con của fi_path
+                                    if field_path == fi_path or field_path.startswith(fi_path + "."):
+                                        found = True
+                                        break
+
+                                if not found:
+                                    print(
+                                        f"Validation: Field '{field_path}' không có trong field intelligence")
+                                    all_valid = False
+                                    break
+
+                            if all_valid:
+                                validated_testcases.append(tc)
+                            else:
+                                print(
+                                    f"Validation: Bỏ testcase có fields không trong mô tả")
+                        else:
+                            # Nếu body không phải dict, vẫn thêm vào
+                            validated_testcases.append(tc)
+                    else:
+                        # Testcase không có modified_request, vẫn thêm vào
+                        validated_testcases.append(tc)
+
+                print(
+                    f"Validation: Filtered {len(testcases)} → {len(validated_testcases)} testcases")
+                return validated_testcases
+
+            return testcases
+
+        except json.JSONDecodeError as e:
+            print(f"JSON parse error: {e}")
+            # Fallback extract từng object
+            testcases = []
+            brace_count = 0
+            obj_start = None
+            for i, char in enumerate(json_str):
+                if char == '{':
+                    if brace_count == 0:
+                        obj_start = i
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+                    if brace_count == 0 and obj_start is not None:
+                        obj_str = json_str[obj_start:i+1]
+                        try:
+                            tc = json.loads(obj_str)
+                            testcases.append(tc)
+                        except:
+                            pass
+                        obj_start = None
+
+            # Apply strict mode filter nếu cần
+            if (strict_mode or not ai_help_enabled) and field_intelligence and testcases:
+                validated_testcases = []
+                for tc in testcases:
+                    if 'modified_request' in tc and 'body' in tc['modified_request']:
+                        request_body = tc['modified_request']['body']
+                        if isinstance(request_body, dict):
+                            flat_request = flatten_json(request_body)
+                            all_valid = True
+                            for field_path in flat_request.keys():
+                                found = any(field_path == fi_path or field_path.startswith(fi_path + ".")
+                                            for fi_path in field_intelligence.keys())
+                                if not found:
+                                    all_valid = False
+                                    break
+                            if all_valid:
+                                validated_testcases.append(tc)
+                        else:
+                            validated_testcases.append(tc)
+                    else:
+                        validated_testcases.append(tc)
+                return validated_testcases
+
+            return testcases
+
+    except Exception as e:
+        print(f"Exception khi gọi AI: {e}")
+        return []
 
 
 def generate_postman_collection(
@@ -1290,7 +1417,7 @@ def generate_simple_pre_request(request_body, field_intelligence=None, testcase_
 
     script = f"""// AUTO PRE-REQUEST FOR UNIQUE DATA GENERATION
 // Testcase: {testcase_name}
-// Generated: {datetime.now().isoformat()}
+// Generated: {datetime.datetime.now().isoformat()}
 
 try {{
     // Get current request body
