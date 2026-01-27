@@ -3,6 +3,14 @@ import re
 import json
 from urllib.parse import urlparse
 
+DEBUG_MODE = False  # Đặt thành True để bật debug
+
+
+def debug_print(message):
+    """In debug message nếu DEBUG_MODE là True"""
+    if DEBUG_MODE:
+        print(message)
+
 
 def flatten_json(data, parent_key=""):
     items = {}
@@ -324,73 +332,395 @@ def parse_multipart_body(data_raw_content, content_type_header=""):
 # Hàm resolve $ref trong Swagger/OpenAPI
 
 
-def resolve_ref(obj, swagger_data):
-    """
-    Resolve $ref trong Swagger/OpenAPI schema
-    """
-    if isinstance(obj, dict) and "$ref" in obj:
-        ref_path = obj["$ref"]
-        if ref_path.startswith("#/"):
-            parts = ref_path[2:].split("/")
-            current = swagger_data
-            for part in parts:
-                if isinstance(current, dict) and part in current:
-                    current = current[part]
-                else:
-                    print(
-                        f"DEBUG: Không tìm thấy phần {part} trong path {ref_path}")
-                    return {}
-            return current
-    return obj
+def resolve_ref(swagger_data, ref_path):
+    """Resolve $ref trong Swagger - FIXED VERSION với debug có kiểm soát"""
+
+    if not ref_path or not isinstance(ref_path, str):
+        return {}
+
+    # Remove #/ nếu có
+    if ref_path.startswith("#/"):
+        ref_path = ref_path[2:]
+
+    # Split path
+    parts = ref_path.split("/")
+
+    # Traverse swagger_data
+    current = swagger_data
+    for i, part in enumerate(parts):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            # Không in debug quá nhiều, chỉ in khi cần thiết
+            if i == 0 and part == "components":
+                # Đây là lỗi phổ biến, debug ngắn gọn
+                # print(f"DEBUG resolve_ref: Cannot find '{part}' in swagger_data")
+                print(
+                    f"  Available top-level keys: {list(swagger_data.keys())}")
+            return {}
+
+    # Chỉ in debug ngắn gọn
+    # print(f"DEBUG resolve_ref: Successfully resolved {ref_path}")
+    if isinstance(current, dict):
+        # Chỉ in số lượng keys, không in toàn bộ content
+        # print(f"  Type: dict with {len(current)} keys")
+        if len(current) < 10:  # Chỉ in keys nếu ít
+            print(f"  Keys: {list(current.keys())}")
+
+    return current
 
 
-def merge_schema_and_body(swagger_data, method, url, body_example):
-    """Chỉ merge các fields từ request body thực tế của cURL với schema tương ứng"""
-    print(f"DEBUG: merge_schema_and_body - chỉ lấy fields từ body thực tế")
+def merge_schema_and_body(swagger_data, method, url, body_example, source_preference="response"):
+    """
+    Merge fields với ưu tiên theo source_preference:
+    - "response": Ưu tiên body thực tế trước (mặc định)
+    - "swagger": Ưu tiên Swagger schema trước
+    - "both": Kết hợp cả hai (Swagger metadata + body values)
+    """
+    print(
+        f"DEBUG merge_schema_and_body: source_preference={source_preference}")
 
     merged = {}
 
-    if not body_example:
-        print("DEBUG: Không có body example từ cURL")
-        return merged
+    # ==================== TÌM SCHEMA CHO ENDPOINT HIỆN TẠI ====================
+    request_schema_name = None
+    request_schema_fields = set()
 
-    # Chỉ lấy các fields từ body_example (request thực tế)
-    if isinstance(body_example, dict):
-        # Lấy trực tiếp từ body_example
-        for field_name, field_value in body_example.items():
+    if swagger_data:
+        request_schema_name = find_request_schema_for_endpoint(
+            swagger_data, method, url)
+        if request_schema_name and request_schema_name != "inline_schema":
+            request_schema_fields = get_all_fields_from_schema(
+                swagger_data, request_schema_name)
+            print(
+                f"DEBUG: Found schema '{request_schema_name}' with {len(request_schema_fields)} fields: {request_schema_fields}")
+
+    # ==================== XỬ LÝ THEO SOURCE PREFERENCE ====================
+    if source_preference == "swagger" and swagger_data and request_schema_name:
+        # ==================== ƯU TIÊN SWAGGER TRƯỚC ====================
+        print(f"DEBUG: Ưu tiên lấy từ Swagger schema '{request_schema_name}'")
+
+        # Lấy tất cả fields từ Swagger schema
+        swagger_fields = get_all_swagger_fields(swagger_data, method, url)
+
+        for field_name, swagger_info in swagger_fields.items():
+            # Kiểm tra xem field này có trong request schema không
+            is_request_field = field_name in request_schema_fields
+
             field_info = {
-                "type": type(field_value).__name__.lower() if field_value is not None else "unknown",
-                "required": False,  # Mặc định
-                "format": "",
-                "enum": [],
-                "min": None,
-                "max": None,
-                "example": field_value,
-                "description": "",
-                "ai_hint": ""
+                "type": swagger_info.get('type', 'unknown'),
+                "required": swagger_info.get('required', False),
+                "format": swagger_info.get('format', ""),
+                "enum": swagger_info.get('enum', []),
+                "min": swagger_info.get('min'),
+                "max": swagger_info.get('max'),
+                "example": swagger_info.get('example'),
+                "description": swagger_info.get('description', ""),
+                "ai_hint": "",
+                "_in_request_schema": is_request_field,
+                "_schema_name": request_schema_name if is_request_field else None,
+                "_source": "swagger"
             }
 
-            # Nếu có swagger, thêm thông tin từ schema
-            if swagger_data:
-                # Tìm schema tương ứng
-                schema_info = get_schema_info_for_field(
-                    swagger_data, method, url, field_name)
-                if schema_info:
-                    # Cập nhật thông tin từ schema
-                    field_info.update({
-                        "type": schema_info.get('type', field_info["type"]),
-                        "required": schema_info.get('required', field_info["required"]),
-                        "format": schema_info.get('format', ""),
-                        "enum": schema_info.get('enum', []),
-                        "min": schema_info.get('min'),
-                        "max": schema_info.get('max'),
-                        "description": schema_info.get('description', "")
-                    })
+            # Nếu có body example, cập nhật giá trị example
+            if body_example and isinstance(body_example, dict) and field_name in body_example:
+                field_info["example"] = body_example[field_name]
+                print(f"DEBUG: Updated example for '{field_name}' from body")
 
             merged[field_name] = field_info
 
-    print(f"DEBUG: Đã merge {len(merged)} fields từ body thực tế")
+        print(f"DEBUG: Đã thêm {len(merged)} fields từ Swagger schema")
+
+    elif source_preference == "both" and swagger_data and body_example:
+        # ==================== KẾT HỢP CẢ HAI ====================
+        print(f"DEBUG: Kết hợp Swagger metadata + Body values")
+
+        # Lấy từ Swagger trước
+        swagger_fields = get_all_swagger_fields(swagger_data, method, url)
+
+        if swagger_fields:
+            for field_name, swagger_info in swagger_fields.items():
+                # Kiểm tra xem field này có trong request schema không
+                is_request_field = field_name in request_schema_fields
+
+                field_info = {
+                    "type": swagger_info.get('type', 'unknown'),
+                    "required": swagger_info.get('required', False),
+                    "format": swagger_info.get('format', ""),
+                    "enum": swagger_info.get('enum', []),
+                    "min": swagger_info.get('min'),
+                    "max": swagger_info.get('max'),
+                    "description": swagger_info.get('description', ""),
+                    "ai_hint": "",
+                    "_in_request_schema": is_request_field,
+                    "_schema_name": request_schema_name if is_request_field else None,
+                    "_source": "swagger"
+                }
+
+                # Ưu tiên example từ body thực tế
+                if body_example and isinstance(body_example, dict) and field_name in body_example:
+                    field_info["example"] = body_example[field_name]
+                else:
+                    field_info["example"] = swagger_info.get('example')
+
+                merged[field_name] = field_info
+                print(
+                    f"DEBUG: Added Swagger field '{field_name}' (request: {is_request_field})")
+
+            print(f"DEBUG: Đã thêm {len(swagger_fields)} fields từ Swagger")
+        else:
+            print("DEBUG: Không có Swagger fields, chỉ dùng body")
+
+        # Thêm các fields có trong body nhưng không có trong Swagger
+        if isinstance(body_example, dict):
+            for field_name, field_value in body_example.items():
+                if field_name not in merged:
+                    # Kiểm tra xem field này có trong request schema không
+                    is_request_field = field_name in request_schema_fields
+
+                    merged[field_name] = create_field_from_value(field_value)
+                    merged[field_name].update({
+                        "_in_request_schema": is_request_field,
+                        "_schema_name": request_schema_name if is_request_field else None,
+                        "_source": "body"
+                    })
+                    print(
+                        f"DEBUG: Added body-only field '{field_name}' (request: {is_request_field})")
+
+            print(f"DEBUG: Đã thêm {len(body_example)} fields từ body")
+
+        print(f"DEBUG: Tổng cộng {len(merged)} fields (Swagger + Body)")
+
+    else:
+        # ==================== ƯU TIÊN RESPONSE THỰC TẾ (MẶC ĐỊNH) ====================
+        print("DEBUG: Ưu tiên lấy từ body thực tế")
+
+        if not body_example:
+            print("DEBUG: Không có body example từ cURL")
+            return merged
+
+        # Chỉ lấy các fields từ body_example (request thực tế)
+        if isinstance(body_example, dict):
+            for field_name, field_value in body_example.items():
+                # Kiểm tra xem field này có trong request schema không
+                is_request_field = field_name in request_schema_fields
+
+                field_info = create_field_from_value(field_value)
+                field_info.update({
+                    "_in_request_schema": is_request_field,
+                    "_schema_name": request_schema_name if is_request_field else None,
+                    "_source": "body"
+                })
+
+                # Nếu có swagger, thêm thông tin từ schema
+                if swagger_data and is_request_field:
+                    schema_info = get_schema_info_for_field(
+                        swagger_data, method, url, field_name)
+                    if schema_info:
+                        # Cập nhật thông tin từ schema
+                        field_info.update({
+                            "type": schema_info.get('type', field_info["type"]),
+                            "required": schema_info.get('required', field_info["required"]),
+                            "format": schema_info.get('format', field_info["format"]),
+                            "enum": schema_info.get('enum', field_info["enum"]),
+                            "min": schema_info.get('min'),
+                            "max": schema_info.get('max'),
+                            "description": schema_info.get('description', field_info["description"])
+                        })
+
+                merged[field_name] = field_info
+                print(
+                    f"DEBUG: Added body field '{field_name}' (request: {is_request_field})")
+
+        print(f"DEBUG: Đã merge {len(merged)} fields từ body thực tế")
+
+    # ==================== THÊM RESPONSE FIELDS (NẾU CÓ) ====================
+    # Response fields luôn được thêm từ response thực tế
+    # Chúng ta sẽ thêm response fields sau, khi có response
+
+    print(f"DEBUG: Tổng fields sau merge: {len(merged)}")
     return merged
+
+
+def get_all_swagger_fields_with_fallback(swagger_data, method, url):
+    """Lấy fields từ Swagger với fallback methods"""
+    fields = get_all_swagger_fields(swagger_data, method, url)
+
+    # Nếu không lấy được fields, thử fallback methods
+    if not fields and swagger_data:
+        print(f"DEBUG: Không lấy được fields, thử fallback...")
+
+        # Method 1: Tìm tất cả schemas và hiển thị
+        if 'components' in swagger_data and 'schemas' in swagger_data['components']:
+            schemas = swagger_data['components']['schemas']
+            print(f"DEBUG Fallback: Có {len(schemas)} schemas")
+
+            # Hiển thị tất cả schemas để debug
+            for schema_name, schema_def in schemas.items():
+                print(
+                    f"DEBUG Fallback: Schema '{schema_name}': type={schema_def.get('type')}")
+                if 'properties' in schema_def:
+                    print(
+                        f"DEBUG Fallback:   Properties: {list(schema_def['properties'].keys())}")
+
+        # Method 2: Thử tìm schema bằng pattern matching
+        endpoint_path = urlparse(url).path
+        for path, methods in swagger_data.get('paths', {}).items():
+            if method.lower() in methods:
+                operation = methods[method.lower()]
+                if 'requestBody' in operation:
+                    # Tìm $ref
+                    content = operation['requestBody'].get('content', {})
+                    if 'application/json' in content:
+                        schema = content['application/json'].get('schema', {})
+                        if '$ref' in schema:
+                            ref_path = schema['$ref']
+                            print(
+                                f"DEBUG Fallback: Found $ref in {path}: {ref_path}")
+
+    return fields
+
+
+def create_field_from_value(value):
+    """Tạo field object từ giá trị - minimal"""
+    if isinstance(value, bool):
+        field_type = 'boolean'
+    elif isinstance(value, (int, float)):
+        field_type = 'number'
+    elif isinstance(value, str):
+        field_type = 'string'
+    elif isinstance(value, list):
+        field_type = 'array'
+    elif isinstance(value, dict):
+        field_type = 'object'
+    else:
+        field_type = 'unknown'
+
+    return {
+        "type": field_type,
+        "required": False,
+        "format": "",
+        "enum": [],
+        "min": None,
+        "max": None,
+        "example": value,
+        "description": "",
+        "ai_hint": ""
+    }
+
+
+def get_all_swagger_fields(swagger_data, method, url):
+    """Lấy tất cả fields từ Swagger schema - FIXED với debug có kiểm soát"""
+    fields = {}
+
+    if not swagger_data or 'paths' not in swagger_data:
+        return fields
+
+    # Tìm path tương ứng
+    from urllib.parse import urlparse
+    parsed_url = urlparse(url)
+    endpoint_path = parsed_url.path
+
+    # Tìm matching path trong Swagger
+    matched_path = None
+    for path in swagger_data['paths'].keys():
+        if path == endpoint_path:
+            matched_path = path
+            break
+
+    if not matched_path:
+        # Chỉ debug khi không tìm thấy
+        print(f"DEBUG: Không tìm thấy path {endpoint_path} trong Swagger")
+        return fields
+
+    # Lấy operation
+    operation = swagger_data['paths'][matched_path].get(method.lower())
+    if not operation:
+        return fields
+
+    # Xử lý requestBody
+    if 'requestBody' in operation:
+        request_body = operation['requestBody']
+
+        if 'content' in request_body and 'application/json' in request_body['content']:
+            json_content = request_body['content']['application/json']
+            schema = json_content.get('schema', {})
+
+            # Xử lý $ref với debug minimal
+            if isinstance(schema, dict) and '$ref' in schema:
+                ref_path = schema['$ref']
+                # Chỉ in ref path, không in toàn bộ content
+                print(f"DEBUG: Resolving $ref: {ref_path}")
+                resolved_schema = resolve_ref(swagger_data, ref_path)
+
+                if isinstance(resolved_schema, dict):
+                    # Kiểm tra nếu đây là schema hợp lệ
+                    if 'type' in resolved_schema and 'properties' in resolved_schema:
+                        schema = resolved_schema
+                    else:
+                        # Có thể đã resolve đến components/schemas
+                        # Tìm schema trong components/schemas
+                        if ref_path.startswith('#/components/schemas/'):
+                            schema_name = ref_path.split('/')[-1]
+                            if 'components' in swagger_data and 'schemas' in swagger_data['components']:
+                                if schema_name in swagger_data['components']['schemas']:
+                                    schema = swagger_data['components']['schemas'][schema_name]
+
+            # Lấy properties từ schema
+            if isinstance(schema, dict) and 'properties' in schema:
+                required_fields = schema.get('required', [])
+
+                for prop_name, prop_schema in schema['properties'].items():
+                    # Tạo field info
+                    field_info = {
+                        "type": prop_schema.get('type', 'unknown') if isinstance(prop_schema, dict) else 'unknown',
+                        "required": prop_name in required_fields,
+                        "format": prop_schema.get('format', '') if isinstance(prop_schema, dict) else '',
+                        "enum": prop_schema.get('enum', []) if isinstance(prop_schema, dict) else [],
+                        "min": prop_schema.get('minimum', prop_schema.get('min', None)) if isinstance(prop_schema, dict) else None,
+                        "max": prop_schema.get('maximum', prop_schema.get('max', None)) if isinstance(prop_schema, dict) else None,
+                        "example": prop_schema.get('example') if isinstance(prop_schema, dict) else None,
+                        "description": prop_schema.get('description', '') if isinstance(prop_schema, dict) else ''
+                    }
+
+                    fields[prop_name] = field_info
+
+    return fields
+
+
+def debug_swagger_structure(swagger_data):
+    """Debug Swagger structure để hiểu format"""
+    print("=" * 50)
+    print("DEBUG SWAGGER STRUCTURE")
+    print("=" * 50)
+
+    # 1. Check components/schemas
+    if 'components' in swagger_data and 'schemas' in swagger_data['components']:
+        schemas = swagger_data['components']['schemas']
+        print(f"Found {len(schemas)} schemas in components/schemas:")
+        for schema_name, schema_def in schemas.items():
+            print(f"  - {schema_name}: type={schema_def.get('type', 'unknown')}")
+            if 'properties' in schema_def:
+                print(
+                    f"    Properties: {list(schema_def['properties'].keys())}")
+
+    # 2. Check paths
+    if 'paths' in swagger_data:
+        print(f"\nFound {len(swagger_data['paths'])} paths:")
+        for path, methods in swagger_data['paths'].items():
+            print(f"  - {path}: {list(methods.keys())}")
+
+            for method, operation in methods.items():
+                if 'requestBody' in operation:
+                    print(f"    {method.upper()}: Has requestBody")
+                    # Check ref
+                    content = operation['requestBody'].get('content', {})
+                    if 'application/json' in content:
+                        schema = content['application/json'].get('schema', {})
+                        if '$ref' in schema:
+                            print(f"      $ref: {schema['$ref']}")
+
+    print("=" * 50)
 
 
 def get_schema_info_for_field(swagger_data, method, url, field_name):
@@ -551,3 +881,79 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
 
     print(f"{'='*60}\n")
     return None, None
+
+
+def find_request_schema_for_endpoint(swagger_data, method, url):
+    """Tìm request schema được dùng cho endpoint hiện tại"""
+    if not swagger_data:
+        return None
+
+    from urllib.parse import urlparse
+    parsed_url = urlparse(url)
+    endpoint_path = parsed_url.path
+
+    # Debug: In tất cả paths
+    print(f"DEBUG find_schema: Looking for {method} {endpoint_path}")
+
+    # Tìm matching path
+    for path, methods in swagger_data.get('paths', {}).items():
+        # Simple exact match first
+        if path == endpoint_path:
+            print(f"DEBUG find_schema: Found exact path match: {path}")
+
+            if method.lower() in methods:
+                operation = methods[method.lower()]
+
+                # Tìm requestBody
+                if 'requestBody' in operation:
+                    content = operation['requestBody'].get('content', {})
+
+                    if 'application/json' in content:
+                        schema = content['application/json'].get('schema', {})
+
+                        # Nếu có $ref, lấy schema name
+                        if '$ref' in schema:
+                            ref_path = schema['$ref']
+                            if ref_path.startswith('#/components/schemas/'):
+                                schema_name = ref_path.split('/')[-1]
+                                print(
+                                    f"DEBUG find_schema: Found $ref to schema: {schema_name}")
+                                return schema_name
+
+                        # Nếu schema có properties trực tiếp
+                        elif 'properties' in schema:
+                            print(f"DEBUG find_schema: Found inline schema")
+                            return "inline_schema"
+
+    # print(f"DEBUG find_schema: No request schema found for {method} {endpoint_path}")
+    return None
+
+
+def get_all_fields_from_schema(swagger_data, schema_name):
+    """Lấy tất cả field names từ một schema"""
+    fields = set()
+
+    if not swagger_data or not schema_name:
+        return fields
+
+    # Tìm schema trong components/schemas
+    if 'components' in swagger_data and 'schemas' in swagger_data['components']:
+        schemas = swagger_data['components']['schemas']
+
+        if schema_name in schemas:
+            schema = schemas[schema_name]
+
+            # Lấy properties
+            if 'properties' in schema:
+                fields = set(schema['properties'].keys())
+                # print(f"DEBUG: Schema '{schema_name}' has fields: {fields}")
+
+            # Kiểm tra inheritance/allOf
+            if 'allOf' in schema:
+                for sub_schema in schema['allOf']:
+                    if '$ref' in sub_schema:
+                        ref_name = sub_schema['$ref'].split('/')[-1]
+                        fields.update(get_all_fields_from_schema(
+                            swagger_data, ref_name))
+
+    return fields

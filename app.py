@@ -1,4 +1,3 @@
-from components.utils import detect_swagger_for_endpoint
 import glob
 import io
 import os
@@ -21,7 +20,7 @@ import json
 from urllib.parse import urlparse, parse_qs, urlencode
 from components.newman_json_parser import extract_responses_from_newman_json
 from components.self_heal import self_heal_testcases_from_newman
-from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref
+from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref, detect_swagger_for_endpoint, find_request_schema_for_endpoint, get_all_fields_from_schema, create_field_from_value
 from components.generators import (
     fix_required_fields_in_testcases,
     generate_postman_collection,
@@ -1328,47 +1327,175 @@ with main_container:
         with st.container():
             st.subheader("3.5 Mô tả field cho AI")
 
-            # Toggle để bật/tắt Field Intelligence
+            # ========== THÊM PHẦN CHỌN NGUỒN FIELD INTELLIGENCE ==========
+            st.markdown("#### 📋 Chọn chiến lược lấy Field Intelligence")
+
+            # Kiểm tra có gì để lấy
+            has_swagger = st.session_state.get("swagger_data") is not None
+            has_body = False
+            if st.session_state.editor.get("body_raw"):
+                try:
+                    body_parsed = json.loads(
+                        st.session_state.editor["body_raw"])
+                    has_body = isinstance(
+                        body_parsed, dict) and len(body_parsed) > 0
+                except:
+                    pass
+
+            # Tạo options dựa trên có gì
+            source_options = []
+            source_descriptions = {}
+
+            if has_body:
+                source_options.append("Từ Body thực tế (ưu tiên)")
+                source_descriptions["Từ Body thực tế (ưu tiên)"] = """
+                **ƯU TIÊN BODY THỰC TẾ:**
+                - Lấy fields từ body bạn đã nhập trong cURL/editor
+                - Nếu có Swagger, bổ sung metadata (required, enum, format)
+                - Example values là giá trị thực tế bạn đã dùng
+                
+                **Phù hợp khi:**
+                - API đã thay đổi nhưng Swagger chưa cập nhật
+                - Bạn muốn test chính xác với dữ liệu thực tế
+                - Swagger không khớp hoặc thiếu fields
+                """
+
+            if has_swagger:
+                source_options.append("Từ Swagger (đầy đủ metadata)")
+                source_descriptions["Từ Swagger (đầy đủ metadata)"] = """
+                **ƯU TIÊN SWAGGER:**
+                - Lấy tất cả fields được định nghĩa trong Swagger
+                - Đầy đủ metadata: required, enum, min/max, format, description
+                - Example values từ Swagger hoặc body nếu có
+                
+                **Phù hợp khi:**
+                - Swagger đầy đủ và cập nhật
+                - Bạn muốn biết tất cả fields có thể có (kể cả optional)
+                - Cần validate theo đúng specification
+                """
+
+            if has_body and has_swagger:
+                source_options.append(
+                    "Kết hợp (Swagger metadata + Body values)")
+                source_descriptions["Kết hợp (Swagger metadata + Body values)"] = """
+                **KẾT HỢP TỐT NHẤT CẢ HAI:**
+                - Metadata (required, enum, format) từ Swagger
+                - Example values từ body thực tế
+                - Thêm cả fields có trong body nhưng không có trong Swagger
+                
+                **Cho kết quả đầy đủ nhất:**
+                - Biết required/optional từ Swagger
+                - Có giá trị mẫu thực tế từ body
+                - Đầy đủ cả fields định nghĩa và fields thực tế
+                """
+
+            if not source_options:
+                st.warning(
+                    "Chưa có body hoặc Swagger. Hãy send request với body hoặc có Swagger file.")
+                field_source = None
+                st.session_state.field_intelligence_source = None
+            else:
+                # Chọn mặc định: Body thực tế nếu có, nếu không thì Swagger
+                default_idx = 0 if has_body else (0 if has_swagger else 0)
+
+                # Lấy source cũ để so sánh
+                old_source = st.session_state.get("field_intelligence_source")
+
+                # Tạo radio với callback để tự động reload
+                field_source = st.radio(
+                    "Chọn nguồn để lấy field intelligence:",
+                    options=source_options,
+                    index=default_idx,
+                    key="field_intelligence_source_select"
+                )
+
+                # KIỂM TRA NGUỒN CÓ THAY ĐỔI KHÔNG - TỰ ĐỘNG RELOAD
+                if field_source != old_source:
+                    print(
+                        f"DEBUG: Nguồn field intelligence thay đổi: {old_source} -> {field_source}")
+                    # Xóa cache field intelligence cũ
+                    keys_to_delete = ["field_intelligence", "field_intelligence_edited",
+                                      "last_field_intelligence_prompt"]
+                    for key in keys_to_delete:
+                        if key in st.session_state:
+                            del st.session_state[key]
+
+                    # Cập nhật source mới
+                    st.session_state.field_intelligence_source = field_source
+
+                    # Hiển thị thông báo
+                    st.success(
+                        f"🔄 Đã chuyển sang nguồn: {field_source}. Đang reload fields...")
+
+                    # Dùng st.rerun() để reload
+                    st.rerun()
+                else:
+                    # Giữ nguyên source
+                    st.session_state.field_intelligence_source = field_source
+
+                # Hiển thị mô tả
+                with st.expander("ℹ️ Giải thích chiến lược", expanded=False):
+                    st.markdown(source_descriptions.get(
+                        field_source, "Không có mô tả"))
+
+                # Thêm lời khuyên
+                # if has_body and has_swagger:
+                #     st.info("""
+                #     **💡 Lời khuyên:**
+                #     - **Dùng Body thực tế** nếu bạn muốn test chính xác với data đang dùng
+                #     - **Dùng Swagger** nếu muốn biết tất cả fields có thể có và rules
+                #     - **Dùng Kết hợp** để có thông tin đầy đủ nhất (recommended)
+                #     """)
+
+            # ========== PHẦN CŨ (Toggle bật/tắt) ==========
             col_toggle, col_ai_help = st.columns([1, 1])
             with col_toggle:
                 show_field_intelligence = st.toggle(
                     "Bật Field Intelligence",
                     value=st.session_state.get(
                         "show_field_intelligence", False),
-                    help="Bật để nhập mô tả business và rule cho từng field"
+                    help="Bật để nhập mô tả business và rule cho từng field",
+                    disabled=field_source is None if 'field_source' in locals() else True
                 )
-                st.session_state.show_field_intelligence = show_field_intelligence
+
+                # KIỂM TRA TOGGLE CÓ THAY ĐỔI KHÔNG
+                old_toggle_state = st.session_state.get(
+                    "show_field_intelligence", False)
+                if show_field_intelligence != old_toggle_state:
+                    st.session_state.show_field_intelligence = show_field_intelligence
+                    if show_field_intelligence:
+                        # Bật toggle - reload fields
+                        if "field_intelligence" in st.session_state:
+                            del st.session_state.field_intelligence
+                        st.rerun()
 
             with col_ai_help:
                 ai_help_enabled = st.toggle(
                     "Trợ giúp từ AI",
                     value=st.session_state.get("ai_help_enabled", True),
                     help="AI được phép đoán thêm testcase dựa trên kinh nghiệm của nó",
-                    # Chỉ bật được khi Field Intelligence đang bật
                     disabled=not show_field_intelligence
                 )
                 st.session_state.ai_help_enabled = ai_help_enabled
 
             # Thông tin hướng dẫn
-            if show_field_intelligence:
-                st.info("""
-                **📝 Cách sử dụng Field Intelligence:**
-                1. **Ý nghĩa của trường**: Mô tả business ý nghĩa của field (ví dụ: "Tên của khách hàng")
-                2. **Quy tắc validate cho AI**: Luật, validate, cho AI (ví dụ: "Chỉ chứa chữ và số,không được trùng")
-                3. **Tập hợp các giá trị cho phép**: Dành cho các trường cho phép các giá trị cố định (ví dụ : "true,false")
-                
-                **Trợ giúp từ AI:**
-                - ✅ **BẬT**: AI được phép đoán thêm testcase dựa trên kinh nghiệm
-                - ❌ **TẮT**: AI chỉ sinh testcase theo đúng mô tả của bạn, không tự đoán
-                
-                **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
-                """)
+            # if show_field_intelligence and field_source:
+            #     st.info(f"""
+            #     **📝 Cách sử dụng Field Intelligence:**
+            #     - **Nguồn:** {field_source}
+            #     - **Ý nghĩa của trường:** Mô tả business ý nghĩa của field
+            #     - **Quy tắc validate cho AI:** Luật, validate cho AI
+            #     - **Tập hợp giá trị cho phép:** Dành cho các trường enum
 
-            if show_field_intelligence:
+            #     **Chỉnh sửa xong, AI sẽ tự dùng khi bạn bấm "Tạo Testcases với AI"**
+            #     """)
+
+            # ========== XỬ LÝ KHI BẬT FIELD INTELLIGENCE ==========
+            if show_field_intelligence and field_source:
                 # Kiểm tra và tạo field_intelligence nếu chưa có
-                if not st.session_state.get("field_intelligence") and st.session_state.get("curl_response_json"):
-                    with st.spinner("Đang phân tích fields từ response và Swagger..."):
-                        # Lấy body từ request
+                if not st.session_state.get("field_intelligence"):
+                    with st.spinner(f"Đang phân tích fields từ {field_source}..."):
+                        # Lấy body example từ editor
                         body_example = None
                         if st.session_state.editor.get("body_raw"):
                             try:
@@ -1378,18 +1505,46 @@ with main_container:
                                 body_example = st.session_state.editor.get(
                                     "body_parsed", {})
 
-                        # Merge schema và body
-                        merged_fields = merge_schema_and_body(
-                            st.session_state.get("swagger_data"),
-                            st.session_state.editor["method"].lower(),
-                            st.session_state.editor["url"],
-                            body_example
-                        )
+                        # Xác định source_preference dựa trên lựa chọn
+                        if "Body thực tế" in field_source:
+                            source_pref = "response"
+                        elif "Swagger" in field_source and "Kết hợp" not in field_source:
+                            source_pref = "swagger"
+                        elif "Kết hợp" in field_source:
+                            source_pref = "both"
+                        else:
+                            source_pref = "response"  # default
 
-                        # Thêm cả fields từ response nếu có
+                        # THÊM: Nếu chọn "Từ Body thực tế", CHỈ lấy từ body
+                        if "Body thực tế" in field_source:
+                            merged_fields = {}
+                            if body_example and isinstance(body_example, dict):
+                                for field_name, field_value in body_example.items():
+                                    merged_fields[field_name] = create_field_from_value(
+                                        field_value)
+                                    merged_fields[field_name]["_source"] = "body_only"
+                                    # Mặc định là request field
+                                    merged_fields[field_name]["_in_request_schema"] = True
+
+                            print(
+                                f"DEBUG: Chỉ lấy từ body thực tế: {list(merged_fields.keys())}")
+                        else:
+                            # Gọi hàm merge bình thường
+                            merged_fields = merge_schema_and_body(
+                                swagger_data=st.session_state.get(
+                                    "swagger_data"),
+                                method=st.session_state.editor["method"].lower(
+                                ),
+                                url=st.session_state.editor["url"],
+                                body_example=body_example,
+                                source_preference=source_pref
+                            )
+
+                        # Thêm response fields nếu có (luôn từ response thực tế)
                         if st.session_state.get("is_json_response", False):
                             response_fields = flatten_json(
                                 st.session_state.curl_response_json)
+
                             for path, value in response_fields.items():
                                 if path not in merged_fields:
                                     # Xác định kiểu từ giá trị
@@ -1419,22 +1574,100 @@ with main_container:
                                     }
 
                         st.session_state.field_intelligence = merged_fields
-                        st.success(
-                            f"Đã phân tích được {len(merged_fields)} fields")
-
-                        # Khởi tạo edited_data trong session state
                         st.session_state.field_intelligence_edited = merged_fields.copy()
 
-                # Hiển thị editor
+                        # Hiển thị thống kê
+                        if merged_fields:
+                            request_count = sum(1 for path in merged_fields.keys()
+                                                if not any(path.startswith(prefix) for prefix
+                                                           in ["response", "data.", "result.", "items.", "error."]))
+                            response_count = len(merged_fields) - request_count
+
+                            # st.success(f"""
+                            # ✅ Đã phân tích được {len(merged_fields)} fields:
+                            # - **{request_count} fields** trong request
+                            # - **{response_count} fields** trong response
+
+                            # **Nguồn:** {field_source}
+                            # """)
+
+                # ========== HIỂN THỊ THÔNG TIN HIỆN TẠI ==========
+                if st.session_state.get("field_intelligence"):
+                    col_stats, col_reset = st.columns([3, 1])
+
+                    with col_stats:
+                        current_count = len(
+                            st.session_state.field_intelligence)
+                        request_count = sum(1 for path in st.session_state.field_intelligence.keys()
+                                            if not any(path.startswith(prefix) for prefix
+                                                       in ["response", "data.", "result.", "items.", "error."]))
+
+                        # st.caption(f"📊 Đang dùng: **{field_source}** | {current_count} fields ({request_count} request fields)")
+
+                    with col_reset:
+                        if st.button("🔄 Reset Fields", type="secondary", use_container_width=True,
+                                     help="Xóa tất cả fields và reload từ đầu"):
+                            keys_to_delete = [
+                                "field_intelligence", "field_intelligence_edited"]
+                            for key in keys_to_delete:
+                                if key in st.session_state:
+                                    del st.session_state[key]
+                            st.rerun()
+
+                # ========== HIỂN THỊ EDITOR ==========
                 if st.session_state.get("field_intelligence"):
                     # Tạo DataFrame từ edited data (nếu có), nếu không thì từ gốc
                     if "field_intelligence_edited" not in st.session_state:
                         st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
 
                     # Chuyển dict thành DataFrame (chuyển enum list thành string)
+                    # Trong phần tạo field_list
                     field_list = []
                     for path, data in st.session_state.field_intelligence_edited.items():
                         row = {"Path": path}
+
+                        # ========== LOGIC TỔNG QUÁT ==========
+                        # 1. Kiểm tra metadata từ merge_schema_and_body
+                        if "_in_request_schema" in data:
+                            # Dùng metadata từ hàm merge
+                            is_response_field = not data["_in_request_schema"]
+                        else:
+                            # 2. Fallback: phân tích từ path
+                            # Lấy field base (loại bỏ array index và nested)
+                            field_base = path.split('.')[0].split('[')[0]
+
+                            # 3. Lấy tất cả request schemas từ Swagger (nếu có)
+                            request_schema_fields = set()
+                            if st.session_state.get("swagger_data"):
+                                # Tìm schema cho endpoint hiện tại
+                                schema_name = find_request_schema_for_endpoint(
+                                    st.session_state.swagger_data,
+                                    st.session_state.editor["method"].lower(),
+                                    st.session_state.editor["url"]
+                                )
+
+                                if schema_name and schema_name != "inline_schema":
+                                    request_schema_fields = get_all_fields_from_schema(
+                                        st.session_state.swagger_data,
+                                        schema_name
+                                    )
+
+                            # 4. Phân loại:
+                            #    - Field base có trong request schema → REQUEST
+                            #    - Ngược lại → RESPONSE
+                            is_response_field = field_base not in request_schema_fields
+
+                            # Debug
+                            if request_schema_fields:
+                                print(
+                                    f"DEBUG: Field '{path}' -> base='{field_base}' -> in schema: {field_base in request_schema_fields}")
+
+                        row["_is_response"] = is_response_field
+
+                        # Debug: in ra phân loại
+                        if "message" in path or path in ["data", "count", "reason"]:
+                            print(
+                                f"DEBUG: '{path}' -> {'RESPONSE' if is_response_field else 'REQUEST'}")
 
                         # Tạo bản sao để không ảnh hưởng dữ liệu gốc
                         data_copy = data.copy()
@@ -1453,20 +1686,23 @@ with main_container:
                         field_list.append(row)
 
                     if field_list:
-                        field_df = pd.DataFrame(field_list)
-
                         # Tạo tabs cho các loại field
                         tab_request, tab_response = st.tabs(
                             ["Các trường trong body", "Các trường trong response"])
 
                         with tab_request:
-                            # Lọc fields từ request (dựa trên path hoặc logic)
-                            request_fields = [f for f in field_list
-                                              if not f["Path"].startswith("response")
-                                              and not f["Path"].startswith("data.")]
+                            # Lọc fields từ request
+                            request_fields = []
+                            for f in field_list:
+                                if not f["_is_response"]:  # Dùng flag đã phân loại
+                                    request_fields.append(f)
 
                             if request_fields:
                                 request_df = pd.DataFrame(request_fields)
+                                # Xóa cột debug
+                                if "_is_response" in request_df.columns:
+                                    request_df = request_df.drop(
+                                        columns=["_is_response"])
 
                                 # Sử dụng một key cố định để tránh reset
                                 edited_request_df = st.data_editor(
@@ -1475,7 +1711,6 @@ with main_container:
                                         "Path": st.column_config.TextColumn("Tên trường", disabled=True),
                                         "type": st.column_config.TextColumn("Kiểu dữ liệu", disabled=True),
                                         "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
-                                        # "format": st.column_config.TextColumn("Định dạng"),
                                         "enum": st.column_config.TextColumn("Tập hợp các giá trị cho phép"),
                                         "min": st.column_config.NumberColumn("Min"),
                                         "max": st.column_config.NumberColumn("Max"),
@@ -1489,19 +1724,16 @@ with main_container:
                                             help="Rule, constraint, validation cho AI"
                                         )
                                     },
-                                    # column_order=["Path", "type", "required", "format", "enum",
-                                    #               "min", "max", "example", "description", "ai_hint"],
-                                    column_order=["Path", "type", "required",  "enum",
+                                    column_order=["Path", "type", "required", "enum",
                                                   "min", "max", "example", "description", "ai_hint"],
                                     num_rows="fixed",
                                     use_container_width=True,
                                     hide_index=True,
-                                    key="request_fields_editor_fixed"  # Key cố định
+                                    key="request_fields_editor_fixed"
                                 )
 
-                                # Nút để lưu thay đổi (chỉ khi người dùng muốn)
-                                col_save, col_reset = st.columns(2)
-                                # Thêm import nếu chưa có
+                                # Nút để lưu thay đổi
+                                col_save, col_reset_req = st.columns(2)
                                 with col_save:
                                     if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True,
                                                  key="save_request_fields"):
@@ -1541,51 +1773,26 @@ with main_container:
 
                                             # Hiển thị kết quả
                                             if errors:
-                                                error_msg = f"❌ Lỗi: {'; '.join(errors)}"
-                                                st.session_state.last_save_status = {
-                                                    "type": "error",
-                                                    "message": error_msg,
-                                                    "time": time.time()
-                                                }
-                                                st.rerun()
+                                                st.error(
+                                                    f"❌ Lỗi: {'; '.join(errors)}")
                                             else:
-                                                success_msg = f"✅ Đã lưu {updated_count} request fields"
-                                                st.session_state.last_save_status = {
-                                                    "type": "success",
-                                                    "message": success_msg,
-                                                    "time": time.time()
-                                                }
+                                                st.success(
+                                                    f"✅ Đã lưu {updated_count} request fields")
+                                                # Tự động refresh sau 1 giây
+                                                time.sleep(1)
                                                 st.rerun()
 
                                         except Exception as e:
-                                            st.session_state.last_save_status = {
-                                                "type": "error",
-                                                "message": f"❌ Lỗi hệ thống: {str(e)}",
-                                                "time": time.time()
-                                            }
-                                            st.rerun()
+                                            st.error(
+                                                f"❌ Lỗi hệ thống: {str(e)}")
 
-                                # HIỂN THỊ THÔNG BÁO SAU KHI RERUN
-                                # Thêm phần này sau nút lưu (cùng cấp với with col_save:)
-
-                                if "last_save_status" in st.session_state:
-                                    status = st.session_state.last_save_status
-                                    # Hiển thị trong 3 giây
-                                    if time.time() - status["time"] < 3:
-                                        if status["type"] == "success":
-                                            st.success(status["message"])
-                                        else:
-                                            st.error(status["message"])
-                                    else:
-                                        # Tự động xóa sau 3 giây
-                                        del st.session_state.last_save_status
-
-                                with col_reset:
+                                with col_reset_req:
                                     if st.button("↩️ Hoàn tác Request Fields", type="secondary", use_container_width=True):
                                         # Reset về giá trị gốc
                                         st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
                                         st.success(
                                             "✅ Đã hoàn tác về giá trị gốc")
+                                        time.sleep(1)
                                         st.rerun()
 
                                 st.caption(
@@ -1596,11 +1803,17 @@ with main_container:
 
                         with tab_response:
                             # Lọc fields từ response
-                            response_fields = [f for f in field_list
-                                               if f["Path"].startswith(("response", "data.", "result.", "items."))]
+                            response_fields = []
+                            for f in field_list:
+                                if f["_is_response"]:  # Dùng flag đã phân loại
+                                    response_fields.append(f)
 
                             if response_fields:
                                 response_df = pd.DataFrame(response_fields)
+                                # Xóa cột debug
+                                if "_is_response" in response_df.columns:
+                                    response_df = response_df.drop(
+                                        columns=["_is_response"])
 
                                 edited_response_df = st.data_editor(
                                     response_df,
@@ -1622,7 +1835,7 @@ with main_container:
                                     num_rows="fixed",
                                     use_container_width=True,
                                     hide_index=True,
-                                    key="response_fields_editor_fixed"  # Key cố định
+                                    key="response_fields_editor_fixed"
                                 )
 
                                 # Nút để lưu thay đổi
@@ -1638,6 +1851,7 @@ with main_container:
                                                 })
                                         st.success(
                                             "✅ Đã lưu thay đổi response fields")
+                                        time.sleep(1)
                                         st.rerun()
 
                                 with col_reset2:
@@ -1646,19 +1860,11 @@ with main_container:
                                         st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
                                         st.success(
                                             "✅ Đã hoàn tác về giá trị gốc")
+                                        time.sleep(1)
                                         st.rerun()
                             else:
                                 st.info(
                                     "Chưa có response fields. Hãy send request để nhận response.")
-
-                        # Nút reset tất cả (giữ lại)
-                        if st.button("🔄 Reset tất cả về mặc định", type="secondary", use_container_width=True):
-                            st.session_state.field_intelligence = {}
-                            st.session_state.field_intelligence_edited = {}
-                            st.rerun()
-
-                        st.caption(
-                            f"📊 Tổng: {len(field_list)} fields | Chỉnh sửa → Lưu → AI sẽ dùng khi gen testcase")
 
                     else:
                         st.info(
@@ -1679,10 +1885,8 @@ with main_container:
                 #         field_config = json.loads(uploaded_field_config.read())
                 #         if "fields" in field_config:
                 #             st.session_state.field_intelligence = field_config["fields"]
-                #             st.session_state.field_intelligence_edited = field_config["fields"].copy(
-                #             )
-                #             st.success(
-                #                 f"Đã load {len(field_config['fields'])} fields từ config file")
+                #             st.session_state.field_intelligence_edited = field_config["fields"].copy()
+                #             st.success(f"Đã load {len(field_config['fields'])} fields từ config file")
                 #             st.rerun()
                 #     except Exception as e:
                 #         st.error(f"Lỗi khi đọc file config: {e}")
@@ -2619,7 +2823,7 @@ with main_container:
                 index=0  # Mặc định chọn dòng đầu tiên (hướng dẫn)
             )
 
-            print("DEBUG - selected_label:", selected_label)
+            # print("DEBUG - selected_label:", selected_label)
 
             # Chỉ render khi đã chọn testcase thật (không phải dòng hướng dẫn)
             if selected_label and selected_label != "-- Chọn một testcase --" and selected_label in tc_map:
@@ -3617,9 +3821,9 @@ with main_container:
 
                                         # Headers với cột Pass/Fail
                                         headers = [
-                                            "STT", "Mô tả Testcase", "Actual Status",
+                                            "STT", "Mô tả Testcase", "Status thực tế",
                                             "Kết quả", "Tester Review",
-                                            "Headers (Self-Healed)", "Request Body", "Response Body"
+                                            "Headers", "Request Body", "Response"
                                         ]
 
                                         # Header style
@@ -3672,40 +3876,156 @@ with main_container:
                                                 auto_result = "⚠️ UNKNOWN"
                                                 result_color = "FFEB9C"
 
-                                            # ==================== LẤY HEADERS TỪ HEALED COLLECTION ====================
+                                            # ==================== LẤY HEADERS CHO EXCEL - RECREATE SELF-HEAL LOGIC ====================
                                             tc_name = req.get(
                                                 "name", f"Testcase {i+1}")
                                             headers_dict = {}
-                                            headers_source = "Not found"
+                                            headers_source = "Unknown"
 
-                                            # Cố gắng tìm headers từ healed collection bằng nhiều cách
-                                            for healed_name in headers_from_healed_collection.keys():
-                                                # Cách 1: Tìm theo tên testcase (loại bỏ phần suffix)
-                                                clean_tc_name = tc_name.replace(
-                                                    " [Healed-AI-Headers]", "")
-                                                if clean_tc_name in healed_name or healed_name in clean_tc_name:
-                                                    headers_dict = headers_from_healed_collection[healed_name]
-                                                    headers_source = f"Healed Collection: {healed_name}"
-                                                    break
-
-                                            # Cách 2: Nếu không tìm thấy, thử match theo index
-                                            if not headers_dict and i < len(headers_from_healed_collection):
-                                                healed_names = list(
-                                                    headers_from_healed_collection.keys())
-                                                if i < len(healed_names):
-                                                    healed_name = healed_names[i]
-                                                    headers_dict = headers_from_healed_collection[healed_name]
-                                                    headers_source = f"Healed Collection (by index): {healed_name}"
-
-                                            # Cách 3: Dùng từ actual response như fallback
-                                            if not headers_dict:
-                                                headers_dict = req.get(
-                                                    "request_headers", {})
-                                                headers_source = "Actual Response"
+                                            try:
+                                                # DEBUG: In thông tin để trace
                                                 print(
-                                                    f"WARNING: Using headers from actual response for '{tc_name}'")
+                                                    f"DEBUG Excel: Processing testcase {i+1}: '{tc_name}'")
 
-                                            # Format headers cho Excel
+                                                # ==================== CÁCH 1: TỪ AI-GENERATED TESTCASES (GIỐNG SELF-HEAL) ====================
+                                                original_testcases = st.session_state.get(
+                                                    "generated_testcases", [])
+
+                                                if i < len(original_testcases):
+                                                    original_tc = original_testcases[i]
+                                                    print(
+                                                        f"DEBUG: Found original TC at index {i}")
+
+                                                    # 1. Xác định source request - GIỐNG Self-Heal
+                                                    original_request = {}
+                                                    if "request" in original_tc:
+                                                        original_request = original_tc["request"]
+                                                        print(
+                                                            f"DEBUG: Using 'request' field")
+                                                    elif "modified_request" in original_tc:
+                                                        original_request = original_tc["modified_request"]
+                                                        print(
+                                                            f"DEBUG: Using 'modified_request' field")
+                                                    else:
+                                                        print(
+                                                            f"DEBUG: No request field found in original TC")
+
+                                                    # 2. Extract headers - GIỐNG Self-Heal
+                                                    if original_request:
+                                                        # ƯU TIÊN 1: 'header' field (Postman format)
+                                                        if "header" in original_request:
+                                                            headers_data = original_request["header"]
+                                                            print(
+                                                                f"DEBUG: Found 'header' field, type: {type(headers_data)}")
+
+                                                            if isinstance(headers_data, list):
+                                                                for h in headers_data:
+                                                                    if isinstance(h, dict):
+                                                                        key = h.get(
+                                                                            "key", "").strip()
+                                                                        value = str(
+                                                                            h.get("value", "")).strip()
+                                                                        if key:  # Chỉ thêm nếu có key
+                                                                            headers_dict[key] = value
+                                                                print(
+                                                                    f"DEBUG: Extracted {len(headers_dict)} headers from 'header' list")
+
+                                                        # ƯU TIÊN 2: 'headers' field (camelCase)
+                                                        elif "headers" in original_request:
+                                                            headers_data = original_request["headers"]
+                                                            print(
+                                                                f"DEBUG: Found 'headers' field, type: {type(headers_data)}")
+
+                                                            if isinstance(headers_data, dict):
+                                                                headers_dict = {
+                                                                    k: str(v).strip() for k, v in headers_data.items() if k}
+                                                            elif isinstance(headers_data, list):
+                                                                for h in headers_data:
+                                                                    if isinstance(h, dict) and "key" in h:
+                                                                        key = h["key"].strip(
+                                                                        )
+                                                                        value = str(
+                                                                            h.get("value", "")).strip()
+                                                                        if key:
+                                                                            headers_dict[key] = value
+                                                            print(
+                                                                f"DEBUG: Extracted {len(headers_dict)} headers from 'headers' field")
+
+                                                    # 3. Fallback: Nếu không có headers từ AI collection, dùng từ editor
+                                                    if not headers_dict:
+                                                        print(
+                                                            f"DEBUG: No headers from AI collection, using editor headers")
+                                                        editor_headers = st.session_state.editor.get(
+                                                            "headers", {})
+                                                        headers_dict = {
+                                                            k: str(v).strip() for k, v in editor_headers.items() if k}
+                                                        headers_source = "Editor Headers"
+
+                                                    else:
+                                                        headers_source = f"AI Collection (exact copy)"
+
+                                                    # 4. ĐẢM BẢO Content-Type (nếu có body) - GIỐNG Self-Heal
+                                                    body_type = st.session_state.editor.get(
+                                                        "body_type", "none")
+                                                    if body_type != "none":
+                                                        # Kiểm tra xem đã có Content-Type chưa (không phân biệt hoa thường)
+                                                        has_content_type = any(
+                                                            key.lower() == "content-type" for key in headers_dict.keys())
+
+                                                        if not has_content_type:
+                                                            content_type_map = {
+                                                                "form-data": "multipart/form-data",
+                                                                "x-www-form-urlencoded": "application/x-www-form-urlencoded",
+                                                                "raw": "application/json"
+                                                            }
+                                                            content_type = content_type_map.get(
+                                                                body_type, "application/json")
+                                                            headers_dict["Content-Type"] = content_type
+                                                            print(
+                                                                f"DEBUG: Added Content-Type: {content_type}")
+
+                                                    print(
+                                                        f"DEBUG: Final headers count: {len(headers_dict)}")
+
+                                                else:
+                                                    print(
+                                                        f"DEBUG: No original TC at index {i}")
+
+                                                    # ==================== CÁCH 2: TỪ EDITOR (fallback 1) ====================
+                                                    editor_headers = st.session_state.editor.get(
+                                                        "headers", {})
+                                                    if editor_headers:
+                                                        headers_dict = {
+                                                            k: str(v).strip() for k, v in editor_headers.items() if k}
+                                                        headers_source = "Editor Headers (no original TC)"
+                                                        print(
+                                                            f"DEBUG: Using editor headers: {len(headers_dict)} items")
+
+                                                    # ==================== CÁCH 3: TỪ ACTUAL RESPONSE (fallback 2) ====================
+                                                    else:
+                                                        headers_dict = req.get(
+                                                            "request_headers", {})
+                                                        if headers_dict:
+                                                            headers_source = "Actual Response Headers"
+                                                            print(
+                                                                f"DEBUG: Using actual response headers: {len(headers_dict)} items")
+                                                        else:
+                                                            headers_source = "No Headers Found"
+                                                            print(
+                                                                f"DEBUG: No headers found from any source")
+
+                                            except Exception as e:
+                                                print(
+                                                    f"ERROR extracting headers for testcase {i+1}: {str(e)}")
+                                                import traceback
+                                                print(traceback.format_exc())
+
+                                                # Fallback cứu hộ
+                                                headers_dict = req.get(
+                                                    "request_headers", {}) or {}
+                                                headers_source = f"Error Fallback: {str(e)[:50]}"
+
+                                            # Format cho Excel
                                             if headers_dict:
                                                 headers_str = json.dumps(
                                                     headers_dict, ensure_ascii=False, indent=2)
@@ -3714,8 +4034,11 @@ with main_container:
                                             else:
                                                 headers_str = "{}"
                                                 headers_count = 0
-                                                print(
-                                                    f"WARNING: No headers found for '{tc_name}'")
+
+                                            # Thêm comment về nguồn headers
+                                            headers_comment = f"Source: {headers_source}, Count: {headers_count}"
+                                            print(
+                                                f"DEBUG Excel Headers for '{tc_name}': {headers_comment}")
 
                                             # Chuyển đổi các dictionary thành JSON string
                                             request_body = req.get(
