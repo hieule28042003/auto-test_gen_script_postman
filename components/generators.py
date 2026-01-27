@@ -537,9 +537,16 @@ Negative - Invalid taxCode (đúng):
 }}
 → Sai hoàn toàn! Không được dùng key meta kiểu này.
 
-**YÊU CẦU CHUNG:**
-- Sinh khoảng 12–20 testcase: 1–2 Positive, còn lại Negative (missing, invalid, range, enum, format), Edge, Security nếu phù hợp.
-- Mỗi testcase chỉ vi phạm/duy trì ĐÚNG MỘT điều kiện.
+**YÊU CẦU CHUNG (ĐẦY ĐỦ, BÁM SÁT FIELD INTELLIGENCE):**
+- Sinh **đủ bộ testcase** theo rules sau (tổng số không giới hạn, miễn đúng logic):
+    1) Positive: 1–2 case hợp lệ (tất cả required, enum đúng, format đúng).
+    2) Với **mỗi required field**: ít nhất **1 case missing** field đó.
+    3) Với **mỗi enum field**: ít nhất **1 case giá trị ngoài enum**, và **1 case rỗng/null** nếu mô tả cho phép kiểm tra rỗng.
+    4) Với **mỗi field có min/max**: ít nhất **1 case dưới min** và **1 case trên max** (nếu min/max có giá trị).
+    5) Với **mỗi field có format/regex**: ít nhất **1 case sai format** (ví dụ email sai, phone sai pattern).
+    6) Với **business rule “unique/duplicate”** trong ai_hint/description: thêm **1 case duplicate** gây lỗi.
+    7) Nếu có **range/number**: thêm **1 case kiểu dữ liệu sai** (string cho number).
+- Mỗi testcase chỉ vi phạm ĐÚNG **1 điều kiện**.
 - expected_status: 200 cho positive, 400/422 cho validation error, 401/403 cho auth, v.v.
 - Return **CHỈ** một mảng JSON array, KHÔNG có bất kỳ text giải thích, comment, markdown nào ngoài JSON.
 
@@ -616,8 +623,11 @@ Negative - Invalid taxCode (đúng):
 
         try:
             testcases = json.loads(json_str)
+            req_required_fields = [
+                path for path, spec in (field_intelligence or {}).items() if spec.get('required')
+            ] if field_intelligence else []
             testcases = normalize_ai_testcases(
-                testcases, request_info.get('body_parsed', {}))
+                testcases, request_info.get('body_parsed', {}), req_required_fields)
             # ==================== VALIDATE TRONG STRICT MODE HOẶC AI HELP DISABLED ====================
             if (strict_mode or not ai_help_enabled) and field_intelligence:
                 validated_testcases = []
@@ -686,6 +696,13 @@ Negative - Invalid taxCode (đúng):
                         except:
                             pass
                         obj_start = None
+
+            # Normalize lại (xử lý missing/remove) trước khi filter strict
+            req_required_fields = [
+                path for path, spec in (field_intelligence or {}).items() if spec.get('required')
+            ] if field_intelligence else []
+            testcases = normalize_ai_testcases(
+                testcases, request_info.get('body_parsed', {}), req_required_fields)
 
             # Apply strict mode filter nếu cần
             if (strict_mode or not ai_help_enabled) and field_intelligence and testcases:
@@ -1364,13 +1381,29 @@ def fix_required_fields_in_testcases(testcases, original_request_body, field_int
     return fixed_testcases
 
 
-def normalize_ai_testcases(testcases, base_body):
+def normalize_ai_testcases(testcases, base_body, required_fields=None):
     """
     Fix các testcase mà AI sinh sai (dùng meta như body_remove)
     base_body: dict body mẫu từ request gốc
+    required_fields: list path (dot) của các field bắt buộc để xử lý case missing
     """
+    required_fields = required_fields or []
     if not testcases:
         return testcases
+
+    def remove_nested(dct, path):
+        parts = path.split('.') if isinstance(path, str) else []
+        cur = dct
+        for i, p in enumerate(parts):
+            if not isinstance(cur, dict):
+                return False
+            if p not in cur:
+                return False
+            if i == len(parts) - 1:
+                cur.pop(p, None)
+                return True
+            cur = cur[p]
+        return False
 
     fixed = []
     for tc in testcases:
@@ -1398,6 +1431,15 @@ def normalize_ai_testcases(testcases, base_body):
                 # Bỏ qua hoặc log, nhưng ít nhất giữ body gốc
                 tc['modified_request']['body'] = base_body.copy()
                 break
+
+        # Nếu tên/description thể hiện missing nhưng field vẫn còn → xóa một required field
+        name_desc = (tc.get('name', '') + ' ' +
+                     tc.get('description', '')).lower()
+        if any(keyword in name_desc for keyword in ["missing", "thiếu", "absent"]):
+            # chọn field bắt buộc đầu tiên còn tồn tại
+            for req in required_fields:
+                if remove_nested(body, req):
+                    break
 
         fixed.append(tc)
 

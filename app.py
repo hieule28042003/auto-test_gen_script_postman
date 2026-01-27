@@ -310,8 +310,8 @@ def predict_testcase_count(field_intelligence, request_info=None, response_info=
     else:
         total = base_testcases
 
-    # Giới hạn cuối cùng
-    total = min(max(10, total), 40)  # Giới hạn 10-40 testcases
+    # Giới hạn cuối cùng: không còn kẹp cứng 10-40, chỉ đảm bảo >=1
+    total = max(1, total)
 
     return int(total), detailed_breakdown
 
@@ -1386,6 +1386,8 @@ with main_container:
                 except:
                     has_body = False
 
+            has_query = bool(st.session_state.editor.get("query_params"))
+
             # Tạo options dựa trên có gì
             source_options = []
             source_descriptions = {}
@@ -1402,6 +1404,14 @@ with main_container:
                 - API đã thay đổi nhưng Swagger chưa cập nhật
                 - Bạn muốn test chính xác với dữ liệu thực tế
                 - Swagger không khớp hoặc thiếu fields
+                """
+
+            if has_query:
+                source_options.append("Từ Query Params")
+                source_descriptions["Từ Query Params"] = """
+                **QUERY PARAMS:**
+                - Lấy danh sách query params bạn nhập ở tab Query Params
+                - Dùng cho API không có body (GET/DELETE...)
                 """
 
             if has_swagger:
@@ -1552,6 +1562,8 @@ with main_container:
                         # Xác định source_preference dựa trên lựa chọn
                         if "Body thực tế" in field_source:
                             source_pref = "response"
+                        elif "Query Params" in field_source:
+                            source_pref = "query_only"
                         elif "Swagger" in field_source and "Kết hợp" not in field_source:
                             source_pref = "swagger"
                         elif "Kết hợp" in field_source:
@@ -1572,6 +1584,17 @@ with main_container:
 
                             print(
                                 f"DEBUG: Chỉ lấy từ body thực tế: {list(merged_fields.keys())}")
+                        elif "Query Params" in field_source:
+                            merged_fields = {}
+                            qparams = st.session_state.editor.get(
+                                "query_params", {}) or {}
+                            for qk, qv in qparams.items():
+                                merged_fields[f"query.{qk}"] = create_field_from_value(
+                                    qv)
+                                merged_fields[f"query.{qk}"]["_source"] = "query_only"
+                                merged_fields[f"query.{qk}"]["_in_request_schema"] = True
+                            print(
+                                f"DEBUG: Chỉ lấy từ query params: {list(merged_fields.keys())}")
                         else:
                             # Gọi hàm merge bình thường
                             merged_fields = merge_schema_and_body(
@@ -1583,6 +1606,19 @@ with main_container:
                                 body_example=body_example,
                                 source_preference=source_pref
                             )
+
+                        # Thêm query params vào merged_fields nếu chưa có (fallback cho các source khác)
+                        if st.session_state.editor.get("query_params"):
+                            qparams = st.session_state.editor.get(
+                                "query_params", {}) or {}
+                            for qk, qv in qparams.items():
+                                key = f"query.{qk}"
+                                if key not in merged_fields:
+                                    merged_fields[key] = create_field_from_value(
+                                        qv)
+                                    merged_fields[key]["_source"] = merged_fields[key].get(
+                                        "_source", "query_params")
+                                    merged_fields[key]["_in_request_schema"] = True
 
                         # Thêm response fields nếu có (luôn từ response thực tế)
                         if st.session_state.get("is_json_response", False):
@@ -2190,8 +2226,8 @@ with main_container:
                     base_testcases += edge_cases
 
                     # Điều chỉnh tổng số
-                    total = min(max(15, base_testcases),
-                                100)  # Giới hạn 15-100
+                    # Bỏ giới hạn trên để không khóa số lượng testcase dự đoán
+                    total = max(15, base_testcases)
 
                     return int(total), detailed_breakdown
 
@@ -2233,10 +2269,17 @@ with main_container:
                         has_swagger=has_swagger
                     )
 
+                # Mặc định "Toàn bộ" sẽ vượt mức dự đoán để bao phủ thêm
+                full_generation_target = max(
+                    int(predicted_testcases * 1.5),
+                    predicted_testcases + 20,
+                    65
+                )
+
                 # Tạo options với số testcase dự đoán
                 gen_options_with_count = [
                     f"Batch 1: Positive + Validation cơ bản (Nhanh nhất) [~{min(25, predicted_testcases)} cases]",
-                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{predicted_testcases} cases]",
+                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{full_generation_target} cases]",
                     "Tùy chỉnh số lượng"
                 ]
 
@@ -2247,17 +2290,18 @@ with main_container:
                 )
 
                 if "Tùy chỉnh" in gen_option:
+                    slider_max = max(300, int(full_generation_target * 2))
                     target_total = st.slider(
-                        "Số testcase muốn sinh", 10, 100, predicted_testcases, 5)
+                        "Số testcase muốn sinh", 65, slider_max, full_generation_target, 5)
                     st.caption(
-                        f"💡 Gợi ý: Nên sinh khoảng {predicted_testcases} testcase để cover đủ")
+                        f"💡 Gợi ý: Dự đoán ~{predicted_testcases}, đang đề xuất ~{full_generation_target} để bao quát rộng hơn")
                 else:
                     if "Batch 1" in gen_option:
                         target_total = min(25, predicted_testcases)
                         st.info(
                             f"📦 **Batch 1 sẽ sinh:** {target_total} testcase cơ bản nhất")
                     else:
-                        target_total = predicted_testcases
+                        target_total = full_generation_target
 
                         # Hiển thị breakdown chi tiết
                         with st.expander("📊 Debug testcase sẽ sinh", expanded=False):

@@ -2189,10 +2189,17 @@ with main_container:
                         has_swagger=has_swagger
                     )
 
+                # Mặc định "Toàn bộ" sẽ vượt mức dự đoán để bao phủ thêm
+                full_generation_target = max(
+                    int(predicted_testcases * 1.5),
+                    predicted_testcases + 20,
+                    65
+                )
+
                 # Tạo options với số testcase dự đoán
                 gen_options_with_count = [
                     f"Batch 1: Positive + Validation cơ bản (Nhanh nhất) [~{min(25, predicted_testcases)} cases]",
-                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{predicted_testcases} cases]",
+                    f"Toàn bộ: Bao quát đầy đủ các trường hợp [~{full_generation_target} cases]",
                     "Tùy chỉnh số lượng"
                 ]
 
@@ -2203,17 +2210,18 @@ with main_container:
                 )
 
                 if "Tùy chỉnh" in gen_option:
+                    slider_max = max(300, int(full_generation_target * 2))
                     target_total = st.slider(
-                        "Số testcase muốn sinh", 10, 100, predicted_testcases, 5)
+                        "Số testcase muốn sinh", 65, slider_max, full_generation_target, 5)
                     st.caption(
-                        f"💡 Gợi ý: Nên sinh khoảng {predicted_testcases} testcase để cover đủ")
+                        f"💡 Gợi ý: Dự đoán ~{predicted_testcases}, đang đề xuất ~{full_generation_target} để bao quát rộng hơn")
                 else:
                     if "Batch 1" in gen_option:
                         target_total = min(25, predicted_testcases)
                         st.info(
                             f"📦 **Batch 1 sẽ sinh:** {target_total} testcase cơ bản nhất")
                     else:
-                        target_total = predicted_testcases
+                        target_total = full_generation_target
 
                         # Hiển thị breakdown chi tiết
                         with st.expander("📊 Debug testcase sẽ sinh", expanded=False):
