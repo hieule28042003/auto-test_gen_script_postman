@@ -1,4 +1,5 @@
 # components/generators.py
+import datetime
 import json  # Đảm bảo import json
 import json as json_lib  # Đổi tên để tránh conflict với json module
 from asyncio import subprocess
@@ -324,396 +325,269 @@ def generate_advanced_testcases_with_ai(
     request_info,
     response_info,
     api_key,
-    model="gemini-3-pro-preview",
+    model,
     extra_prompt="",
     field_intelligence=None,
     strict_mode=False,
-    user_requirements_are_mandatory=False,  # <-- THÊM THAM SỐ NÀY
-    ai_help_enabled=True  # <-- THÊM THAM SỐ NÀY
+    user_requirements_are_mandatory=True,
+    ai_help_enabled=True
 ):
     """
-    Sinh testcase bằng AI với 3 luồng:
-    1. Có field_intelligence + strict_mode=True: CHỈ dùng mô tả, không đoán
-    2. Có field_intelligence + strict_mode=False: Dùng mô tả + AI được đoán thêm
-    3. Không có field_intelligence: AI phải đoán dựa trên swagger/request/response
+    Generate testcases với AI, đảm bảo mỗi testcase có đầy đủ headers
     """
-    if not api_key:
-        return []
 
-    # ==================== XÂY DỰNG FIELD SPEC THEO LUỒNG ====================
-    field_spec_str = ""
+    import json
+    import time
+    from openai import OpenAI
+    import google.generativeai as genai
 
-    # LUỒNG 1 & 2: Có Field Intelligence
-    if field_intelligence and isinstance(field_intelligence, dict) and field_intelligence:
-        field_spec_str = "\n=== FIELD INTELLIGENCE (NGƯỜI DÙNG CUNG CẤP - BẮT BUỘC TUÂN THỦ) ===\n"
-        field_spec_str += "**TẤT CẢ TESTCASES PHẢI DỰA TRÊN THÔNG TIN NÀY, ĐÂY LÀ ĐIỀU KIỆN KIÊN QUYẾT:**\n\n"
+    print(f"DEBUG: Generating testcases with AI (model: {model})")
+    print(
+        f"DEBUG: Field intelligence provided: {field_intelligence is not None}")
+    print(
+        f"DEBUG: Request headers count: {len(request_info.get('headers', {}))}")
 
-        # Phân loại fields để dễ nhìn
-        required_fields = []
-        enum_fields = []
-        range_fields = []
-        other_fields_info = []
-
-        for field_name, spec in field_intelligence.items():
-            field_info = f"• **{field_name}**:\n"
-            field_info += f"  Type: {spec.get('type', 'unknown')}\n"
-
-            if spec.get('required'):
-                field_info += f"  **Required: YES (BẮT BUỘC phải có trong positive case)**\n"
-                required_fields.append(field_name)
-
-            if spec.get('format'):
-                field_info += f"  Format: {spec['format']}\n"
-
-            if spec.get('enum'):
-                field_info += f"  Allowed Values: {spec['enum']}\n"
-                enum_fields.append((field_name, spec['enum']))
-
-            if spec.get('min') is not None or spec.get('max') is not None:
-                min_val = spec.get('min', 'không giới hạn')
-                max_val = spec.get('max', 'không giới hạn')
-                field_info += f"  Range: {min_val} đến {max_val}\n"
-                range_fields.append((field_name, min_val, max_val))
-
-            if spec.get('example'):
-                field_info += f"  Example: {spec['example']}\n"
-
-            if spec.get('description'):
-                field_info += f"  Description: {spec['description']}\n"
-
-            if spec.get('ai_hint'):
-                field_info += f"  AI Hint (quy tắc validate): {spec['ai_hint']}\n"
-
-            other_fields_info.append(field_info + "\n")
-
-        # Hiển thị tổng hợp
-        if required_fields:
-            field_spec_str += f"\n**REQUIRED FIELDS ({len(required_fields)} - BẮT BUỘC):**\n"
-            for field in required_fields:
-                field_spec_str += f"- {field}\n"
-            field_spec_str += "\n"
-
-        if enum_fields:
-            field_spec_str += f"\n**ENUM FIELDS ({len(enum_fields)} - chỉ dùng giá trị cố định):**\n"
-            for field, values in enum_fields:
-                field_spec_str += f"- {field}: {values}\n"
-            field_spec_str += "\n"
-
-        if range_fields:
-            field_spec_str += f"\n**RANGE FIELDS ({len(range_fields)} - có giới hạn):**\n"
-            for field, min_val, max_val in range_fields:
-                field_spec_str += f"- {field}: từ {min_val} đến {max_val}\n"
-            field_spec_str += "\n"
-
-        # Thêm tất cả chi tiết
-        field_spec_str += "\n**CHI TIẾT TỪNG FIELD:**\n"
-        for field_info in other_fields_info:
-            field_spec_str += field_info
-
-        # THÊM HƯỚNG DẪN THEO STRICT MODE VÀ AI HELP
-        field_spec_str += "=== HƯỚNG DẪN CHO AI ===\n"
-
-        if not ai_help_enabled or strict_mode:
-            field_spec_str += "🚫 **STRICT MODE: CHỈ dùng thông tin ở trên, KHÔNG tự đoán thêm**\n"
-            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-            field_spec_str += "- Respect data types, formats, and enum values EXACTLY as described\n"
-            field_spec_str += "- Negative cases should violate EXACTLY ONE constraint from the descriptions\n"
-            field_spec_str += "- **DO NOT invent new fields or validation rules**\n"
-            field_spec_str += "- **DO NOT add testcases based on your own experience**\n"
-            field_spec_str += "- **ONLY use the field information provided above**\n"
-        else:
-            field_spec_str += "✅ **AI HELP ENABLED: Có thể đề xuất thêm NHƯNG PHẢI DỰA TRÊN RULES Ở TRÊN**\n"
-            field_spec_str += "- REQUIRED fields must always exist in positive cases\n"
-            field_spec_str += "- Respect data types, formats, and enum values\n"
-            field_spec_str += "- Negative cases should violate ONE constraint at a time\n"
-            field_spec_str += "- Follow business rules from descriptions/hints\n"
-            field_spec_str += "- **Bạn có thể đề xuất THÊM testcase nhưng PHẢI:**\n"
-            field_spec_str += "  1. Dùng các fields đã có trong danh sách trên\n"
-            field_spec_str += "  2. Tuân thủ tất cả rules đã định nghĩa\n"
-            field_spec_str += "  3. Chỉ đề xuất thêm DỰA TRÊN patterns thường gặp\n"
-            field_spec_str += "  4. KHÔNG được thêm fields mới không có trong mô tả\n"
-
-        field_spec_str += "=== END FIELD INTELLIGENCE ===\n\n"
-
-    # LUỒNG 3: Không có Field Intelligence
-    elif not field_intelligence:
-        field_spec_str = "\n=== NO FIELD INTELLIGENCE PROVIDED ===\n"
-        field_spec_str += "⚠️ **AI MUST GUESS request body structure based on:**\n"
-        field_spec_str += "1. Sample request body (if available)\n"
-        field_spec_str += "2. Sample response structure\n"
-        field_spec_str += "3. Common API patterns and your experience\n\n"
-
-        field_spec_str += "HƯỚNG DẪN CHO AI (GUESSING MODE):\n"
-        field_spec_str += "- Analyze the sample request/response to infer field structure\n"
-        field_spec_str += "- Guess possible fields in request body based on response\n"
-        field_spec_str += "- Propose testcases based on common API validations\n"
-        field_spec_str += "- Focus on required fields, data types, and format validations\n"
-        field_spec_str += "- **You MUST guess since no field information is provided**\n"
-        field_spec_str += "=== END NO FIELD INFO ===\n\n"
-
-    # ==================== XÂY DỰNG PROMPT CHÍNH ====================
-    # Trong phần prompt chính, thêm phần này:
+    # Chuẩn bị prompt
     prompt = f"""
-Bạn là chuyên gia kiểm thử API tự động hóa hàng đầu. Nhiệm vụ của bạn là sinh ra các testcase chất lượng cao, chính xác cho endpoint sau.
+You are an expert API QA engineer. Generate high-quality testcases for this endpoint:
 
-**ENDPOINT THÔNG TIN:**
-- Method: {request_info.get('method', 'POST').upper()}
-- URL: {request_info.get('url', 'unknown')}
+Endpoint: {request_info['method'].upper()} {request_info['url']}
 
-**REQUEST BODY MẪU (HAPPY PATH - BẮT BUỘC LÀM CƠ SỞ CHO TẤT CẢ TESTCASE):**
-{json.dumps(request_info.get('body_parsed', {}), indent=2, ensure_ascii=False) or 'Không có body mẫu (có thể là GET hoặc body rỗng)'}
+Request Sample:
+{json.dumps(request_info.get('body_parsed') or {}, indent=2)}
 
-**RESPONSE MẪU (nếu có):**
-{json.dumps(response_info.get('response_json', {}), indent=2, ensure_ascii=False) or 'Không có response mẫu'}
+Response Sample (status {response_info['status_code']}):
+{json.dumps(response_info['response_json'], indent=2)}
 
-{field_spec_str}
+Request Headers:
+{json.dumps(request_info.get('headers', {}), indent=2)}
 
-{extra_prompt if extra_prompt else ''}
+{extra_prompt}
 
-**QUY TẮC BẮT BUỘC - PHẢI TUÂN THỦ 100%, VI PHẠM SẼ LÀM HỎNG TOÀN BỘ KẾT QUẢ:**
+IMPORTANT: Each testcase MUST include:
+1. name: Short descriptive name
+2. description: Detailed purpose
+3. type: Positive / Negative / Validation / Edge / Security
+4. expected_status: HTTP status code
+5. modified_request: ONLY fields that change (body and headers)
+6. expected_body: Specific error messages if any
 
-1. modified_request.body PHẢI là JSON object THỰC TẾ mà server nhận được sau khi áp dụng thay đổi testcase.
-   → KHÔNG PHẢI là mô tả thay đổi, KHÔNG PHẢI instruction, KHÔNG PHẢI patch/delta.
-2. Luôn bắt đầu từ **request body mẫu** ở trên (happy path), SAU ĐÓ CHỈ chỉnh sửa ĐÚNG những gì cần test.
-   → Giữ nguyên TOÀN BỘ các field khác, KHÔNG tự ý xóa hoặc thêm field ngoài ý định testcase.
-3. **Positive case**: Giữ gần như nguyên vẹn body mẫu, có thể thay đổi nhẹ một vài field để tránh duplicate nếu cần. TẤT CẢ required fields PHẢI có mặt và hợp lệ.
-4. **Negative missing field**: Chỉ XÓA HẲN DUY NHẤT 1 field required, giữ nguyên tất cả field còn lại với giá trị từ mẫu.
-5. **Negative invalid value**: Giữ nguyên tất cả field, CHỈ thay đổi GIÁ TRỊ của đúng 1 field thành giá trị không hợp lệ.
-6. **KHÔNG ĐƯỢC** thêm bất kỳ field mới nào không có trong request mẫu hoặc field intelligence.
-7. **CẤM TUYỆT ĐỐI** các cấu trúc meta/instruction sau trong modified_request.body:
-   - "body_remove", "remove_fields", "missing", "missing_fields"
-   - "action", "changes", "set", "delete", "override", "patch", "update", "delta"
-   - Bất kỳ key nào mang ý nghĩa "hành động" hoặc "mô tả thay đổi"
+CRITICAL RULE: Each testcase MUST preserve original request headers unless explicitly testing header changes.
+If modified_request includes headers, it should ONLY include the headers being changed/tested.
 
-**VÍ DỤ BẮT BUỘC NOI THEO CHÍNH XÁC (đúng):**
-
-Request mẫu:
-{{
-  "customerName": "Nguyễn Văn A",
-  "taxCode": "0101234567",
-  "email": "vana@example.com",
-  "phone": "0912345678",
-  "address": "Hà Nội"
-}}
-
-Positive case (đúng):
-"modified_request": {{
-  "body": {{
-    "customerName": "Nguyễn Văn B",          // thay đổi nhẹ
-    "taxCode": "0101234567",
-    "email": "vana@example.com",
-    "phone": "0912345678",
-    "address": "Hà Nội"
-  }}
-}}
-
-Negative - Missing customerName (đúng):
-"modified_request": {{
-  "body": {{
-    "taxCode": "0101234567",
-    "email": "vana@example.com",
-    "phone": "0912345678",
-    "address": "Hà Nội"
-  }}
-}}
-
-Negative - Invalid taxCode (đúng):
-"modified_request": {{
-  "body": {{
-    "customerName": "Nguyễn Văn A",
-    "taxCode": "INVALID-TAXCODE-!!!",       // invalid
-    "email": "vana@example.com",
-    "phone": "0912345678",
-    "address": "Hà Nội"
-  }}
-}}
-
-**CẤM – SAI – KHÔNG ĐƯỢC sinh ra (ví dụ sai):**
-"modified_request": {{
-  "body": {{
-    "body_remove": ["customerName"]
-  }}
-}}
-→ Sai hoàn toàn! Không được dùng key meta kiểu này.
-
-**YÊU CẦU CHUNG:**
-- Sinh khoảng 12–20 testcase: 1–2 Positive, còn lại Negative (missing, invalid, range, enum, format), Edge, Security nếu phù hợp.
-- Mỗi testcase chỉ vi phạm/duy trì ĐÚNG MỘT điều kiện.
-- expected_status: 200 cho positive, 400/422 cho validation error, 401/403 cho auth, v.v.
-- Return **CHỈ** một mảng JSON array, KHÔNG có bất kỳ text giải thích, comment, markdown nào ngoài JSON.
-
-**ĐỊNH DẠNG OUTPUT CHÍNH XÁC (JSON array):**
-[
-  {{
-    "name": "TC01_Positive_ValidRequest",
-    "description": "Gửi request hợp lệ đầy đủ thông tin",
-    "type": "Positive",
-    "expected_status": 200,
-    "modified_request": {{
-      "body": {{ ... }},          // body JSON thực tế
-      "headers": {{ "Content-Type": "application/json" }}
-    }},
-    "expected_body": {{ ... }}    // optional
-  }},
-  ...
-]
-
-{"⚠️ **STRICT MODE**: CHỈ dùng field intelligence, KHÔNG tự đoán thêm!" if strict_mode or not ai_help_enabled else "💡 **AI HELP**: Đề xuất thêm nhưng PHẢI DỰA TRÊN field intelligence."}
+Generate testcases as a JSON array.
 """
 
     try:
-        # Gọi AI API (giữ nguyên phần này)
-        if "gemini" in model.lower():
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            payload = {
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.7,
-                    "maxOutputTokens": 8192
-                }
-            }
-            headers = {"Content-Type": "application/json"}
-        elif "grok" in model.lower():
-            url = "https://api.x.ai/v1/chat/completions"
-            payload = {
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.7,
-                "max_tokens": 6000
-            }
-            headers = {"Authorization": f"Bearer {api_key}",
-                       "Content-Type": "application/json"}
+        # Call AI based on model
+        if "grok" in model.lower():
+            client = OpenAI(
+                base_url="https://api.x.ai/v1",
+                api_key=api_key
+            )
+            response = client.chat.completions.create(
+                model="grok-beta",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.7,
+                max_tokens=4000
+            )
+            content = response.choices[0].message.content
+
+        elif "gemini" in model.lower():
+            genai.configure(api_key=api_key)
+            ai_model = genai.GenerativeModel(model)
+            response = ai_model.generate_content(prompt)
+            content = response.text
+
+        elif "gpt" in model.lower():
+            client = OpenAI(api_key=api_key)
+            response = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.7,
+                max_tokens=4000
+            )
+            content = response.choices[0].message.content
+
         else:
-            url = "https://api.openai.com/v1/chat/completions"
-            payload = {
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0.7,
-                "max_tokens": 6000
-            }
-            headers = {"Authorization": f"Bearer {api_key}",
-                       "Content-Type": "application/json"}
+            raise ValueError(f"Unsupported model: {model}")
 
-        resp = requests.post(url, json=payload, headers=headers, timeout=150)
-        if resp.status_code != 200:
-            print(f"AI Error: {resp.status_code} - {resp.text}")
-            return []
+        # Parse AI response
+        print(f"DEBUG: AI response length: {len(content)} chars")
 
-        content = resp.json()
-        if "gemini" in model.lower():
-            text = content["candidates"][0]["content"]["parts"][0]["text"]
-        else:
-            text = content["choices"][0]["message"]["content"]
+        # Extract JSON from response (handle markdown code blocks)
+        if "```json" in content:
+            content = content.split("```json")[1].split("```")[0].strip()
+        elif "```" in content:
+            content = content.split("```")[1].split("```")[0].strip()
 
-        text = text.strip().strip("```json").strip("```").strip()
-
-        # Extract JSON array
-        start = text.find('[')
-        if start == -1:
-            return []
-        json_str = text[start:]
-
+        # Parse JSON
         try:
-            testcases = json.loads(json_str)
-            testcases = normalize_ai_testcases(
-                testcases, request_info.get('body_parsed', {}))
-            # ==================== VALIDATE TRONG STRICT MODE HOẶC AI HELP DISABLED ====================
-            if (strict_mode or not ai_help_enabled) and field_intelligence:
-                validated_testcases = []
-                for tc in testcases:
-                    if 'modified_request' in tc and 'body' in tc['modified_request']:
-                        # Lấy tất cả fields trong request body
-                        request_body = tc['modified_request']['body']
-                        if isinstance(request_body, dict):
-                            # Flatten để kiểm tra nested fields
-                            flat_request = flatten_json(request_body)
-
-                            # Kiểm tra từng field có trong field_intelligence không
-                            all_valid = True
-                            for field_path in flat_request.keys():
-                                # Tìm field path tương ứng trong field_intelligence
-                                found = False
-                                for fi_path in field_intelligence.keys():
-                                    # So sánh path: field_path có bắt đầu bằng fi_path không
-                                    # hoặc là field con của fi_path
-                                    if field_path == fi_path or field_path.startswith(fi_path + "."):
-                                        found = True
-                                        break
-
-                                if not found:
-                                    print(
-                                        f"Validation: Field '{field_path}' không có trong field intelligence")
-                                    all_valid = False
-                                    break
-
-                            if all_valid:
-                                validated_testcases.append(tc)
-                            else:
-                                print(
-                                    f"Validation: Bỏ testcase có fields không trong mô tả")
-                        else:
-                            # Nếu body không phải dict, vẫn thêm vào
-                            validated_testcases.append(tc)
-                    else:
-                        # Testcase không có modified_request, vẫn thêm vào
-                        validated_testcases.append(tc)
-
-                print(
-                    f"Validation: Filtered {len(testcases)} → {len(validated_testcases)} testcases")
-                return validated_testcases
-
-            return testcases
-
+            testcases = json.loads(content)
         except json.JSONDecodeError as e:
-            print(f"JSON parse error: {e}")
-            # Fallback extract từng object
-            testcases = []
-            brace_count = 0
-            obj_start = None
-            for i, char in enumerate(json_str):
-                if char == '{':
-                    if brace_count == 0:
-                        obj_start = i
-                    brace_count += 1
-                elif char == '}':
-                    brace_count -= 1
-                    if brace_count == 0 and obj_start is not None:
-                        obj_str = json_str[obj_start:i+1]
-                        try:
-                            tc = json.loads(obj_str)
-                            testcases.append(tc)
-                        except:
-                            pass
-                        obj_start = None
+            print(f"ERROR parsing JSON: {e}")
+            print(f"Raw content: {content[:500]}...")
 
-            # Apply strict mode filter nếu cần
-            if (strict_mode or not ai_help_enabled) and field_intelligence and testcases:
-                validated_testcases = []
-                for tc in testcases:
-                    if 'modified_request' in tc and 'body' in tc['modified_request']:
-                        request_body = tc['modified_request']['body']
-                        if isinstance(request_body, dict):
-                            flat_request = flatten_json(request_body)
-                            all_valid = True
-                            for field_path in flat_request.keys():
-                                found = any(field_path == fi_path or field_path.startswith(fi_path + ".")
-                                            for fi_path in field_intelligence.keys())
-                                if not found:
-                                    all_valid = False
-                                    break
-                            if all_valid:
-                                validated_testcases.append(tc)
-                        else:
-                            validated_testcases.append(tc)
-                    else:
-                        validated_testcases.append(tc)
-                return validated_testcases
+            # Try to find JSON array
+            import re
+            json_match = re.search(r'\[\s*\{.*\}\s*\]', content, re.DOTALL)
+            if json_match:
+                testcases = json.loads(json_match.group(0))
+            else:
+                raise
 
-            return testcases
+        # ==================== ĐẢM BẢO HEADERS TRONG MỖI TESTCASE ====================
+        print(f"DEBUG: Processing {len(testcases)} testcases for headers...")
+
+        # Lấy headers gốc từ request
+        original_headers = request_info.get('headers', {}).copy()
+
+        # Đảm bảo Content-Type nếu có body
+        if request_info.get('body_parsed'):
+            if 'Content-Type' not in [k.lower() for k in original_headers.keys()]:
+                original_headers['Content-Type'] = 'application/json'
+
+        for i, tc in enumerate(testcases):
+            # Debug info
+            print(f"DEBUG Testcase {i+1}: '{tc.get('name', 'Unnamed')}'")
+
+            # Đảm bảo có modified_request
+            if "modified_request" not in tc:
+                tc["modified_request"] = {}
+
+            modified_request = tc["modified_request"]
+
+            # Xử lý HEADERS
+            headers_in_tc = modified_request.get("headers", {})
+
+            # Case 1: Testcase không thay đổi headers → dùng headers gốc
+            if not headers_in_tc:
+                modified_request["headers"] = original_headers.copy()
+                print(
+                    f"  → Added original headers ({len(original_headers)} headers)")
+
+            # Case 2: Testcase chỉ thay đổi một vài headers → merge với headers gốc
+            else:
+                # Tạo headers mới: bắt đầu từ gốc, update với changes
+                merged_headers = original_headers.copy()
+                merged_headers.update(headers_in_tc)
+                modified_request["headers"] = merged_headers
+                print(
+                    f"  → Merged headers: {len(original_headers)} original + {len(headers_in_tc)} changes = {len(merged_headers)} total")
+
+            # Xử lý BODY
+            body_in_tc = modified_request.get("body", {})
+
+            # Case A: Testcase có body thay đổi → đảm bảo Content-Type
+            if body_in_tc:
+                current_headers = modified_request.get("headers", {})
+                if 'Content-Type' not in [k.lower() for k in current_headers.keys()]:
+                    modified_request["headers"]["Content-Type"] = 'application/json'
+                    print(f"  → Added Content-Type for body")
+
+            # Case B: Testcase test missing body → remove Content-Type
+            elif "body" in modified_request and modified_request["body"] is None:
+                headers = modified_request.get("headers", {})
+                # Xóa Content-Type nếu body là null/empty
+                content_type_keys = [
+                    k for k in headers.keys() if k.lower() == 'content-type']
+                for key in content_type_keys:
+                    del headers[key]
+                print(f"  → Removed Content-Type (no body)")
+
+            # Log final headers
+            final_headers = modified_request.get("headers", {})
+            print(f"  → Final headers: {len(final_headers)} items")
+            if final_headers:
+                print(f"     Keys: {list(final_headers.keys())}")
+
+        # ==================== THÊM FIELD INTELLIGENCE RULES VÀO DESCRIPTION ====================
+        if field_intelligence:
+            print(f"DEBUG: Adding field intelligence info to testcases")
+
+            for tc in testcases:
+                if "description" not in tc:
+                    tc["description"] = ""
+
+                # Thêm field intelligence summary
+                field_summary = "\n\n=== FIELD INTELLIGENCE RULES ===\n"
+
+                req_fields = []
+                for path, data in field_intelligence.items():
+                    # Chỉ lấy request fields
+                    if any(prefix in path.lower() for prefix in ["response", "data.", "result.", "items.", "error."]):
+                        continue
+
+                    field_name = path.split('.')[-1]
+                    rules = []
+
+                    if data.get('required', False):
+                        rules.append("REQUIRED")
+
+                    if data.get('enum'):
+                        rules.append(f"ENUM: {data['enum']}")
+
+                    if data.get('ai_hint'):
+                        rules.append(f"HINT: {data['ai_hint']}")
+
+                    if data.get('description'):
+                        rules.append(f"DESC: {data['description']}")
+
+                    if rules:
+                        req_fields.append(
+                            f"- {field_name}: {', '.join(rules)}")
+
+                if req_fields:
+                    field_summary += "\n".join(req_fields)
+                    tc["description"] += field_summary
+
+        print(
+            f"DEBUG: Testcase generation completed with {len(testcases)} testcases")
+
+        # Thêm metadata
+        for i, tc in enumerate(testcases):
+            tc["_metadata"] = {
+                "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "model": model,
+                "has_field_intelligence": field_intelligence is not None,
+                "headers_count": len(tc.get("modified_request", {}).get("headers", {})),
+                "original_url": request_info['url'],
+                "original_method": request_info['method']
+            }
+
+        return testcases
 
     except Exception as e:
-        print(f"Exception khi gọi AI: {e}")
-        return []
+        print(f"ERROR in generate_advanced_testcases_with_ai: {str(e)}")
+        import traceback
+        print(traceback.format_exc())
+
+        # Fallback: create basic testcases
+        basic_testcases = [
+            {
+                "name": "Positive_HappyPath",
+                "description": "Basic positive test with all required fields",
+                "type": "Positive",
+                "expected_status": 200,
+                "modified_request": {
+                    "headers": request_info.get('headers', {}).copy(),
+                    "body": request_info.get('body_parsed', {}).copy()
+                },
+                "_metadata": {
+                    "fallback": True,
+                    "error": str(e)
+                }
+            }
+        ]
+
+        # Ensure Content-Type
+        for tc in basic_testcases:
+            if tc["modified_request"].get("body"):
+                headers = tc["modified_request"].get("headers", {})
+                if 'Content-Type' not in [k.lower() for k in headers.keys()]:
+                    headers['Content-Type'] = 'application/json'
+
+        return basic_testcases
 
 
 def generate_postman_collection(
@@ -724,7 +598,8 @@ def generate_postman_collection(
     response_sample=None,
     request_body_sample=None,
     api_key=None,
-    model=None
+    model=None,
+    field_intelligence=None  # THÊM THAM SỐ MỚI
 ):
     DYNAMIC_KEYWORDS = [
         "id", "uuid", "guid", "token", "key", "trace", "requestid",
@@ -736,7 +611,7 @@ def generate_postman_collection(
     collection_info = {
         "id": str(uuid.uuid4()),
         "name": f"AI Generated Tests - {base_method.upper()} {base_url}",
-        "description": f"Tự động sinh vào {time.strftime('%Y-%m-%d %H:%M:%S')}\nSố testcase: {len(testcases)}",
+        "description": f"Tự động sinh vào {time.strftime('%Y-%m-%d %H:%M:%S')}\nSố testcase: {len(testcases)}\nField Intelligence: {'Có' if field_intelligence else 'Không'}",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     }
 
@@ -780,117 +655,193 @@ def generate_postman_collection(
             "options": {"raw": {"language": "json"}}
         } if body_raw else {"mode": "raw", "raw": ""}
 
-        # === PRE-REQUEST SCRIPT – CHỐNG TRÙNG & RANDOM CHO NEGATIVE ===
+        # ========== PRE-REQUEST SCRIPT CẢI TIẾN VỚI FIELD INTELLIGENCE ==========
         tc_type = tc.get("type", "").lower()
         tc_name_lower = tc_name.lower()
         is_negative = any(x in tc_type for x in ["negative", "edge", "validation", "security", "invalid"]) or \
             any(x in tc_name_lower for x in [
                 "negative", "edge", "invalid", "duplicate", "unauthorized", "missing"])
 
+        # Xác định có cần pre-request không
+        needs_pre_request = True
+
+        # Nếu là testcase check duplicate thì KHÔNG thêm pre-request (giữ nguyên để test duplicate)
+        if "duplicate" in tc_name_lower and any(word in tc_name_lower for word in ["check", "test", "validate"]):
+            needs_pre_request = False
+
+        # Nếu là testcase missing required field thì cũng KHÔNG thay đổi
+        if "missing" in tc_name_lower and any(word in tc_name_lower for word in ["required", "field"]):
+            needs_pre_request = False
+
         pre_request_lines = []
 
-        if body_raw:
+        if needs_pre_request and body_raw:
             pre_request_lines = [
-                "// Pre-request Script - Dynamic & chống trùng / random negative",
-                "// Tự động sinh - Đã sửa lỗi trùng biến ts/guid",
+                "// ===================================================================",
+                f"// PRE-REQUEST SCRIPT: {tc_name}",
+                f"// Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+                f"// Field Intelligence: {'Enabled' if field_intelligence else 'Disabled'}",
+                "// ===================================================================",
                 "",
-                "let body = {};",
                 "try {",
-                "    body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};",
-                "} catch (e) {",
-                "    console.log('Body không phải JSON hợp lệ');",
+                "    let body = pm.request.body.raw ? JSON.parse(pm.request.body.raw) : {};",
+                "",
+                "    // Tạo unique identifiers để tránh trùng dữ liệu",
+                "    const timestamp = Date.now().toString().slice(-6);",
+                "    const randomNum = Math.floor(Math.random() * 1000);",
+                "    const uniqueSuffix = timestamp + '_' + randomNum;",
+                "",
+                "    console.log('🔧 Pre-request: Making data unique for multiple runs');",
+                "    console.log('Unique suffix:', uniqueSuffix);",
+                "",
+                "    // ========== RULES TỪ FIELD INTELLIGENCE ==========",
+            ]
+
+            # Thêm rules từ Field Intelligence nếu có
+            if field_intelligence:
+                field_rules_added = False
+                pre_request_lines.append("    // Field Intelligence Rules:")
+
+                for field_path, field_info in field_intelligence.items():
+                    # Chỉ xử lý field trong request (không phải response field)
+                    if any(prefix in field_path.lower() for prefix in
+                           ["response", "data.", "result.", "items.", "error."]):
+                        continue
+
+                    ai_hint = field_info.get('ai_hint', '').lower()
+                    description = field_info.get('description', '').lower()
+                    field_name = field_path.split(
+                        '.')[-1]  # Lấy tên field cuối cùng
+
+                    # Rule 1: Field yêu cầu unique (không được trùng)
+                    if any(keyword in ai_hint for keyword in
+                           ['không được trùng', 'unique', 'duy nhất', 'phải khác nhau']):
+                        field_rules_added = True
+                        pre_request_lines.extend([
+                            f"    // Field: '{field_name}' - KHÔNG ĐƯỢC TRÙNG",
+                            f"    if (body['{field_name}'] !== undefined && typeof body['{field_name}'] === 'string') {{",
+                            f"        // Giữ nguyên format, chỉ thêm suffix",
+                            f"        const baseValue = body['{field_name}'].replace(/_[0-9]{{6}}_[0-9]{{3}}$/, '');",
+                            f"        body['{field_name}'] = baseValue + '_' + uniqueSuffix;",
+                            f"        console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);",
+                            f"    }}",
+                            ""
+                        ])
+
+                    # Rule 2: Field bắt buộc (required) nhưng empty
+                    elif field_info.get('required', False):
+                        field_rules_added = True
+                        pre_request_lines.extend([
+                            f"    // Field: '{field_name}' - BẮT BUỘC",
+                            f"    if (body['{field_name}'] === undefined || body['{field_name}'] === '' || body['{field_name}'] === null) {{",
+                            f"        // Tạo giá trị mặc định dựa trên kiểu dữ liệu",
+                            f"        const fieldType = '{field_info.get('type', 'string')}';",
+                            f"        if (fieldType === 'string') {{",
+                            f"            body['{field_name}'] = 'AUTO_' + '{field_name.upper()}' + '_' + uniqueSuffix;",
+                            f"        }} else if (fieldType === 'number' || fieldType === 'integer') {{",
+                            f"            body['{field_name}'] = 10000 + randomNum;",
+                            f"        }} else if (fieldType === 'boolean') {{",
+                            f"            body['{field_name}'] = true;",
+                            f"        }}",
+                            f"        console.log(`⚠️ Field Intelligence: Added required field ${{'{field_name}'}}: ${{body['{field_name}']}}`);",
+                            f"    }}",
+                            ""
+                        ])
+
+                if not field_rules_added:
+                    pre_request_lines.append(
+                        "    // No specific Field Intelligence rules found")
+
+            # ========== RULES MẶC ĐỊNH CHO COMMON FIELDS ==========
+            pre_request_lines.extend([
+                "",
+                "    // ========== DEFAULT RULES FOR COMMON FIELDS ==========",
+                "    Object.keys(body).forEach(key => {",
+                "        const lowerKey = key.toLowerCase();",
+                "        const value = body[key];",
+                "",
+                "        // 1. SKU / CODE / ID - luôn unique",
+                "        if (lowerKey.includes('sku') || lowerKey.includes('code') || ",
+                "            lowerKey.includes('ma') || lowerKey === 'id') {",
+                "            if (typeof value === 'string') {",
+                "                const base = value.replace(/_[0-9]+_[0-9]+$/, '');",
+                "                body[key] = base + '_' + uniqueSuffix;",
+                "                console.log(`✓ Made ${key} unique: ${body[key]}`);",
+                "            }",
+                "        }",
+                "",
+                "        // 2. NAME - thêm timestamp để nhận diện",
+                "        else if (lowerKey.includes('name') || lowerKey.includes('ten')) {",
+                "            if (typeof value === 'string') {",
+                "                if (!value.includes('[Auto_')) {",
+                "                    body[key] = value + ' [Auto_' + timestamp + ']';",
+                "                    console.log(`✓ Added auto tag to ${key}: ${body[key]}`);",
+                "                }",
+                "            }",
+                "        }",
+                "",
+                "        // 3. EMAIL - thêm timestamp trước @",
+                "        else if (lowerKey.includes('email')) {",
+                "            if (typeof value === 'string' && value.includes('@')) {",
+                "                const [localPart, domain] = value.split('@');",
+                "                const cleanLocal = localPart.replace(/_[0-9]+_[0-9]+$/, '');",
+                "                body[key] = cleanLocal + '_' + timestamp + '@' + domain;",
+                "                console.log(`✓ Made email unique: ${body[key]}`);",
+                "            }",
+                "        }",
+                "    });",
+                "",
+                "    // ========== XỬ LÝ ĐẶC BIỆT CHO NEGATIVE TESTCASES ==========",
+            ])
+
+            # Xử lý đặc biệt cho negative cases
+            if is_negative:
+                pre_request_lines.extend([
+                    "    console.log('⚠️ Negative testcase - Limited modifications');",
+                    "",
+                    "    // Chỉ random nếu là duplicate test (để có thể chạy nhiều lần)",
+                    "    if (body['sku'] !== undefined && tcName.includes('duplicate')) {",
+                    "        body['sku'] = body['sku'] + '_' + uniqueSuffix;",
+                    "        console.log('Randomized SKU for duplicate test');",
+                    "    }",
+                    "",
+                    "    // Giữ nguyên các field gây lỗi cho negative tests",
+                    "    // (ví dụ: invalid format, missing required field, etc.)",
+                ])
+
+            # Kết thúc pre-request script
+            pre_request_lines.extend([
+                "",
+                "    // Cập nhật request body",
+                "    pm.request.body.update({",
+                "        mode: 'raw',",
+                "        raw: JSON.stringify(body, null, 2)",
+                "    });",
+                "",
+                "    console.log('✅ Pre-request completed successfully');",
+                "    console.log('Modified body preview:', JSON.stringify(body).substring(0, 200) + '...');",
+                "",
+                "} catch (error) {",
+                "    console.error('❌ Error in pre-request:', error.message);",
+                "    console.error(error.stack);",
                 "}",
                 "",
-                "// Khai báo chung",
-                "const guid = pm.variables.replaceIn('{{$guid}}');",
-                "const ts = pm.variables.replaceIn('{{$timestamp}}');",
-                "const randomSuffix = '_' + Math.random().toString(36).substring(2, 8);",
-                ""
-            ]
+                "// Lưu thông tin về Field Intelligence nếu có",
+                f"const hasFieldIntel = {json_lib.dumps(bool(field_intelligence))};",
+                "if (hasFieldIntel) {",
+                "    pm.variables.set('field_intelligence_enabled', 'true');",
+                "    pm.variables.set('generated_timestamp', Date.now());",
+                "}",
+            ])
 
-            has_change = False
-
-            # Logic cho positive (giữ nguyên cũ)
-            if not is_negative:
-                for key in body_raw.keys():
-                    lower_key = key.lower()
-                    if "code" in lower_key or "taxcode" in lower_key:
-                        has_change = True
-                        pre_request_lines += [
-                            f"if (body['{key}'] !== undefined) {{",
-                            f"    body['{key}'] = ('AUTO_' + guid).toUpperCase().substring(0,10) + '_' + ts.substring(ts.length - 6);",
-                            f"}}",
-                            ""
-                        ]
-                    elif any(k in lower_key for k in ["name", "title", "buyername", "bankname"]):
-                        has_change = True
-                        pre_request_lines += [
-                            f"if (body['{key}'] !== undefined) {{",
-                            f"    body['{key}'] = (body['{key}'] || '') + ' Auto ' + ts;",
-                            f"}}",
-                            ""
-                        ]
-                    elif any(k in lower_key for k in ["email", "username"]):
-                        has_change = True
-                        pre_request_lines += [
-                            f"if (body['{key}'] !== undefined) {{",
-                            f"    body['{key}'] = 'test_' + ts + '@auto.com';",
-                            f"}}",
-                            ""
-                        ]
-
-            # Logic cho negative/duplicate/invalid (mới, nhưng chỉ random nếu cần tránh trùng)
-            else:
-                pre_request_lines += [
-                    "// Negative/Edge case: Giữ nguyên body để gây lỗi đúng (không random chính field gây lỗi)",
-                    "// → Chỉ random nếu testcase là duplicate để tránh 'chỉ fail lần 1'"
-                ]
-
-                for key in body_raw.keys():
-                    lower_key = key.lower()
-                    if "duplicate" in tc_name_lower and ("name" in lower_key or "code" in lower_key):
-                        has_change = True
-                        pre_request_lines += [
-                            f"if (body['{key}'] !== undefined) {{",
-                            f"    body['{key}'] = (body['{key}'] || 'TestDuplicate') + randomSuffix;",
-                            f"    console.log('Duplicate negative random {key}: ' + body['{key}']);",
-                            f"}}",
-                            ""
-                        ]
-                    elif "unauthorized" in tc_name_lower and "authorization" in lower_key.lower():
-                        has_change = True
-                        pre_request_lines += [
-                            "// Random invalid token cho unauthorized",
-                            f"pm.request.headers.upsert({{ key: '{key}', value: 'Bearer invalid_' + Date.now() }});"
-                        ]
-
-                    # Bỏ random missing comId vì có thể làm lệch error (như bạn gặp)
-                    # Nếu cần, thêm if "missing" in tc_name_lower:
-                    # if "comid" in lower_key:
-                    #     pre_request_lines += [f"delete body['{key}']; // Force missing comId"]
-
-            if has_change:
-                pre_request_lines += [
-                    "// Cập nhật body mới",
-                    "pm.request.body.update({",
-                    "    mode: 'raw',",
-                    "    raw: JSON.stringify(body)",
-                    "});"
-                ]
-            else:
-                pre_request_lines += [
-                    "// Không cần thay đổi body cho case này"
-                ]
+            pre_request_script = [{"listen": "prerequest", "script": {
+                "exec": pre_request_lines, "type": "text/javascript"}}]
 
         else:
-            pre_request_lines = [
-                "// Không có body → Pre-request trống"
-            ]
+            # Không có pre-request hoặc không cần
+            pre_request_script = []
 
-        pre_request_script = [{"listen": "prerequest", "script": {
-            "exec": pre_request_lines, "type": "text/javascript"}}] if pre_request_lines else []
-
-        # Test script (giữ nguyên như cũ)
+        # ========== TEST SCRIPT (GIỮ NGUYÊN) ==========
         test_script_lines = [
             f'pm.test("Status code = {expected_status}", function () {{',
             f'    pm.response.to.have.status({expected_status});',
@@ -1324,3 +1275,177 @@ def normalize_ai_testcases(testcases, base_body):
         fixed.append(tc)
 
     return fixed
+
+
+def generate_simple_pre_request(request_body, field_intelligence=None, testcase_name=""):
+    """
+    Tạo pre-request đơn giản: thêm timestamp để tránh duplicate
+
+    Rules đơn giản:
+    1. Field có 'sku', 'code', 'ma' → thêm timestamp
+    2. Field 'name', 'ten' → thêm [Auto_timestamp]
+    3. Field 'email' → thêm timestamp trước @
+    4. Các field khác có trong field_intelligence với rule "unique" → thêm timestamp
+    """
+
+    script = f"""// AUTO PRE-REQUEST FOR UNIQUE DATA GENERATION
+// Testcase: {testcase_name}
+// Generated: {datetime.now().isoformat()}
+
+try {{
+    // Get current request body
+    let body = JSON.parse(pm.request.body.raw || '{{}}');
+    
+    // Generate unique identifiers
+    const timestamp = Date.now().toString().slice(-6);  // 6 chữ số cuối
+    const randomNum = Math.floor(Math.random() * 1000); // số ngẫu nhiên 0-999
+    const uniqueSuffix = timestamp + '_' + randomNum;
+    
+    console.log('🔧 Pre-request: Making data unique for re-runs');
+    console.log('Unique suffix:', uniqueSuffix);
+    
+    // Simple rules - đơn giản, dễ hiểu
+    Object.keys(body).forEach(key => {{
+        const lowerKey = key.toLowerCase();
+        const value = body[key];
+        
+        // 1. SKU / CODE / ID - luôn unique
+        if (lowerKey.includes('sku') || lowerKey.includes('code') || 
+            lowerKey.includes('ma') || lowerKey === 'id') {{
+            if (typeof value === 'string') {{
+                // Giữ nguyên phần đầu, thêm suffix
+                const base = value.replace(/_[0-9]+_[0-9]+$/, '');
+                body[key] = base + '_' + uniqueSuffix;
+                console.log(`✓ Made ${{key}} unique: ${{body[key]}}`);
+            }}
+        }}
+        
+        // 2. NAME - thêm timestamp để nhận diện
+        else if (lowerKey.includes('name') || lowerKey.includes('ten')) {{
+            if (typeof value === 'string') {{
+                // Chỉ thêm nếu chưa có [Auto_]
+                if (!value.includes('[Auto_')) {{
+                    body[key] = value + ' [Auto_' + timestamp + ']';
+                    console.log(`✓ Added auto tag to ${{key}}: ${{body[key]}}`);
+                }}
+            }}
+        }}
+        
+        // 3. EMAIL - thêm timestamp trước @
+        else if (lowerKey.includes('email')) {{
+            if (typeof value === 'string' && value.includes('@')) {{
+                const [localPart, domain] = value.split('@');
+                const cleanLocal = localPart.replace(/_[0-9]+_[0-9]+$/, '');
+                body[key] = cleanLocal + '_' + timestamp + '@' + domain;
+                console.log(`✓ Made email unique: ${{body[key]}}`);
+            }}
+        }}
+    }});
+    
+    // Check field intelligence for additional unique rules
+    {generate_field_intelligence_rules(field_intelligence)}
+    
+    // Update request body với dữ liệu đã chỉnh sửa
+    pm.request.body.update({{
+        mode: 'raw',
+        raw: JSON.stringify(body, null, 2)
+    }});
+    
+    console.log('✅ Pre-request completed successfully');
+    console.log('Modified body:', JSON.stringify(body, null, 2));
+    
+}} catch (error) {{
+    console.error('❌ Error in pre-request:', error.message);
+    console.error(error.stack);
+}}
+"""
+    return script
+
+
+def generate_field_intelligence_rules(field_intelligence):
+    """
+    Tạo JavaScript code từ field intelligence rules
+    """
+    if not field_intelligence:
+        return "    // No field intelligence provided"
+
+    js_code = []
+    js_code.append("    // Field Intelligence Rules:")
+
+    for field_path, field_info in field_intelligence.items():
+        ai_hint = field_info.get('ai_hint', '').lower()
+        description = field_info.get('description', '').lower()
+
+        # Chỉ xử lý field trong request (không phải response)
+        if any(prefix in field_path.lower() for prefix in
+               ["response", "data.", "result.", "items.", "error"]):
+            continue
+
+        # Rule: Field yêu cầu unique
+        if ('không được trùng' in ai_hint or 'unique' in ai_hint or
+                'duy nhất' in ai_hint or 'không được trùng' in description):
+
+            # Extract field name từ path (có thể là nested: product.sku → sku)
+            field_name = field_path.split('.')[-1]
+
+            js_code.append(f"""    
+        // Field Intelligence: {field_path} - Không được trùng
+        if (body['{field_name}'] !== undefined) {{
+            const currentValue = body['{field_name}'];
+            if (typeof currentValue === 'string') {{
+                // Giữ nguyên format, chỉ thêm suffix
+                const baseValue = currentValue.replace(/_[0-9]+_[0-9]+$/, '');
+                body['{field_name}'] = baseValue + '_' + uniqueSuffix;
+                console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);
+            }}
+        }}
+""")
+
+    return "\n".join(js_code)
+
+
+def get_consistent_headers(editor_headers, original_tc=None):
+    """
+    Lấy headers nhất quán từ nhiều nguồn
+    Priority:
+    1. Editor headers (luôn có)
+    2. Headers từ original testcase
+    3. Default headers (Content-Type, etc.)
+    """
+    headers_list = []
+    added_keys = set()
+
+    # 1. Luôn thêm từ editor trước
+    for k, v in editor_headers.items():
+        if k and str(v).strip():
+            headers_list.append({
+                "key": k,
+                "value": str(v),
+                "type": "text"
+            })
+            added_keys.add(k.lower())
+
+    # 2. Thêm từ original testcase nếu có
+    if original_tc:
+        original_request = {}
+        if "request" in original_tc:
+            original_request = original_tc["request"]
+        elif "modified_request" in original_tc:
+            original_request = original_tc["modified_request"]
+
+        if "header" in original_request and isinstance(original_request["header"], list):
+            for h in original_request["header"]:
+                if isinstance(h, dict) and "key" in h:
+                    key = h.get("key", "").lower()
+                    if key and key not in added_keys:
+                        headers_list.append({
+                            "key": h.get("key", ""),
+                            "value": str(h.get("value", "")),
+                            "type": h.get("type", "text")
+                        })
+                        added_keys.add(key)
+
+    # 3. Đảm bảo Content-Type nếu có body
+    # (Logic kiểm tra body sẽ xử lý ở nơi gọi)
+
+    return headers_list
