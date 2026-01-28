@@ -1077,7 +1077,30 @@ with main_container:
                                 # Lấy body_example từ request (body mà user đã nhập)
                                 body_example = st.session_state.editor.get(
                                     "body_parsed", {})
-                                if not body_example and st.session_state.editor.get("body_raw"):
+                                current_body_type = st.session_state.editor.get(
+                                    "body_type", "none")
+
+                                if current_body_type == "form-data":
+                                    formdata = st.session_state.editor.get(
+                                        "body_formdata", {}) or {}
+                                    body_example = {}
+                                    for k, item in formdata.items():
+                                        if not isinstance(item, dict):
+                                            body_example[k] = item
+                                            continue
+                                        field_type = item.get("type", "Text")
+                                        if field_type == "File":
+                                            body_example[k] = item.get(
+                                                "value") or item.get("filename") or "<file>"
+                                        else:
+                                            body_example[k] = item.get(
+                                                "value", "")
+
+                                elif current_body_type == "x-www-form-urlencoded":
+                                    body_example = st.session_state.editor.get(
+                                        "body_urlencoded", {}) or {}
+
+                                elif not body_example and st.session_state.editor.get("body_raw"):
                                     try:
                                         body_example = json.loads(
                                             st.session_state.editor["body_raw"])
@@ -1376,7 +1399,17 @@ with main_container:
             has_swagger = st.session_state.get("swagger_data") is not None
             # Cho phép dùng body ngay cả khi Swagger không có (kể cả body rỗng {})
             body_raw_str = st.session_state.editor.get("body_raw", "")
+            body_type = st.session_state.editor.get("body_type", "none")
+
+            has_formdata = bool(st.session_state.editor.get("body_formdata"))
+            has_urlencoded = bool(
+                st.session_state.editor.get("body_urlencoded"))
+
             has_body = bool(body_raw_str.strip())
+            if body_type == "form-data" and has_formdata:
+                has_body = True
+            elif body_type == "x-www-form-urlencoded" and has_urlencoded:
+                has_body = True
             if not has_body:
                 try:
                     body_parsed = json.loads(
@@ -1549,15 +1582,38 @@ with main_container:
                 # Kiểm tra và tạo field_intelligence nếu chưa có
                 if not st.session_state.get("field_intelligence"):
                     with st.spinner(f"Đang phân tích fields từ {field_source}..."):
-                        # Lấy body example từ editor
+                        # Lấy body example từ editor (JSON/raw/form-data/x-www-form-urlencoded)
                         body_example = None
-                        if st.session_state.editor.get("body_raw"):
-                            try:
-                                body_example = json.loads(
-                                    st.session_state.editor["body_raw"])
-                            except:
-                                body_example = st.session_state.editor.get(
-                                    "body_parsed", {})
+                        current_body_type = st.session_state.editor.get(
+                            "body_type", "none")
+
+                        if current_body_type == "form-data":
+                            formdata = st.session_state.editor.get(
+                                "body_formdata", {}) or {}
+                            body_example = {}
+                            for k, item in formdata.items():
+                                if not isinstance(item, dict):
+                                    body_example[k] = item
+                                    continue
+                                field_type = item.get("type", "Text")
+                                if field_type == "File":
+                                    body_example[k] = item.get(
+                                        "value") or item.get("filename") or "<file>"
+                                else:
+                                    body_example[k] = item.get("value", "")
+
+                        elif current_body_type == "x-www-form-urlencoded":
+                            body_example = st.session_state.editor.get(
+                                "body_urlencoded", {}) or {}
+
+                        else:
+                            if st.session_state.editor.get("body_raw"):
+                                try:
+                                    body_example = json.loads(
+                                        st.session_state.editor["body_raw"])
+                                except:
+                                    body_example = st.session_state.editor.get(
+                                        "body_parsed", {})
 
                         # Xác định source_preference dựa trên lựa chọn
                         if "Body thực tế" in field_source:
