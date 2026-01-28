@@ -462,10 +462,12 @@ Bạn là chuyên gia kiểm thử API tự động hóa hàng đầu. Nhiệm v
 - URL: {request_info.get('url', 'unknown')}
 
 **REQUEST BODY MẪU (HAPPY PATH - BẮT BUỘC LÀM CƠ SỞ CHO TẤT CẢ TESTCASE):**
-{json.dumps(request_info.get('body_parsed', {}), indent=2, ensure_ascii=False) or 'Không có body mẫu (có thể là GET hoặc body rỗng)'}
+{json.dumps(request_info.get('body_parsed', {}), indent=2, ensure_ascii=False)
+        or 'Không có body mẫu (có thể là GET hoặc body rỗng)'}
 
 **RESPONSE MẪU (nếu có):**
-{json.dumps(response_info.get('response_json', {}), indent=2, ensure_ascii=False) or 'Không có response mẫu'}
+{json.dumps(response_info.get('response_json', {}), indent=2,
+            ensure_ascii=False) or 'Không có response mẫu'}
 
 {field_spec_str}
 
@@ -820,6 +822,20 @@ def generate_postman_collection(
         pre_request_lines = []
 
         if needs_pre_request and body_raw:
+            field_meta = {
+                k.split('.')[-1]: {
+                    "max": v.get('max'),
+                    "format": v.get('format', ''),
+                    "ai_hint": v.get('ai_hint', ''),
+                    "type": v.get('type', 'string')
+                }
+                for k, v in (field_intelligence or {}).items()
+                if not any(prefix in k.lower() for prefix in [
+                    'response', 'data.', 'result.', 'items.', 'error.'
+                ])
+            }
+            field_meta_json = json_lib.dumps(field_meta, ensure_ascii=False)
+
             pre_request_lines = [
                 "// ===================================================================",
                 f"// PRE-REQUEST SCRIPT: {tc_name}",
@@ -837,6 +853,34 @@ def generate_postman_collection(
                 "",
                 "    console.log('🔧 Pre-request: Making data unique for multiple runs');",
                 "    console.log('Unique suffix:', uniqueSuffix);",
+                "",
+                "    // ========== FIELD INTELLIGENCE METADATA ==========",
+                f"    const fieldMeta = {field_meta_json};",
+                "",
+                "    const needsUnique = (fieldName) => {",
+                "        const meta = fieldMeta[fieldName];",
+                "        if (!meta || !meta.ai_hint) return false;",
+                "        const hint = meta.ai_hint.toLowerCase();",
+                "        return hint.includes('không được trùng') || hint.includes('unique') ||",
+                "               hint.includes('duy nhất') || hint.includes('phải khác') || hint.includes('tránh trùng');",
+                "    };",
+                "",
+                "    const canModify = (fieldName, newValue) => {",
+                "        const meta = fieldMeta[fieldName];",
+                "        if (!meta) return true;",
+                "        if (meta.max && typeof newValue === 'string' && newValue.length > meta.max) {",
+                "            console.log(`⏩ Skip ${fieldName}: length exceeds max ${meta.max}`);",
+                "            return false;",
+                "        }",
+                "        if (meta.format && meta.format.toLowerCase() === 'email') {",
+                "            const emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;",
+                "            if (!emailRegex.test(newValue)) {",
+                "                console.log(`⏩ Skip ${fieldName}: invalid email format`);",
+                "                return false;",
+                "            }",
+                "        }",
+                "        return true;",
+                "    };",
                 "",
                 "    // ========== RULES TỪ FIELD INTELLIGENCE ==========",
             ]
@@ -859,18 +903,38 @@ def generate_postman_collection(
 
                     # Rule 1: Field yêu cầu unique (không được trùng)
                     if any(keyword in ai_hint for keyword in
-                           ['không được trùng', 'unique', 'duy nhất', 'phải khác nhau']):
+                           ['không được trùng', 'unique', 'duy nhất', 'phải khác nhau', 'tránh trùng']):
                         field_rules_added = True
-                        pre_request_lines.extend([
-                            f"    // Field: '{field_name}' - KHÔNG ĐƯỢC TRÙNG",
-                            f"    if (body['{field_name}'] !== undefined && typeof body['{field_name}'] === 'string') {{",
-                            f"        // Giữ nguyên format, chỉ thêm suffix",
-                            f"        const baseValue = body['{field_name}'].replace(/_[0-9]{{6}}_[0-9]{{3}}$/, '');",
-                            f"        body['{field_name}'] = baseValue + '_' + uniqueSuffix;",
-                            f"        console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);",
-                            f"    }}",
-                            ""
-                        ])
+
+                        field_format = field_info.get('format', '').lower()
+                        if field_format == 'email' or 'email' in field_name.lower():
+                            pre_request_lines.extend([
+                                f"    // Field: '{field_name}' - EMAIL UNIQUE (Generate valid random)",
+                                f"    if (body['{field_name}'] !== undefined && typeof body['{field_name}'] === 'string') {{",
+                                f"        if (body['{field_name}'].includes('@')) {{",
+                                f"            const domain = body['{field_name}'].split('@')[1];",
+                                f"            const randomEmail = 'user_' + timestamp + '_' + randomNum + '@' + domain;",
+                                f"            if (canModify('{field_name}', randomEmail)) {{",
+                                f"                body['{field_name}'] = randomEmail;",
+                                f"                console.log(`✓ Field Intelligence: Generated valid email: ${{body['{field_name}']}}`);",
+                                f"            }}",
+                                f"        }}",
+                                f"    }}",
+                                ""
+                            ])
+                        else:
+                            pre_request_lines.extend([
+                                f"    // Field: '{field_name}' - UNIQUE REQUIRED",
+                                f"    if (body['{field_name}'] !== undefined && typeof body['{field_name}'] === 'string') {{",
+                                f"        const baseValue = body['{field_name}'].replace(/_[0-9]{{6}}_[0-9]{{3}}$/, '');",
+                                f"        const candidate = baseValue + '_' + uniqueSuffix;",
+                                f"        if (canModify('{field_name}', candidate)) {{",
+                                f"            body['{field_name}'] = candidate;",
+                                f"            console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);",
+                                f"        }}",
+                                f"    }}",
+                                ""
+                            ])
 
                     # Rule 2: Field bắt buộc (required) nhưng empty
                     elif field_info.get('required', False):
@@ -896,41 +960,56 @@ def generate_postman_collection(
                     pre_request_lines.append(
                         "    // No specific Field Intelligence rules found")
 
-            # ========== RULES MẶC ĐỊNH CHO COMMON FIELDS ==========
+            # ========== RULES MẶC ĐỊNH CHO COMMON FIELDS (CHỈ KHI CẦN UNIQUE) ==========
             pre_request_lines.extend([
                 "",
-                "    // ========== DEFAULT RULES FOR COMMON FIELDS ==========",
+                "    // ========== DEFAULT RULES (CHỈ ÁP DỤNG KHI CẦN UNIQUE) ==========",
+                "    const fixedFields = ['birthday', 'gender', 'type', 'combusinesstype', 'ethnicity', 'nationality', 'occupation', 'relation'];",
                 "    Object.keys(body).forEach(key => {",
                 "        const lowerKey = key.toLowerCase();",
                 "        const value = body[key];",
                 "",
-                "        // 1. SKU / CODE / ID - luôn unique",
+                "        if (fixedFields.includes(lowerKey)) {",
+                "            return;",
+                "        }",
+                "",
+                "        if (!needsUnique(key)) {",
+                "            return;",
+                "        }",
+                "",
+                "        // 1. SKU / CODE / ID",
                 "        if (lowerKey.includes('sku') || lowerKey.includes('code') || ",
                 "            lowerKey.includes('ma') || lowerKey === 'id') {",
                 "            if (typeof value === 'string') {",
                 "                const base = value.replace(/_[0-9]+_[0-9]+$/, '');",
-                "                body[key] = base + '_' + uniqueSuffix;",
-                "                console.log(`✓ Made ${key} unique: ${body[key]}`);",
+                "                const candidate = base + '_' + uniqueSuffix;",
+                "                if (canModify(key, candidate)) {",
+                "                    body[key] = candidate;",
+                "                    console.log(`✓ Made ${key} unique: ${body[key]}`);",
+                "                }",
                 "            }",
                 "        }",
                 "",
-                "        // 2. NAME - thêm timestamp để nhận diện",
+                "        // 2. NAME",
                 "        else if (lowerKey.includes('name') || lowerKey.includes('ten')) {",
-                "            if (typeof value === 'string') {",
-                "                if (!value.includes('[Auto_')) {",
-                "                    body[key] = value + ' [Auto_' + timestamp + ']';",
+                "            if (typeof value === 'string' && !value.includes('[Auto_')) {",
+                "                const candidate = value + ' [Auto_' + timestamp + ']';",
+                "                if (canModify(key, candidate)) {",
+                "                    body[key] = candidate;",
                 "                    console.log(`✓ Added auto tag to ${key}: ${body[key]}`);",
                 "                }",
                 "            }",
                 "        }",
                 "",
-                "        // 3. EMAIL - thêm timestamp trước @",
+                "        // 3. EMAIL - generate valid random",
                 "        else if (lowerKey.includes('email')) {",
                 "            if (typeof value === 'string' && value.includes('@')) {",
-                "                const [localPart, domain] = value.split('@');",
-                "                const cleanLocal = localPart.replace(/_[0-9]+_[0-9]+$/, '');",
-                "                body[key] = cleanLocal + '_' + timestamp + '@' + domain;",
-                "                console.log(`✓ Made email unique: ${body[key]}`);",
+                "                const domain = value.split('@')[1];",
+                "                const randomEmail = 'user_' + timestamp + '_' + randomNum + '@' + domain;",
+                "                if (canModify(key, randomEmail)) {",
+                "                    body[key] = randomEmail;",
+                "                    console.log(`✓ Generated valid email: ${body[key]}`);",
+                "                }",
                 "            }",
                 "        }",
                 "    });",
@@ -1457,6 +1536,20 @@ def generate_simple_pre_request(request_body, field_intelligence=None, testcase_
     4. Các field khác có trong field_intelligence với rule "unique" → thêm timestamp
     """
 
+    field_meta = {}
+    if field_intelligence:
+        for field_path, field_info in field_intelligence.items():
+            if any(prefix in field_path.lower() for prefix in
+                   ["response", "data.", "result.", "items.", "error"]):
+                continue
+            field_name = field_path.split('.')[-1]
+            field_meta[field_name] = {
+                "max": field_info.get('max'),
+                "format": field_info.get('format', ''),
+                "ai_hint": field_info.get('ai_hint', ''),
+                "type": field_info.get('type', 'string')
+            }
+
     script = f"""// AUTO PRE-REQUEST FOR UNIQUE DATA GENERATION
 // Testcase: {testcase_name}
 // Generated: {datetime.datetime.now().isoformat()}
@@ -1472,41 +1565,83 @@ try {{
     
     console.log('🔧 Pre-request: Making data unique for re-runs');
     console.log('Unique suffix:', uniqueSuffix);
-    
-    // Simple rules - đơn giản, dễ hiểu
+
+    // Metadata & helpers
+    const fieldMeta = {json_lib.dumps(field_meta, ensure_ascii=False)};
+    const needsUnique = (fieldName) => {{
+        const meta = fieldMeta[fieldName];
+        if (!meta || !meta.ai_hint) return false;
+        const hint = meta.ai_hint.toLowerCase();
+        return hint.includes('không được trùng') || hint.includes('unique') ||
+               hint.includes('duy nhất') || hint.includes('phải khác') || hint.includes('tránh trùng');
+    }};
+
+    const canModify = (fieldName, newValue) => {{
+        const meta = fieldMeta[fieldName];
+        if (!meta) return true;
+        if (meta.max && typeof newValue === 'string' && newValue.length > meta.max) {{
+            console.log(`⏩ Skip ${{fieldName}}: length exceeds max ${{meta.max}}`);
+            return false;
+        }}
+        if (meta.format && meta.format.toLowerCase() === 'email') {{
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(newValue)) {{
+                console.log(`⏩ Skip ${{fieldName}}: invalid email format`);
+                return false;
+            }}
+        }}
+        return true;
+    }};
+
+    // Fixed fields - NEVER MODIFY
+    const fixedFields = ['birthday', 'gender', 'type', 'combusinesstype', 'ethnicity', 'nationality', 'occupation', 'relation'];
+
+    // Simple rules - chỉ thay đổi khi cần unique
     Object.keys(body).forEach(key => {{
         const lowerKey = key.toLowerCase();
         const value = body[key];
-        
-        // 1. SKU / CODE / ID - luôn unique
-        if (lowerKey.includes('sku') || lowerKey.includes('code') || 
+
+        if (fixedFields.includes(lowerKey)) {{
+            return;
+        }}
+
+        if (!needsUnique(key)) {{
+            return;
+        }}
+
+        // 1. SKU / CODE / ID
+        if (lowerKey.includes('sku') || lowerKey.includes('code') ||
             lowerKey.includes('ma') || lowerKey === 'id') {{
             if (typeof value === 'string') {{
-                // Giữ nguyên phần đầu, thêm suffix
                 const base = value.replace(/_[0-9]+_[0-9]+$/, '');
-                body[key] = base + '_' + uniqueSuffix;
-                console.log(`✓ Made ${{key}} unique: ${{body[key]}}`);
+                const candidate = base + '_' + uniqueSuffix;
+                if (canModify(key, candidate)) {{
+                    body[key] = candidate;
+                    console.log(`✓ Made ${{key}} unique: ${{body[key]}}`);
+                }}
             }}
         }}
-        
-        // 2. NAME - thêm timestamp để nhận diện
+
+        // 2. NAME
         else if (lowerKey.includes('name') || lowerKey.includes('ten')) {{
-            if (typeof value === 'string') {{
-                // Chỉ thêm nếu chưa có [Auto_]
-                if (!value.includes('[Auto_')) {{
-                    body[key] = value + ' [Auto_' + timestamp + ']';
+            if (typeof value === 'string' && !value.includes('[Auto_')) {{
+                const candidate = value + ' [Auto_' + timestamp + ']';
+                if (canModify(key, candidate)) {{
+                    body[key] = candidate;
                     console.log(`✓ Added auto tag to ${{key}}: ${{body[key]}}`);
                 }}
             }}
         }}
-        
-        // 3. EMAIL - thêm timestamp trước @
+
+        // 3. EMAIL - generate valid random
         else if (lowerKey.includes('email')) {{
             if (typeof value === 'string' && value.includes('@')) {{
-                const [localPart, domain] = value.split('@');
-                const cleanLocal = localPart.replace(/_[0-9]+_[0-9]+$/, '');
-                body[key] = cleanLocal + '_' + timestamp + '@' + domain;
-                console.log(`✓ Made email unique: ${{body[key]}}`);
+                const domain = value.split('@')[1];
+                const randomEmail = 'user_' + timestamp + '_' + randomNum + '@' + domain;
+                if (canModify(key, randomEmail)) {{
+                    body[key] = randomEmail;
+                    console.log(`✓ Generated valid email: ${{body[key]}}`);
+                }}
             }}
         }}
     }});
@@ -1552,7 +1687,7 @@ def generate_field_intelligence_rules(field_intelligence):
 
         # Rule: Field yêu cầu unique
         if ('không được trùng' in ai_hint or 'unique' in ai_hint or
-                'duy nhất' in ai_hint or 'không được trùng' in description):
+                'duy nhất' in ai_hint or 'không được trùng' in description or 'tránh trùng' in ai_hint):
 
             # Extract field name từ path (có thể là nested: product.sku → sku)
             field_name = field_path.split('.')[-1]
@@ -1562,10 +1697,22 @@ def generate_field_intelligence_rules(field_intelligence):
         if (body['{field_name}'] !== undefined) {{
             const currentValue = body['{field_name}'];
             if (typeof currentValue === 'string') {{
-                // Giữ nguyên format, chỉ thêm suffix
-                const baseValue = currentValue.replace(/_[0-9]+_[0-9]+$/, '');
-                body['{field_name}'] = baseValue + '_' + uniqueSuffix;
-                console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);
+                const isEmail = ('{field_name}'.toLowerCase().includes('email')) || (fieldMeta['{field_name}'] && (fieldMeta['{field_name}'].format || '').toLowerCase() === 'email');
+                if (isEmail && currentValue.includes('@')) {{
+                    const domain = currentValue.split('@')[1];
+                    const randomEmail = 'user_' + timestamp + '_' + randomNum + '@' + domain;
+                    if (canModify('{field_name}', randomEmail)) {{
+                        body['{field_name}'] = randomEmail;
+                        console.log(`✓ Field Intelligence: Generated valid email: ${{body['{field_name}']}}`);
+                    }}
+                }} else {{
+                    const baseValue = currentValue.replace(/_[0-9]+_[0-9]+$/, '');
+                    const candidate = baseValue + '_' + uniqueSuffix;
+                    if (canModify('{field_name}', candidate)) {{
+                        body['{field_name}'] = candidate;
+                        console.log(`✓ Field Intelligence: Made ${{'{field_name}'}} unique: ${{body['{field_name}']}}`);
+                    }}
+                }}
             }}
         }}
 """)
