@@ -1743,6 +1743,7 @@ with main_container:
                                     f"DEBUG: Field '{path}' -> base='{field_base}' -> in schema: {field_base in request_schema_fields}")
 
                         row["_is_response"] = is_response_field
+                        row["_source"] = data.get("_source", "")
 
                         # Debug: in ra phân loại
                         if "message" in path or path in ["data", "count", "reason"]:
@@ -1766,25 +1767,30 @@ with main_container:
                         field_list.append(row)
 
                     if field_list:
+                        # Phân loại theo nguồn
+                        request_fields, query_fields, response_fields = [], [], []
+                        for f in field_list:
+                            src = f.get("_source", "")
+                            if src == "query_only" or str(f.get("Path", "")).startswith("query."):
+                                query_fields.append(f)
+                            elif f.get("_is_response"):
+                                response_fields.append(f)
+                            else:
+                                request_fields.append(f)
+
                         # Tạo tabs cho các loại field
-                        tab_request, tab_response = st.tabs(
-                            ["Các trường trong body", "Các trường trong response"])
+                        tab_request, tab_query, tab_response = st.tabs(
+                            ["Các trường trong body", "Query Params", "Các trường trong response"])
 
                         with tab_request:
-                            # Lọc fields từ request
-                            request_fields = []
-                            for f in field_list:
-                                if not f["_is_response"]:  # Dùng flag đã phân loại
-                                    request_fields.append(f)
-
                             if request_fields:
                                 request_df = pd.DataFrame(request_fields)
                                 # Xóa cột debug
-                                if "_is_response" in request_df.columns:
-                                    request_df = request_df.drop(
-                                        columns=["_is_response"])
+                                for drop_col in ["_is_response", "_source"]:
+                                    if drop_col in request_df.columns:
+                                        request_df = request_df.drop(
+                                            columns=[drop_col])
 
-                                # Sử dụng một key cố định để tránh reset
                                 edited_request_df = st.data_editor(
                                     request_df,
                                     column_config={
@@ -1881,19 +1887,73 @@ with main_container:
                                 st.info(
                                     "Chưa có request fields. Hãy send request với body để phân tích.")
 
-                        with tab_response:
-                            # Lọc fields từ response
-                            response_fields = []
-                            for f in field_list:
-                                if f["_is_response"]:  # Dùng flag đã phân loại
-                                    response_fields.append(f)
+                        with tab_query:
+                            if query_fields:
+                                query_df = pd.DataFrame(query_fields)
+                                for drop_col in ["_is_response", "_source"]:
+                                    if drop_col in query_df.columns:
+                                        query_df = query_df.drop(
+                                            columns=[drop_col])
 
+                                edited_query_df = st.data_editor(
+                                    query_df,
+                                    column_config={
+                                        "Path": st.column_config.TextColumn("Query param", disabled=True),
+                                        "type": st.column_config.TextColumn("Kiểu", disabled=True),
+                                        "required": st.column_config.CheckboxColumn("Bắt buộc", default=False),
+                                        "example": st.column_config.TextColumn("Ví dụ"),
+                                        "description": st.column_config.TextColumn(
+                                            "Ý nghĩa",
+                                            help="Mô tả nghiệp vụ của query param"
+                                        ),
+                                        "ai_hint": st.column_config.TextColumn(
+                                            "Quy tắc cho AI",
+                                            help="Rule/validate cho query param"
+                                        )
+                                    },
+                                    column_order=[
+                                        "Path", "type", "required", "example", "description", "ai_hint"],
+                                    num_rows="fixed",
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    key="query_fields_editor_fixed"
+                                )
+
+                                col_save_q, col_reset_q = st.columns(2)
+                                with col_save_q:
+                                    if st.button("💾 Lưu thay đổi Query Params", type="secondary", use_container_width=True):
+                                        for _, row in edited_query_df.iterrows():
+                                            path = row["Path"]
+                                            if path in st.session_state.field_intelligence_edited:
+                                                st.session_state.field_intelligence_edited[path].update({
+                                                    "required": bool(row.get("required", False)),
+                                                    "example": row.get("example", ""),
+                                                    "description": str(row.get("description", "")) if pd.notna(row.get("description", "")) else "",
+                                                    "ai_hint": str(row.get("ai_hint", "")) if pd.notna(row.get("ai_hint", "")) else ""
+                                                })
+                                        st.success(
+                                            "✅ Đã lưu thay đổi query params")
+                                        time.sleep(1)
+                                        st.rerun()
+
+                                with col_reset_q:
+                                    if st.button("↩️ Hoàn tác Query Params", type="secondary", use_container_width=True):
+                                        st.session_state.field_intelligence_edited = st.session_state.field_intelligence.copy()
+                                        st.success(
+                                            "✅ Đã hoàn tác về giá trị gốc")
+                                        time.sleep(1)
+                                        st.rerun()
+                            else:
+                                st.info("Không có query params nào được nhập.")
+
+                        with tab_response:
                             if response_fields:
                                 response_df = pd.DataFrame(response_fields)
                                 # Xóa cột debug
-                                if "_is_response" in response_df.columns:
-                                    response_df = response_df.drop(
-                                        columns=["_is_response"])
+                                for drop_col in ["_is_response", "_source"]:
+                                    if drop_col in response_df.columns:
+                                        response_df = response_df.drop(
+                                            columns=[drop_col])
 
                                 edited_response_df = st.data_editor(
                                     response_df,
@@ -1992,13 +2052,13 @@ with main_container:
             if use_field_intelligence:
                 if ai_help_enabled:
                     st.success(
-                        "🤖 **Mode: Field Intelligence + AI Help** - AI dùng mô tả của bạn và được đoán thêm")
+                        " **Mode: Field Intelligence + AI Help** - AI dùng mô tả của bạn và được đoán thêm")
                 else:
                     st.warning(
-                        "🔒 **Mode: Field Intelligence Only** - AI CHỈ dùng mô tả của bạn, không đoán thêm")
+                        " **Mode: Field Intelligence Only** - AI CHỈ dùng mô tả của bạn, không đoán thêm")
             else:
                 st.info(
-                    "🔍 **Mode: AI Guessing** - Không có Field Intelligence, AI phải đoán request body")
+                    " **Mode: AI Guessing** - Không có Field Intelligence, AI phải đoán request body")
 
             # Generation options
             col_gen, col_config = st.columns([2, 1])

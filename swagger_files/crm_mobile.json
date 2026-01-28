@@ -1,0 +1,3059 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "CrmMobile.API",
+    "version": "1.0"
+  },
+  "basePath": "/crmmobile",
+  "paths": {
+    "/api/Attachment/upload": {
+      "post": {
+        "tags": [
+          "Attachment"
+        ],
+        "summary": "Upload ảnh đính kèm với thông tin khách hàng đăng ký",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "file",
+            "description": "",
+            "type": "file"
+          },
+          {
+            "in": "formData",
+            "name": "type",
+            "description": "",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/StringExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Attachment/change": {
+      "post": {
+        "tags": [
+          "Attachment"
+        ],
+        "summary": "Thay đổi ảnh đính kèm",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "attachmentId",
+            "description": "",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "file",
+            "description": "",
+            "type": "file"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/StringExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Attachment/delete": {
+      "delete": {
+        "tags": [
+          "Attachment"
+        ],
+        "summary": "Xoá ảnh đính kèm theo Id",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "attachmentId",
+            "description": "",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Auth/auth": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/LoginUserModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/AuthenticateModelExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/province": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh sách tỉnh thành",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/resource-type": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục loại nguồn",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ResourceTypeListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/invoice-type": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục loại hoá đơn",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/invoice-publish-type": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục loại phát hành hoá đơn",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/business-type": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục loại hình kinh doanh",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/apply-invoice": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục hoá đơn áp dụng",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/easyinvoice-combo": {
+      "post": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục gói EasyInvoice",
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/FilterModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/EasyInvoiceComboModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/easybooks-combo": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục gói EasyBooks",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/EasyBooksComboListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/easyca-combo": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục gói EasyCA",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/EasyCAComboListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/easyinv2-combo": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục gói EasyInV2",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/EasyInV2ComboListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/easypos-combo": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục gói EasyPos",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/EasyPosComboListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/services": {
+      "get": {
+        "tags": [
+          "Category"
+        ],
+        "summary": "Lấy danh mục dịch vụ",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BaseJsonModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Category/voucher": {
+      "post": {
+        "tags": [
+          "Category"
+        ],
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/VoucherRequestModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/VoucherResponseModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/CrmService/get-by-taxcode": {
+      "get": {
+        "tags": [
+          "CrmService"
+        ],
+        "summary": "Lấy thông tin chi tiết của khách hàng bằng mã số thuế.",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "taxCode",
+            "description": "Mã số thuế của khách hàng.",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CustomerInfoCrmModelExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/get-page": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Lấy danh sách khách hàng theo phân trang",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "pageIndex",
+            "description": "",
+            "type": "integer",
+            "format": "int32",
+            "default": 1
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "description": "",
+            "type": "integer",
+            "format": "int32",
+            "default": 10
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CustomerBasicModelPageModelExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/add": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Thêm mới khách hàng",
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "description": "",
+            "schema": {
+              "$ref": "#/definitions/CustomerAddModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/StringExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/detail": {
+      "get": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Lấy chi tiết thông tin khách hàng",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "description": "Id khách hàng",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/CustomerModelExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/update": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Cập nhật thông tin khách hàng ở trạng thái Nháp",
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "description": "Dữ liệu khách hàng cần cập nhật",
+            "schema": {
+              "$ref": "#/definitions/CustomerUpdateModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/StringExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/delete": {
+      "delete": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Xoá khách hàng trong trạng thái nháp",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "description": "",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/force-add": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "summary": "Đồng bộ khách hàng qua CRM không qua DXTech",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "description": "",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/push-queue": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Customer/update-files": {
+      "post": {
+        "tags": [
+          "Customer"
+        ],
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/UpdateCAFilesModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Device/validate": {
+      "post": {
+        "tags": [
+          "Device"
+        ],
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/UserDeviceModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Device/get-all": {
+      "get": {
+        "tags": [
+          "Device"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/DeviceListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Device/delete": {
+      "delete": {
+        "tags": [
+          "Device"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "deviceId",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Ekyc/verify": {
+      "post": {
+        "tags": [
+          "Ekyc"
+        ],
+        "summary": "Tải lên các tài liệu để xác minh và so sánh.",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "cccd",
+            "description": "File Căn cước công dân (PDF hoặc ảnh).",
+            "type": "file"
+          },
+          {
+            "in": "formData",
+            "name": "business",
+            "description": "File Giấy phép kinh doanh (PDF hoặc ảnh).",
+            "type": "file"
+          },
+          {
+            "in": "formData",
+            "name": "document",
+            "description": "File tài liệu viết tay (PDF hoặc ảnh).",
+            "type": "file"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/VerificationResultExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Payment/detail": {
+      "get": {
+        "tags": [
+          "Payment"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "customerId",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/PaymentExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/Payment/receive-payment-info": {
+      "post": {
+        "tags": [
+          "Payment"
+        ],
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "schema": {
+              "$ref": "#/definitions/ReceivePaymentModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/ServiceStatus/get-all": {
+      "get": {
+        "tags": [
+          "ServiceStatus"
+        ],
+        "summary": "Lấy danh sách khách hàng theo phân trang",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "customerId",
+            "description": "",
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/ServiceStatusListModelListExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/ServiceStatus/receive-update": {
+      "post": {
+        "tags": [
+          "ServiceStatus"
+        ],
+        "summary": "Nhận trạng thái hoàn thành của yêu cầu hỗ trợ",
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "description": "",
+            "schema": {
+              "$ref": "#/definitions/ReceiveServiceStatusModel"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/SupportService/create-support-request": {
+      "post": {
+        "tags": [
+          "SupportService"
+        ],
+        "summary": "Tạo yêu cầu hỗ trợ mới",
+        "consumes": [
+          "multipart/form-data"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "ServiceName",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "CompanyName",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "TaxCode",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "ContactName",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "ContactPhone",
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "Content",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "formData",
+            "name": "IsPriority",
+            "type": "boolean"
+          },
+          {
+            "in": "formData",
+            "name": "Document",
+            "type": "file"
+          },
+          {
+            "in": "formData",
+            "name": "Note",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/StringExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/SupportService/get-page": {
+      "get": {
+        "tags": [
+          "SupportService"
+        ],
+        "summary": "Lấy danh sách khách hàng theo phân trang",
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "description": "",
+            "type": "string"
+          },
+          {
+            "in": "query",
+            "name": "pageIndex",
+            "description": "",
+            "type": "integer",
+            "format": "int32",
+            "default": 1
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "description": "",
+            "type": "integer",
+            "format": "int32",
+            "default": 10
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/SupportPageModelExcuteResult"
+            }
+          }
+        }
+      }
+    },
+    "/api/SupportService/receive-status": {
+      "post": {
+        "tags": [
+          "SupportService"
+        ],
+        "summary": "Nhận trạng thái hoàn thành của yêu cầu hỗ trợ",
+        "consumes": [
+          "application/json",
+          "text/json",
+          "application/*+json"
+        ],
+        "produces": [
+          "text/plain",
+          "application/json",
+          "text/json"
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "v",
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "description": "",
+            "schema": {
+              "$ref": "#/definitions/SupportRequestId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/BooleanExcuteResult"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "AuthenticateModel": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "certType": {
+          "type": "string"
+        },
+        "vendors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/VendorCrmModel"
+          }
+        },
+        "taxSeminarBatch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TaxSeminarApiModel"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "AuthenticateModelExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/AuthenticateModel"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BaseJsonModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BaseJsonModelListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BaseJsonModel"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BooleanExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BusinessData": {
+      "type": "object",
+      "properties": {
+        "isValid": {
+          "type": "boolean"
+        },
+        "documentType": {
+          "type": "string"
+        },
+        "confidence": {
+          "format": "float",
+          "type": "number"
+        },
+        "businessName": {
+          "type": "string"
+        },
+        "ownerName": {
+          "type": "string"
+        },
+        "businessCode": {
+          "type": "string"
+        },
+        "registrationDate": {
+          "type": "string"
+        },
+        "businessAddress": {
+          "type": "string"
+        },
+        "businessScope": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CAFileModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fileType": {
+          "type": "string"
+        },
+        "fileUrl": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CCCDData": {
+      "type": "object",
+      "properties": {
+        "isValid": {
+          "type": "boolean"
+        },
+        "documentType": {
+          "type": "string"
+        },
+        "confidence": {
+          "format": "float",
+          "type": "number"
+        },
+        "fullName": {
+          "type": "string"
+        },
+        "idNumber": {
+          "type": "string"
+        },
+        "dateOfBirth": {
+          "type": "string"
+        },
+        "expiryDate": {
+          "type": "string"
+        },
+        "isExpired": {
+          "type": "boolean"
+        },
+        "placeOfOrigin": {
+          "type": "string"
+        },
+        "placeOfResidence": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ComparisonResult": {
+      "required": [
+        "businessDocumentSimilarity",
+        "cccdBusinessSimilarity",
+        "cccdDocumentSimilarity",
+        "confidence",
+        "names",
+        "overallMatch",
+        "threshold"
+      ],
+      "type": "object",
+      "properties": {
+        "cccdBusinessSimilarity": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "cccdDocumentSimilarity": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "businessDocumentSimilarity": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "overallMatch": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "confidence": {
+          "format": "float",
+          "type": "number"
+        },
+        "names": {
+          "$ref": "#/definitions/Names"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ContactInfoModel": {
+      "type": "object",
+      "properties": {
+        "phoneNumber": {
+          "type": "string"
+        },
+        "emailAddress": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerAddModel": {
+      "type": "object",
+      "properties": {
+        "generalInfo": {
+          "$ref": "#/definitions/GeneralInfoAddModel"
+        },
+        "recordType": {
+          "type": "string"
+        },
+        "caFileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "customerInfo": {
+          "$ref": "#/definitions/CustomerInforModel"
+        },
+        "contactInfo": {
+          "$ref": "#/definitions/ContactInfoModel"
+        },
+        "easyInvoice": {
+          "$ref": "#/definitions/EasyInvoiceAddModel"
+        },
+        "easyPos": {
+          "$ref": "#/definitions/EasyPosAddModel"
+        },
+        "easyBooks": {
+          "$ref": "#/definitions/EasyBooksModel"
+        },
+        "customerRegistration": {
+          "$ref": "#/definitions/CustomerRegistrationAddModel"
+        },
+        "isComplete": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerBasicModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "taxCode": {
+          "type": "string"
+        },
+        "companyName": {
+          "type": "string"
+        },
+        "companyAddress": {
+          "type": "string"
+        },
+        "syncStatus": {
+          "type": "string"
+        },
+        "paymentStatus": {
+          "type": "string"
+        },
+        "expirationDate": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        },
+        "createAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "electronicRecordStatus": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "electronicRecordMessage": {
+          "type": "string"
+        },
+        "recordType": {
+          "type": "string"
+        },
+        "recordStatus": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerBasicModelPageModel": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CustomerBasicModel"
+          }
+        },
+        "total": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "pageIndex": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "pageSize": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerBasicModelPageModelExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/CustomerBasicModelPageModel"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerInfoCrmModel": {
+      "type": "object",
+      "properties": {
+        "comName": {
+          "type": "string"
+        },
+        "comAddress": {
+          "type": "string"
+        },
+        "provinceName": {
+          "type": "string"
+        },
+        "areaId": {
+          "type": "string"
+        },
+        "legalRepresenative": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerInfoCrmModelExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/CustomerInfoCrmModel"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerInforModel": {
+      "type": "object",
+      "properties": {
+        "identityNumber": {
+          "type": "string"
+        },
+        "customerName": {
+          "type": "string"
+        },
+        "gender": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "dateOfBirth": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "dateOfIssue": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "identifiedAddress": {
+          "type": "string"
+        },
+        "dutyPersonal": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "generalInfo": {
+          "$ref": "#/definitions/GeneralInfoModel"
+        },
+        "caFileData": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CAFileModel"
+          }
+        },
+        "customerInfo": {
+          "$ref": "#/definitions/CustomerInforModel"
+        },
+        "contactInfo": {
+          "$ref": "#/definitions/ContactInfoModel"
+        },
+        "easyInvoice": {
+          "$ref": "#/definitions/EasyInvoiceModel"
+        },
+        "easyPos": {
+          "$ref": "#/definitions/EasyPosModel"
+        },
+        "easyBooks": {
+          "$ref": "#/definitions/EasyBooksModel"
+        },
+        "customerRegistration": {
+          "$ref": "#/definitions/CustomerRegistrationModel"
+        },
+        "recordType": {
+          "type": "string"
+        },
+        "creator": {
+          "type": "string"
+        },
+        "syncStatus": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        },
+        "electronicRecordStatus": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "electronicRecordMessage": {
+          "type": "string"
+        },
+        "recordStatus": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerModelExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/CustomerModel"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerRegistrationAddModel": {
+      "type": "object",
+      "properties": {
+        "comboId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "initialFee": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "contractInitialPrice": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "voucher": {
+          "type": "string"
+        },
+        "totalPrice": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerRegistrationModel": {
+      "type": "object",
+      "properties": {
+        "combo": {
+          "$ref": "#/definitions/ItemPriceModel"
+        },
+        "initialFee": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "contractInitialPrice": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "voucher": {
+          "type": "string"
+        },
+        "totalPrice": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "CustomerUpdateModel": {
+      "required": [
+        "id"
+      ],
+      "type": "object",
+      "properties": {
+        "generalInfo": {
+          "$ref": "#/definitions/GeneralInfoAddModel"
+        },
+        "recordType": {
+          "type": "string"
+        },
+        "caFileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "customerInfo": {
+          "$ref": "#/definitions/CustomerInforModel"
+        },
+        "contactInfo": {
+          "$ref": "#/definitions/ContactInfoModel"
+        },
+        "easyInvoice": {
+          "$ref": "#/definitions/EasyInvoiceAddModel"
+        },
+        "easyPos": {
+          "$ref": "#/definitions/EasyPosAddModel"
+        },
+        "easyBooks": {
+          "$ref": "#/definitions/EasyBooksModel"
+        },
+        "customerRegistration": {
+          "$ref": "#/definitions/CustomerRegistrationAddModel"
+        },
+        "isComplete": {
+          "type": "boolean"
+        },
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Device": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "deviceId": {
+          "type": "string"
+        },
+        "deviceName": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "lastLoginDate": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "createDate": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeviceListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Device"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DocumentData": {
+      "type": "object",
+      "properties": {
+        "isValid": {
+          "type": "boolean"
+        },
+        "documentType": {
+          "type": "string"
+        },
+        "confidence": {
+          "format": "float",
+          "type": "number"
+        },
+        "hasHandwriting": {
+          "type": "boolean"
+        },
+        "hasSignature": {
+          "type": "boolean"
+        },
+        "signerName": {
+          "type": "string"
+        },
+        "documentDate": {
+          "type": "string"
+        },
+        "mainContent": {
+          "type": "string"
+        },
+        "recipientOrganization": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyBooksCombo": {
+      "type": "object",
+      "properties": {
+        "crmId": {
+          "type": "string"
+        },
+        "comboName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "documentNumber": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyBooksComboListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EasyBooksCombo"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyBooksModel": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyCACombo": {
+      "type": "object",
+      "properties": {
+        "crmId": {
+          "type": "string"
+        },
+        "comboName": {
+          "type": "string"
+        },
+        "tokenType": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyCAComboListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EasyCACombo"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInV2Combo": {
+      "type": "object",
+      "properties": {
+        "crmId": {
+          "type": "string"
+        },
+        "comboName": {
+          "type": "string"
+        },
+        "description": { },
+        "documentNumber": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInV2ComboListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EasyInV2Combo"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInvoiceAddModel": {
+      "type": "object",
+      "properties": {
+        "invoiceTypeId": {
+          "type": "array",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "applyInvoiceId": {
+          "type": "array",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "autoSendDeclaration": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInvoiceComboModel": {
+      "type": "object",
+      "properties": {
+        "crmId": {
+          "type": "string"
+        },
+        "comboName": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "invoiceNumber": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "string"
+        },
+        "price": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "ebComboMatch": {
+          "type": "string"
+        },
+        "caComboMatch": {
+          "type": "string"
+        },
+        "ePosComboMatch": {
+          "type": "string"
+        },
+        "easyInMatch": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInvoiceComboModelListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EasyInvoiceComboModel"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyInvoiceModel": {
+      "type": "object",
+      "properties": {
+        "invoiceType": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemModel"
+          }
+        },
+        "applyInvoice": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemModel"
+          }
+        },
+        "autoSendDeclaration": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyPosAddModel": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "businessTypeId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "invoicePublishTypeId": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyPosCombo": {
+      "type": "object",
+      "properties": {
+        "crmId": {
+          "type": "string"
+        },
+        "comboName": {
+          "type": "string"
+        },
+        "duration": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyPosComboListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EasyPosCombo"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EasyPosModel": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "businessType": {
+          "$ref": "#/definitions/ItemModel"
+        },
+        "invoicePublishType": {
+          "$ref": "#/definitions/ItemModel"
+        }
+      },
+      "additionalProperties": false
+    },
+    "FilterModel": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "GeneralInfoAddModel": {
+      "type": "object",
+      "properties": {
+        "taxCode": {
+          "type": "string"
+        },
+        "companyName": {
+          "type": "string"
+        },
+        "companyAddress": {
+          "type": "string"
+        },
+        "provinceId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "resourceTypeId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "customerDiscount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "salerDiscount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "vendorId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "taxSeminarId": {
+          "type": "string"
+        },
+        "servicesId": {
+          "type": "array",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "GeneralInfoModel": {
+      "type": "object",
+      "properties": {
+        "taxCode": {
+          "type": "string"
+        },
+        "companyName": {
+          "type": "string"
+        },
+        "companyAddress": {
+          "type": "string"
+        },
+        "province": {
+          "$ref": "#/definitions/ItemModel"
+        },
+        "resourceType": {
+          "$ref": "#/definitions/ItemModel"
+        },
+        "customerDiscount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "salerDiscount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "vendorId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "taxSeminarId": {
+          "type": "string"
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemModel"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ItemModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ItemPriceModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "price": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "duration": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "LoginUserModel": {
+      "required": [
+        "password",
+        "username"
+      ],
+      "type": "object",
+      "properties": {
+        "username": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "password": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Names": {
+      "type": "object",
+      "properties": {
+        "cccd": {
+          "type": "string"
+        },
+        "business": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Payment": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "customerId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "bankName": {
+          "type": "string"
+        },
+        "accountHolderName": {
+          "type": "string"
+        },
+        "bankAccountNumber": {
+          "type": "string"
+        },
+        "amount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "content": {
+          "type": "string"
+        },
+        "qrUrl": {
+          "type": "string"
+        },
+        "paidAmount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "remainAmount": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PaymentExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/Payment"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReceivePaymentModel": {
+      "required": [
+        "bankAccountNumber",
+        "paidAmount",
+        "remainAmount"
+      ],
+      "type": "object",
+      "properties": {
+        "bankAccountNumber": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "paidAmount": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "remainAmount": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReceiveServiceStatusModel": {
+      "required": [
+        "service"
+      ],
+      "type": "object",
+      "properties": {
+        "customerId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "service": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "updateDate": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "taxCode": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResourceType": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "requiredVendor": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ResourceTypeListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ResourceType"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ServiceStatusItemModel": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "updateDate": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ServiceStatusListModel": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "typeGroups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatusTypeGroupModel"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ServiceStatusListModelListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatusListModel"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ServiceStatusTypeGroupModel": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ServiceStatusItemModel"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "StringExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Support": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "serviceName": {
+          "type": "string"
+        },
+        "taxCode": {
+          "type": "string"
+        },
+        "companyName": {
+          "type": "string"
+        },
+        "contactName": {
+          "type": "string"
+        },
+        "contactPhone": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "isPriority": {
+          "type": "boolean"
+        },
+        "documentPath": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "creatorEmail": {
+          "type": "string"
+        },
+        "createDate": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SupportPageModel": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Support"
+          }
+        },
+        "total": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "pageIndex": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "pageSize": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SupportPageModelExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/SupportPageModel"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SupportRequestId": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TaxSeminarApiModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "startDate": {
+          "type": "string"
+        },
+        "endDate": {
+          "type": "string"
+        },
+        "defaultSalePolicyCode": {
+          "type": "string"
+        },
+        "defaultVendorId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "UpdateCAFilesModel": {
+      "required": [
+        "customerId"
+      ],
+      "type": "object",
+      "properties": {
+        "customerId": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "caFileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "UserDeviceModel": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string"
+        },
+        "deviceId": {
+          "type": "string"
+        },
+        "deviceName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VendorCrmModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "relationshipToUser": {
+          "type": "string"
+        },
+        "carerId": {
+          "type": "string"
+        },
+        "type": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VerificationResult": {
+      "required": [
+        "business",
+        "cccd",
+        "comparison",
+        "document",
+        "processingTime",
+        "requestId"
+      ],
+      "type": "object",
+      "properties": {
+        "cccd": {
+          "$ref": "#/definitions/CCCDData"
+        },
+        "business": {
+          "$ref": "#/definitions/BusinessData"
+        },
+        "document": {
+          "$ref": "#/definitions/DocumentData"
+        },
+        "comparison": {
+          "$ref": "#/definitions/ComparisonResult"
+        },
+        "processingTime": {
+          "format": "double",
+          "type": "number"
+        },
+        "requestId": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VerificationResultExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "#/definitions/VerificationResult"
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VoucherRequestModel": {
+      "type": "object",
+      "properties": {
+        "generalInfo": {
+          "$ref": "#/definitions/GeneralInfoAddModel"
+        },
+        "recordType": {
+          "type": "string"
+        },
+        "caFileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "customerInfo": {
+          "$ref": "#/definitions/CustomerInforModel"
+        },
+        "contactInfo": {
+          "$ref": "#/definitions/ContactInfoModel"
+        },
+        "easyInvoice": {
+          "$ref": "#/definitions/EasyInvoiceAddModel"
+        },
+        "easyPos": {
+          "$ref": "#/definitions/EasyPosAddModel"
+        },
+        "easyBooks": {
+          "$ref": "#/definitions/EasyBooksModel"
+        },
+        "customerRegistration": {
+          "$ref": "#/definitions/CustomerRegistrationAddModel"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VoucherResponseModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "action_type": {
+          "type": "string"
+        },
+        "action_value": {
+          "type": "string"
+        },
+        "show_voucher_on_contract": { },
+        "export_invoice_code": { },
+        "descriptions": { },
+        "name": {
+          "type": "string"
+        },
+        "start_date": {
+          "type": "string"
+        },
+        "end_date": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "VoucherResponseModelListExcuteResult": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/VoucherResponseModel"
+          }
+        },
+        "code": {
+          "type": "string"
+        },
+        "errorMessage": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "securityDefinitions": {
+    "Bearer": {
+      "type": "apiKey",
+      "name": "Authorization",
+      "in": "header",
+      "description": "JWT Authorization header using the Bearer scheme (Example: 'Bearer 12345abcdef')"
+    },
+    "ApiKey": {
+      "type": "apiKey",
+      "name": "ApiKey",
+      "in": "header",
+      "description": "ApiKey header using private api key (Example: '12345abcdef')"
+    }
+  },
+  "security": [
+    {
+      "Bearer": [ ]
+    },
+    {
+      "ApiKey": [ ]
+    }
+  ]
+}

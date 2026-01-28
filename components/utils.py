@@ -31,6 +31,13 @@ def flatten_json(data, parent_key=""):
     return items
 
 
+def normalize_json_path(path: str) -> str:
+    """Chuẩn hóa path mảng về dạng [] để dễ so sánh/merge."""
+    if not isinstance(path, str):
+        return path
+    return re.sub(r"\[\d+\]", "[]", path)
+
+
 def extract_fields(obj, prefix=""):
     fields = []
     if isinstance(obj, dict):
@@ -395,6 +402,16 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
             print(
                 f"DEBUG: Found schema '{request_schema_name}' with {len(request_schema_fields)} fields: {request_schema_fields}")
 
+    # Chuẩn hóa body để so khớp với swagger (flatten + chuẩn hóa index mảng)
+    body_flat = {}
+    if isinstance(body_example, dict):
+        body_flat = {normalize_json_path(k): v
+                     for k, v in flatten_json(body_example).items()}
+
+    def _is_request_field(field_path: str) -> bool:
+        base_field = field_path.split('.')[0].split('[')[0]
+        return field_path in request_schema_fields or base_field in request_schema_fields
+
     # ==================== XỬ LÝ THEO SOURCE PREFERENCE ====================
     if source_preference == "swagger" and swagger_data and request_schema_name:
         # ==================== ƯU TIÊN SWAGGER TRƯỚC ====================
@@ -405,7 +422,7 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
 
         for field_name, swagger_info in swagger_fields.items():
             # Kiểm tra xem field này có trong request schema không
-            is_request_field = field_name in request_schema_fields
+            is_request_field = _is_request_field(field_name)
 
             field_info = {
                 "type": swagger_info.get('type', 'unknown'),
@@ -423,15 +440,15 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
             }
 
             # Nếu có body example, cập nhật giá trị example
-            if body_example and isinstance(body_example, dict) and field_name in body_example:
-                field_info["example"] = body_example[field_name]
+            if body_flat and field_name in body_flat:
+                field_info["example"] = body_flat[field_name]
                 print(f"DEBUG: Updated example for '{field_name}' from body")
 
             merged[field_name] = field_info
 
         print(f"DEBUG: Đã thêm {len(merged)} fields từ Swagger schema")
 
-    elif source_preference == "both" and swagger_data and body_example:
+    elif source_preference == "both" and swagger_data and body_flat:
         # ==================== KẾT HỢP CẢ HAI ====================
         print(f"DEBUG: Kết hợp Swagger metadata + Body values")
 
@@ -441,7 +458,7 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
         if swagger_fields:
             for field_name, swagger_info in swagger_fields.items():
                 # Kiểm tra xem field này có trong request schema không
-                is_request_field = field_name in request_schema_fields
+                is_request_field = _is_request_field(field_name)
 
                 field_info = {
                     "type": swagger_info.get('type', 'unknown'),
@@ -458,8 +475,8 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
                 }
 
                 # Ưu tiên example từ body thực tế
-                if body_example and isinstance(body_example, dict) and field_name in body_example:
-                    field_info["example"] = body_example[field_name]
+                if body_flat and field_name in body_flat:
+                    field_info["example"] = body_flat[field_name]
                 else:
                     field_info["example"] = swagger_info.get('example')
 
@@ -472,11 +489,11 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
             print("DEBUG: Không có Swagger fields, chỉ dùng body")
 
         # Thêm các fields có trong body nhưng không có trong Swagger
-        if isinstance(body_example, dict):
-            for field_name, field_value in body_example.items():
+        if body_flat:
+            for field_name, field_value in body_flat.items():
                 if field_name not in merged:
                     # Kiểm tra xem field này có trong request schema không
-                    is_request_field = field_name in request_schema_fields
+                    is_request_field = _is_request_field(field_name)
 
                     merged[field_name] = create_field_from_value(field_value)
                     merged[field_name].update({
@@ -484,10 +501,24 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
                         "_schema_name": request_schema_name if is_request_field else None,
                         "_source": "body"
                     })
+
+                    schema_info = get_schema_info_for_field(
+                        swagger_data, method, url, field_name)
+                    if schema_info:
+                        merged[field_name].update({
+                            "type": schema_info.get('type', merged[field_name]["type"]),
+                            "required": schema_info.get('required', merged[field_name]["required"]),
+                            "format": schema_info.get('format', merged[field_name]["format"]),
+                            "enum": schema_info.get('enum', merged[field_name]["enum"]),
+                            "min": schema_info.get('min', merged[field_name]["min"]),
+                            "max": schema_info.get('max', merged[field_name]["max"]),
+                            "description": schema_info.get('description', merged[field_name]["description"])
+                        })
+
                     print(
                         f"DEBUG: Added body-only field '{field_name}' (request: {is_request_field})")
 
-            print(f"DEBUG: Đã thêm {len(body_example)} fields từ body")
+            print(f"DEBUG: Đã thêm {len(body_flat)} fields từ body")
 
         print(f"DEBUG: Tổng cộng {len(merged)} fields (Swagger + Body)")
 
@@ -495,15 +526,15 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
         # ==================== ƯU TIÊN RESPONSE THỰC TẾ (MẶC ĐỊNH) ====================
         print("DEBUG: Ưu tiên lấy từ body thực tế")
 
-        if not body_example:
+        if not body_flat:
             print("DEBUG: Không có body example từ cURL")
             return merged
 
         # Chỉ lấy các fields từ body_example (request thực tế)
-        if isinstance(body_example, dict):
-            for field_name, field_value in body_example.items():
+        if body_flat:
+            for field_name, field_value in body_flat.items():
                 # Kiểm tra xem field này có trong request schema không
-                is_request_field = field_name in request_schema_fields
+                is_request_field = _is_request_field(field_name)
 
                 field_info = create_field_from_value(field_value)
                 field_info.update({
@@ -513,7 +544,7 @@ def merge_schema_and_body(swagger_data, method, url, body_example, source_prefer
                 })
 
                 # Nếu có swagger, thêm thông tin từ schema
-                if swagger_data and is_request_field:
+                if swagger_data:
                     schema_info = get_schema_info_for_field(
                         swagger_data, method, url, field_name)
                     if schema_info:
@@ -638,6 +669,101 @@ def get_all_swagger_fields(swagger_data, method, url):
     if not operation:
         return fields
 
+    def _flatten_schema(schema_dict, prefix="", required_parent=False):
+        result = {}
+        if not isinstance(schema_dict, dict):
+            return result
+
+        schema_type = schema_dict.get('type')
+        required_fields = schema_dict.get('required', []) if isinstance(
+            schema_dict.get('required', []), list) else []
+
+        # Resolve $ref sớm nếu có
+        if '$ref' in schema_dict:
+            schema_dict = resolve_ref(swagger_data, schema_dict['$ref'])
+            return _flatten_schema(schema_dict, prefix, required_parent)
+
+        if schema_type == 'object' and 'properties' in schema_dict:
+            for prop_name, prop_schema in schema_dict['properties'].items():
+                prop_required = required_parent or (
+                    prop_name in required_fields)
+                prop_path = f"{prefix}.{prop_name}" if prefix else prop_name
+
+                if isinstance(prop_schema, dict) and '$ref' in prop_schema:
+                    prop_schema = resolve_ref(
+                        swagger_data, prop_schema['$ref'])
+
+                # Nếu là object lồng nhau, flatten tiếp, không thêm field cha để tránh duplicate
+                if isinstance(prop_schema, dict) and prop_schema.get('type') == 'object' and 'properties' in prop_schema:
+                    result.update(_flatten_schema(prop_schema,
+                                                  normalize_json_path(
+                                                      prop_path),
+                                                  prop_required))
+                    continue
+
+                # Nếu là array, tạo field cho items và flatten tiếp nếu items là object
+                if isinstance(prop_schema, dict) and prop_schema.get('type') == 'array' and 'items' in prop_schema:
+                    items_schema = prop_schema.get('items', {})
+                    array_path = normalize_json_path(f"{prop_path}[]")
+
+                    item_type = items_schema.get('type', 'array') if isinstance(
+                        items_schema, dict) else 'array'
+                    field_info = {
+                        "type": item_type,
+                        "required": prop_required,
+                        "format": items_schema.get('format', '') if isinstance(items_schema, dict) else '',
+                        "enum": items_schema.get('enum', []) if isinstance(items_schema, dict) else [],
+                        "min": items_schema.get('minimum') or items_schema.get('minLength') if isinstance(items_schema, dict) else None,
+                        "max": items_schema.get('maximum') or items_schema.get('maxLength') if isinstance(items_schema, dict) else None,
+                        "example": prop_schema.get('example') or (items_schema.get('example') if isinstance(items_schema, dict) else None),
+                        "description": items_schema.get('description', '') if isinstance(items_schema, dict) else ''
+                    }
+                    result[array_path] = field_info
+
+                    # Flatten tiếp nếu items là object/array
+                    if isinstance(items_schema, dict) and (items_schema.get('type') in ['object', 'array']):
+                        result.update(_flatten_schema(items_schema,
+                                                      array_path,
+                                                      prop_required))
+                    continue
+
+                # Field leaf (bao gồm primitive hoặc array không có items object)
+                normalized_path = normalize_json_path(prop_path)
+                field_info = {
+                    "type": prop_schema.get('type', 'unknown') if isinstance(prop_schema, dict) else 'unknown',
+                    "required": prop_required,
+                    "format": prop_schema.get('format', '') if isinstance(prop_schema, dict) else '',
+                    "enum": prop_schema.get('enum', []) if isinstance(prop_schema, dict) else [],
+                    "min": prop_schema.get('minimum', prop_schema.get('min', None)) if isinstance(prop_schema, dict) else None,
+                    "max": prop_schema.get('maximum', prop_schema.get('max', None)) if isinstance(prop_schema, dict) else None,
+                    "example": prop_schema.get('example') if isinstance(prop_schema, dict) else None,
+                    "description": prop_schema.get('description', '') if isinstance(prop_schema, dict) else ''
+                }
+                result[normalized_path] = field_info
+
+        elif schema_type == 'array' and 'items' in schema_dict:
+            array_items = schema_dict.get('items', {})
+            array_path = normalize_json_path(f"{prefix}[]") if prefix else "[]"
+            item_type = array_items.get('type', 'array') if isinstance(
+                array_items, dict) else 'array'
+            field_info = {
+                "type": item_type,
+                "required": required_parent,
+                "format": array_items.get('format', '') if isinstance(array_items, dict) else '',
+                "enum": array_items.get('enum', []) if isinstance(array_items, dict) else [],
+                "min": array_items.get('minimum') or array_items.get('minLength') if isinstance(array_items, dict) else None,
+                "max": array_items.get('maximum') or array_items.get('maxLength') if isinstance(array_items, dict) else None,
+                "example": schema_dict.get('example') or (array_items.get('example') if isinstance(array_items, dict) else None),
+                "description": array_items.get('description', '') if isinstance(array_items, dict) else ''
+            }
+            result[array_path] = field_info
+
+            if isinstance(array_items, dict) and (array_items.get('type') in ['object', 'array']):
+                result.update(_flatten_schema(
+                    array_items, array_path, required_parent))
+
+        return result
+
     # Xử lý requestBody
     if 'requestBody' in operation:
         request_body = operation['requestBody']
@@ -649,41 +775,11 @@ def get_all_swagger_fields(swagger_data, method, url):
             # Xử lý $ref với debug minimal
             if isinstance(schema, dict) and '$ref' in schema:
                 ref_path = schema['$ref']
-                # Chỉ in ref path, không in toàn bộ content
                 print(f"DEBUG: Resolving $ref: {ref_path}")
-                resolved_schema = resolve_ref(swagger_data, ref_path)
+                schema = resolve_ref(swagger_data, ref_path)
 
-                if isinstance(resolved_schema, dict):
-                    # Kiểm tra nếu đây là schema hợp lệ
-                    if 'type' in resolved_schema and 'properties' in resolved_schema:
-                        schema = resolved_schema
-                    else:
-                        # Có thể đã resolve đến components/schemas
-                        # Tìm schema trong components/schemas
-                        if ref_path.startswith('#/components/schemas/'):
-                            schema_name = ref_path.split('/')[-1]
-                            if 'components' in swagger_data and 'schemas' in swagger_data['components']:
-                                if schema_name in swagger_data['components']['schemas']:
-                                    schema = swagger_data['components']['schemas'][schema_name]
-
-            # Lấy properties từ schema
-            if isinstance(schema, dict) and 'properties' in schema:
-                required_fields = schema.get('required', [])
-
-                for prop_name, prop_schema in schema['properties'].items():
-                    # Tạo field info
-                    field_info = {
-                        "type": prop_schema.get('type', 'unknown') if isinstance(prop_schema, dict) else 'unknown',
-                        "required": prop_name in required_fields,
-                        "format": prop_schema.get('format', '') if isinstance(prop_schema, dict) else '',
-                        "enum": prop_schema.get('enum', []) if isinstance(prop_schema, dict) else [],
-                        "min": prop_schema.get('minimum', prop_schema.get('min', None)) if isinstance(prop_schema, dict) else None,
-                        "max": prop_schema.get('maximum', prop_schema.get('max', None)) if isinstance(prop_schema, dict) else None,
-                        "example": prop_schema.get('example') if isinstance(prop_schema, dict) else None,
-                        "description": prop_schema.get('description', '') if isinstance(prop_schema, dict) else ''
-                    }
-
-                    fields[prop_name] = field_info
+            if isinstance(schema, dict):
+                fields.update(_flatten_schema(schema))
 
     return fields
 
@@ -760,34 +856,69 @@ def get_schema_info_for_field(swagger_data, method, url, field_name):
 
     # Resolve $ref
     if isinstance(schema, dict) and '$ref' in schema:
-        schema = resolve_ref(schema, swagger_data)
+        schema = resolve_ref(swagger_data, schema['$ref'])
 
-    if not isinstance(schema, dict) or 'properties' not in schema:
+    if not isinstance(schema, dict):
         return None
 
-    # Tìm field trong properties
-    properties = schema.get('properties', {})
-    if field_name not in properties:
+    normalized_path = normalize_json_path(field_name)
+    segments = [seg for seg in re.split(
+        r"\.(?![^\[]*\])", normalized_path) if seg]
+
+    current = schema
+    required_chain = False
+
+    for seg in segments:
+        if not isinstance(current, dict):
+            return None
+
+        # Resolve $ref nếu có
+        if '$ref' in current:
+            current = resolve_ref(swagger_data, current['$ref'])
+
+        seg_is_array = '[]' in seg
+        seg_clean = re.sub(r"\[\d*\]|\[\]", "", seg)
+
+        # Khi current là array, đi vào items trước
+        if current.get('type') == 'array' and 'items' in current:
+            current = current.get('items', {})
+
+        if not isinstance(current, dict):
+            return None
+
+        required_fields = current.get('required', []) if isinstance(
+            current.get('required', []), list) else []
+
+        if current.get('type') == 'object' and 'properties' in current:
+            props = current['properties']
+            if seg_clean in props:
+                required_chain = required_chain or (
+                    seg_clean in required_fields)
+                current = props[seg_clean]
+            else:
+                return None
+        else:
+            # Không có properties để đi sâu
+            return None
+
+        # Nếu segment là array hoặc schema hiện tại là array => xuống items
+        if seg_is_array and isinstance(current, dict) and current.get('type') == 'array':
+            current = current.get('items', {})
+
+    if isinstance(current, dict) and '$ref' in current:
+        current = resolve_ref(swagger_data, current['$ref'])
+
+    if not isinstance(current, dict):
         return None
 
-    field_schema = properties[field_name]
-
-    # Resolve nested $ref
-    if isinstance(field_schema, dict) and '$ref' in field_schema:
-        field_schema = resolve_ref(field_schema, swagger_data)
-
-    # Lấy required fields
-    required_fields = schema.get('required', [])
-
-    # Trả về thông tin
     return {
-        "type": field_schema.get('type', 'unknown'),
-        "required": field_name in required_fields,
-        "format": field_schema.get('format', ''),
-        "enum": field_schema.get('enum', []),
-        "min": field_schema.get('minimum') or field_schema.get('minLength'),
-        "max": field_schema.get('maximum') or field_schema.get('maxLength'),
-        "description": field_schema.get('description', '')
+        "type": current.get('type', 'unknown'),
+        "required": required_chain,
+        "format": current.get('format', ''),
+        "enum": current.get('enum', []),
+        "min": current.get('minimum') or current.get('minLength'),
+        "max": current.get('maximum') or current.get('maxLength'),
+        "description": current.get('description', '')
     }
 
 
@@ -943,10 +1074,44 @@ def get_all_fields_from_schema(swagger_data, schema_name):
         if schema_name in schemas:
             schema = schemas[schema_name]
 
-            # Lấy properties
-            if 'properties' in schema:
-                fields = set(schema['properties'].keys())
-                # print(f"DEBUG: Schema '{schema_name}' has fields: {fields}")
+            def _walk_schema(schema_dict, prefix=""):
+                local_fields = set()
+                if not isinstance(schema_dict, dict):
+                    return local_fields
+
+                if '$ref' in schema_dict:
+                    schema_dict = resolve_ref(
+                        swagger_data, schema_dict['$ref'])
+
+                schema_type = schema_dict.get('type')
+
+                if schema_type == 'object' and 'properties' in schema_dict:
+                    for prop_name, prop_schema in schema_dict['properties'].items():
+                        prop_path = f"{prefix}.{prop_name}" if prefix else prop_name
+                        normalized_path = normalize_json_path(prop_path)
+
+                        if isinstance(prop_schema, dict) and prop_schema.get('type') == 'object' and 'properties' in prop_schema:
+                            local_fields.update(_walk_schema(
+                                prop_schema, normalized_path))
+                        elif isinstance(prop_schema, dict) and prop_schema.get('type') == 'array' and 'items' in prop_schema:
+                            array_path = normalize_json_path(f"{prop_path}[]")
+                            local_fields.add(array_path)
+                            local_fields.update(_walk_schema(
+                                prop_schema.get('items', {}), array_path))
+                        else:
+                            local_fields.add(normalized_path)
+
+                elif schema_type == 'array' and 'items' in schema_dict:
+                    array_path = normalize_json_path(
+                        f"{prefix}[]") if prefix else "[]"
+                    local_fields.add(array_path)
+                    local_fields.update(_walk_schema(
+                        schema_dict.get('items', {}), array_path))
+
+                return local_fields
+
+            # Lấy toàn bộ fields (bao gồm nested)
+            fields = _walk_schema(schema)
 
             # Kiểm tra inheritance/allOf
             if 'allOf' in schema:
