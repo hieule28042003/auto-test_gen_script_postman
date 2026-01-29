@@ -1877,7 +1877,7 @@ with main_container:
                                 # Nút để lưu thay đổi
                                 col_save, col_reset_req = st.columns(2)
                                 with col_save:
-                                    if st.button("💾 Lưu thay đổi Request Fields", type="secondary", use_container_width=True,
+                                    if st.button("💾 Lưu thay đổi Request Fields", type="primary", use_container_width=True,
                                                  key="save_request_fields"):
                                         updated_count = 0
                                         errors = []

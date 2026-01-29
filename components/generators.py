@@ -1378,6 +1378,16 @@ def fix_required_fields_in_testcases(testcases, original_request_body, field_int
     if not testcases or not field_intelligence:
         return testcases
 
+    def set_nested(d, path, val):
+        parts = path.split('.') if isinstance(path, str) else []
+        current = d
+        for part in parts[:-1]:
+            if part not in current or not isinstance(current[part], dict):
+                current[part] = {}
+            current = current[part]
+        if parts:
+            current[parts[-1]] = val
+
     # Parse original nếu là string
     if isinstance(original_request_body, str):
         try:
@@ -1431,15 +1441,6 @@ def fix_required_fields_in_testcases(testcases, original_request_body, field_int
                     if req_field in flatten_json(original_request_body):
                         # Cần set deep - nhưng đơn giản, giả sử flat path là dot notation
                         # Để set deep, dùng helper function (thêm nếu cần)
-                        def set_nested(d, path, val):
-                            parts = path.split('.')
-                            current = d
-                            for part in parts[:-1]:
-                                if part not in current:
-                                    current[part] = {}
-                                current = current[part]
-                            current[parts[-1]] = val
-
                         orig_flat = flatten_json(original_request_body)
                         set_nested(fixed_body, req_field,
                                    orig_flat.get(req_field))
