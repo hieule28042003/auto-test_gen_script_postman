@@ -140,8 +140,8 @@ def parse_curl_command(curl_str):
         "body_type": "none"
     }
 
-    # Chuẩn hóa dòng
-    curl_str = curl_str.replace("\\\n", " ").replace("\\", "").strip()
+    # Chuẩn hóa dòng: chỉ gộp các backslash xuống dòng, không xóa toàn bộ backslash trong nội dung
+    curl_str = re.sub(r"\\\r?\n\s*", " ", curl_str).strip()
 
     # === METHOD ===
     method_match = re.search(
@@ -207,9 +207,10 @@ def parse_curl_command(curl_str):
 
     if body:
         # Unescape
-        body = body.replace("rn", "\r\n")
+        # Chỉ unescape các chuỗi escape hợp lệ, tránh thay thế nhầm "rn" trong từ như "username"
+        body = body.replace("\\r\\n", "\r\n")
         body = body.replace("\\r", "\r").replace("\\n", "\n").replace("\\t", "\t") \
-                   .replace("\\'", "'").replace('\\"', '"').replace('\\\\', '\\')
+            .replace("\\'", "'").replace('\\"', '"').replace('\\\\', '\\')
 
         stripped = body.strip()
 
