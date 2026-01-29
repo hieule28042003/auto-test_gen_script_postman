@@ -900,6 +900,29 @@ with main_container:
                             elif parsed.get("data"):
                                 st.session_state.editor["body_raw"] = parsed["data"]
                                 st.session_state.editor["body_type"] = "raw"
+                            # Detect Swagger ngay sau khi parse cURL
+                            try:
+                                url_for_detect = st.session_state.editor.get(
+                                    "url", "")
+                                method_for_detect = st.session_state.editor.get(
+                                    "method", "GET")
+                                if url_for_detect and st.session_state.get("detect_swagger_for_endpoint"):
+                                    swagger_data, swagger_file = st.session_state.detect_swagger_for_endpoint(
+                                        url_for_detect, method_for_detect
+                                    )
+                                    if swagger_data:
+                                        st.session_state.swagger_data = swagger_data
+                                        st.session_state.swagger_file = swagger_file
+                                    else:
+                                        st.session_state.swagger_data = None
+                                        st.session_state.swagger_file = None
+                            except Exception:
+                                pass
+
+                            # Reset field intelligence để reload theo nguồn mới
+                            for key in ["field_intelligence", "field_intelligence_edited", "last_field_intelligence_prompt"]:
+                                if key in st.session_state:
+                                    del st.session_state[key]
                             st.session_state.editor_version += 1
                             st.success(
                                 "Parse cURL thành công! Dữ liệu đã được điền vào các tab bên dưới 🟢")
@@ -1682,7 +1705,8 @@ with main_container:
                                 st.session_state.curl_response_json)
 
                             for path, value in response_fields.items():
-                                if path not in merged_fields:
+                                response_key = f"response.{path}"
+                                if response_key not in merged_fields:
                                     # Xác định kiểu từ giá trị
                                     if isinstance(value, bool):
                                         field_type = 'boolean'
@@ -1697,7 +1721,7 @@ with main_container:
                                     else:
                                         field_type = 'unknown'
 
-                                    merged_fields[path] = {
+                                    merged_fields[response_key] = {
                                         "type": field_type,
                                         "required": False,
                                         "format": "",
