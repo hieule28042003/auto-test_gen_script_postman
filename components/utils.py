@@ -205,6 +205,42 @@ def parse_curl_command(curl_str):
                       " --"] if remaining.find(x) != -1] or [len(remaining)])
             body = remaining[:cut].strip("'\"")
 
+    # Case 4: -F/--form (multipart form data from curl)
+    if not body:
+        form_fields = {}
+        form_matches = re.findall(
+            r"(?:-F|--form)\s+(?:'([^']*)'|\"([^\"]*)\"|([^\s]+))",
+            curl_str
+        )
+        if form_matches:
+            for m in form_matches:
+                raw = next((x for x in m if x), "").strip()
+                if not raw or "=" not in raw:
+                    continue
+                name, value = raw.split("=", 1)
+                name = name.strip()
+                value = value.strip()
+
+                if value.startswith("@"):
+                    file_spec = value[1:]
+                    file_name = file_spec.split(";", 1)[0].strip()
+                    form_fields[name] = {
+                        "value": file_name,
+                        "type": "File",
+                        "desc": "",
+                        "uploaded_file": None
+                    }
+                else:
+                    form_fields[name] = {
+                        "value": value,
+                        "type": "Text",
+                        "desc": ""
+                    }
+
+            if form_fields:
+                result["formdata"] = form_fields
+                result["body_type"] = "form-data"
+
     if body:
         # Unescape
         # Chỉ unescape các chuỗi escape hợp lệ, tránh thay thế nhầm "rn" trong từ như "username"
@@ -653,10 +689,20 @@ def get_all_swagger_fields(swagger_data, method, url):
     parsed_url = urlparse(url)
     endpoint_path = parsed_url.path
 
-    # Tìm matching path trong Swagger
+    # Tìm matching path trong Swagger (xử lý basePath)
+    base_path = swagger_data.get("basePath", "") if isinstance(
+        swagger_data, dict) else ""
+    base_path = base_path.rstrip("/") if isinstance(base_path, str) else ""
+    endpoint_candidates = {endpoint_path}
+    if base_path and endpoint_path.startswith(base_path):
+        stripped = endpoint_path[len(base_path):]
+        if not stripped.startswith("/"):
+            stripped = "/" + stripped
+        endpoint_candidates.add(stripped)
+
     matched_path = None
     for path in swagger_data['paths'].keys():
-        if path == endpoint_path:
+        if path in endpoint_candidates:
             matched_path = path
             break
 
@@ -765,7 +811,7 @@ def get_all_swagger_fields(swagger_data, method, url):
 
         return result
 
-    # Xử lý requestBody
+    # Xử lý requestBody (OAS3)
     if 'requestBody' in operation:
         request_body = operation['requestBody']
 
@@ -781,6 +827,49 @@ def get_all_swagger_fields(swagger_data, method, url):
 
             if isinstance(schema, dict):
                 fields.update(_flatten_schema(schema))
+
+    # Xử lý Swagger 2.0 parameters (body/formData/query)
+    if 'parameters' in operation:
+        for param in operation.get('parameters', []):
+            if not isinstance(param, dict):
+                continue
+
+            param_in = param.get('in')
+            param_name = param.get('name')
+
+            if param_in == 'body' and param.get('schema'):
+                schema = param.get('schema', {})
+                if isinstance(schema, dict) and '$ref' in schema:
+                    schema = resolve_ref(swagger_data, schema['$ref'])
+                if isinstance(schema, dict):
+                    fields.update(_flatten_schema(schema))
+
+            elif param_in == 'formData' and param_name:
+                field_info = {
+                    "type": param.get('type', 'unknown'),
+                    "required": param.get('required', False),
+                    "format": param.get('format', ''),
+                    "enum": param.get('enum', []),
+                    "min": param.get('minimum') or param.get('minLength'),
+                    "max": param.get('maximum') or param.get('maxLength'),
+                    "example": param.get('example'),
+                    "description": param.get('description', '')
+                }
+                fields[param_name] = field_info
+
+            elif param_in == 'query' and param_name:
+                query_key = f"query.{param_name}"
+                field_info = {
+                    "type": param.get('type', 'unknown'),
+                    "required": param.get('required', False),
+                    "format": param.get('format', ''),
+                    "enum": param.get('enum', []),
+                    "min": param.get('minimum') or param.get('minLength'),
+                    "max": param.get('maximum') or param.get('maxLength'),
+                    "example": param.get('example'),
+                    "description": param.get('description', '')
+                }
+                fields[query_key] = field_info
 
     return fields
 
@@ -829,31 +918,87 @@ def get_schema_info_for_field(swagger_data, method, url, field_name):
 
     path = urlparse(url).path
 
+    # Xử lý basePath (Swagger 2.0)
+    base_path = swagger_data.get("basePath", "") if isinstance(
+        swagger_data, dict) else ""
+    base_path = base_path.rstrip("/") if isinstance(base_path, str) else ""
+    path_candidates = {path}
+    if base_path and path.startswith(base_path):
+        stripped = path[len(base_path):]
+        if not stripped.startswith("/"):
+            stripped = "/" + stripped
+        path_candidates.add(stripped)
+
     # Tìm operation
-    if path in swagger_data['paths']:
-        operation = swagger_data['paths'][path].get(method.lower())
+    if any(p in swagger_data['paths'] for p in path_candidates):
+        matched = next(
+            p for p in path_candidates if p in swagger_data['paths'])
+        operation = swagger_data['paths'][matched].get(method.lower())
     else:
         # Thử tìm pattern
         for swagger_path in swagger_data['paths'].keys():
-            if path.endswith(swagger_path.split("/")[-1]):
+            if any(p.endswith(swagger_path.split("/")[-1]) for p in path_candidates):
                 operation = swagger_data['paths'][swagger_path].get(
                     method.lower())
                 break
         else:
             return None
 
-    if not operation or 'requestBody' not in operation:
+    if not operation:
         return None
 
-    # Lấy schema
-    content = operation['requestBody'].get('content', {})
-    json_content = content.get(
-        'application/json') or content.get('application/json; charset=utf-8')
+    # Swagger 2.0: parameters (formData/query/body)
+    if 'parameters' in operation:
+        # query.* prefix
+        if field_name.startswith("query."):
+            query_name = field_name.split(".", 1)[1]
+            for param in operation.get('parameters', []):
+                if isinstance(param, dict) and param.get('in') == 'query' and param.get('name') == query_name:
+                    return {
+                        "type": param.get('type', 'unknown'),
+                        "required": param.get('required', False),
+                        "format": param.get('format', ''),
+                        "enum": param.get('enum', []),
+                        "min": param.get('minimum') or param.get('minLength'),
+                        "max": param.get('maximum') or param.get('maxLength'),
+                        "description": param.get('description', '')
+                    }
 
-    if not json_content or 'schema' not in json_content:
-        return None
+        # formData
+        for param in operation.get('parameters', []):
+            if isinstance(param, dict) and param.get('in') == 'formData' and param.get('name') == field_name:
+                return {
+                    "type": param.get('type', 'unknown'),
+                    "required": param.get('required', False),
+                    "format": param.get('format', ''),
+                    "enum": param.get('enum', []),
+                    "min": param.get('minimum') or param.get('minLength'),
+                    "max": param.get('maximum') or param.get('maxLength'),
+                    "description": param.get('description', '')
+                }
 
-    schema = json_content['schema']
+        # body schema
+        for param in operation.get('parameters', []):
+            if isinstance(param, dict) and param.get('in') == 'body' and param.get('schema'):
+                schema = param.get('schema', {})
+                if isinstance(schema, dict) and '$ref' in schema:
+                    schema = resolve_ref(swagger_data, schema['$ref'])
+                break
+        else:
+            schema = None
+    else:
+        schema = None
+
+    # OAS3: requestBody
+    if schema is None and 'requestBody' in operation:
+        content = operation['requestBody'].get('content', {})
+        json_content = content.get(
+            'application/json') or content.get('application/json; charset=utf-8')
+
+        if not json_content or 'schema' not in json_content:
+            return None
+
+        schema = json_content['schema']
 
     # Resolve $ref
     if isinstance(schema, dict) and '$ref' in schema:
@@ -966,19 +1111,31 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
             # print(f"  Servers in Swagger: {servers}")
 
         paths = swagger_data['paths']
+
+        # Xác định các biến thể path theo basePath (Swagger 2.0)
+        base_path = swagger_data.get("basePath", "") if isinstance(
+            swagger_data, dict) else ""
+        base_path = base_path.rstrip("/") if isinstance(base_path, str) else ""
+        endpoint_candidates = {endpoint_path}
+        if base_path and endpoint_path.startswith(base_path):
+            stripped = endpoint_path[len(base_path):]
+            if not stripped.startswith("/"):
+                stripped = "/" + stripped
+            endpoint_candidates.add(stripped)
         # print(f"  Number of paths: {len(paths)}")
 
         # Kiểm tra path trực tiếp (exact match)
-        if endpoint_path in paths:
-            print(f"  ✅ Found exact path match: {endpoint_path}")
-            if method_lower in paths[endpoint_path]:
-                print(f"  ✅ Method {method_lower} found in this path!")
-                match_found = True
-                return swagger_data, swagger_file
-            else:
-                available_methods = list(paths[endpoint_path].keys())
-                print(
-                    f"  ❌ Method mismatch. Available methods: {available_methods}")
+        for candidate_path in endpoint_candidates:
+            if candidate_path in paths:
+                print(f"  ✅ Found exact path match: {candidate_path}")
+                if method_lower in paths[candidate_path]:
+                    print(f"  ✅ Method {method_lower} found in this path!")
+                    match_found = True
+                    return swagger_data, swagger_file
+                else:
+                    available_methods = list(paths[candidate_path].keys())
+                    print(
+                        f"  ❌ Method mismatch. Available methods: {available_methods}")
 
         # Kiểm tra path có parameters
         for swagger_path in paths.keys():
@@ -988,18 +1145,20 @@ def detect_swagger_for_endpoint(url, method, swagger_files=None):
                 pattern = re.sub(r'\{[^}]+\}', '[^/]+', swagger_path)
                 regex_pattern = f"^{pattern}$"
 
-                if re.match(regex_pattern, endpoint_path):
-                    print(
-                        f"  ✅ Found pattern match: {swagger_path} -> {endpoint_path}")
-                    if method_lower in paths[swagger_path]:
+                for candidate_path in endpoint_candidates:
+                    if re.match(regex_pattern, candidate_path):
                         print(
-                            f"  ✅ Method {method_lower} found in this pattern!")
-                        match_found = True
-                        return swagger_data, swagger_file
-                    else:
-                        available_methods = list(paths[swagger_path].keys())
-                        print(
-                            f"  ❌ Method mismatch. Available methods: {available_methods}")
+                            f"  ✅ Found pattern match: {swagger_path} -> {candidate_path}")
+                        if method_lower in paths[swagger_path]:
+                            print(
+                                f"  ✅ Method {method_lower} found in this pattern!")
+                            match_found = True
+                            return swagger_data, swagger_file
+                        else:
+                            available_methods = list(
+                                paths[swagger_path].keys())
+                            print(
+                                f"  ❌ Method mismatch. Available methods: {available_methods}")
 
     # if not match_found:
     #     print(f"\n❌ No Swagger match found for: {endpoint_path} ({method})")
@@ -1027,16 +1186,27 @@ def find_request_schema_for_endpoint(swagger_data, method, url):
     # Debug: In tất cả paths
     print(f"DEBUG find_schema: Looking for {method} {endpoint_path}")
 
+    # Xử lý basePath (Swagger 2.0)
+    base_path = swagger_data.get("basePath", "") if isinstance(
+        swagger_data, dict) else ""
+    base_path = base_path.rstrip("/") if isinstance(base_path, str) else ""
+    endpoint_candidates = {endpoint_path}
+    if base_path and endpoint_path.startswith(base_path):
+        stripped = endpoint_path[len(base_path):]
+        if not stripped.startswith("/"):
+            stripped = "/" + stripped
+        endpoint_candidates.add(stripped)
+
     # Tìm matching path
     for path, methods in swagger_data.get('paths', {}).items():
         # Simple exact match first
-        if path == endpoint_path:
+        if path in endpoint_candidates:
             print(f"DEBUG find_schema: Found exact path match: {path}")
 
             if method.lower() in methods:
                 operation = methods[method.lower()]
 
-                # Tìm requestBody
+                # OAS3: requestBody
                 if 'requestBody' in operation:
                     content = operation['requestBody'].get('content', {})
 
@@ -1056,6 +1226,24 @@ def find_request_schema_for_endpoint(swagger_data, method, url):
                         elif 'properties' in schema:
                             print(f"DEBUG find_schema: Found inline schema")
                             return "inline_schema"
+
+                # Swagger 2.0: body parameters
+                if 'parameters' in operation:
+                    for param in operation.get('parameters', []):
+                        if not isinstance(param, dict):
+                            continue
+                        if param.get('in') == 'body' and param.get('schema'):
+                            schema = param.get('schema', {})
+                            if isinstance(schema, dict) and '$ref' in schema:
+                                ref_path = schema['$ref']
+                                if ref_path.startswith('#/definitions/'):
+                                    schema_name = ref_path.split('/')[-1]
+                                    print(
+                                        f"DEBUG find_schema: Found $ref to schema: {schema_name}")
+                                    return schema_name
+                            elif isinstance(schema, dict) and 'properties' in schema:
+                                print(f"DEBUG find_schema: Found inline schema")
+                                return "inline_schema"
 
     # print(f"DEBUG find_schema: No request schema found for {method} {endpoint_path}")
     return None
