@@ -426,6 +426,101 @@ def decode_newman_response(response_info):
 # response_body = decode_newman_response(response_info)
 
 
+def _coerce_headers(headers):
+    if not headers:
+        return {}
+
+    if isinstance(headers, dict):
+        return {str(k): str(v) for k, v in headers.items() if k is not None}
+
+    header_dict = {}
+    if isinstance(headers, list):
+        for h in headers:
+            if isinstance(h, dict):
+                key = h.get("key") or h.get("name")
+                if key:
+                    header_dict[str(key)] = str(h.get("value", ""))
+    return header_dict
+
+
+def _safe_json_loads(value):
+    if isinstance(value, str) and value.strip():
+        try:
+            return json.loads(value)
+        except:
+            return None
+    return value if isinstance(value, (dict, list)) else None
+
+
+def _merge_query_params(url, query_params):
+    if not url or not query_params:
+        return url
+
+    parsed = urlparse(url)
+    current_qs = parse_qs(parsed.query)
+
+    for key, value in query_params.items():
+        if isinstance(value, list):
+            current_qs[key] = value
+        else:
+            current_qs[key] = [value]
+
+    new_query = urlencode(current_qs, doseq=True)
+    return parsed._replace(query=new_query).geturl()
+
+
+def build_request_from_testcase(testcase, editor_state):
+    tc_request = testcase.get(
+        "modified_request") or testcase.get("request") or {}
+
+    method = tc_request.get("method") or editor_state.get("method", "GET")
+    url = tc_request.get("url") or editor_state.get("url", "")
+
+    query_params = tc_request.get(
+        "query_params") or editor_state.get("query_params") or {}
+    url = _merge_query_params(url, query_params)
+
+    headers = _coerce_headers(editor_state.get("headers"))
+    headers.update(_coerce_headers(tc_request.get("headers")))
+    headers.update(_coerce_headers(tc_request.get("header")))
+
+    body = tc_request.get("body")
+    if body is None:
+        body = tc_request.get("raw")
+    if body is None:
+        body = tc_request.get("data")
+    if body is None and editor_state.get("body_type") == "raw":
+        body = editor_state.get("body_raw")
+
+    return method, url, headers, body
+
+
+def _is_subset(expected, actual):
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        for key, value in expected.items():
+            if key not in actual:
+                return False
+            if not _is_subset(value, actual[key]):
+                return False
+        return True
+    if isinstance(expected, list) and isinstance(actual, list):
+        return expected == actual
+    return expected == actual
+
+
+def compare_expected_body(expected_body, actual_body):
+    if expected_body in (None, "", {}, []):
+        return True, ""
+
+    if actual_body is None:
+        return False, "Response body trống"
+
+    if not _is_subset(expected_body, actual_body):
+        return False, "Response body không khớp expected body"
+
+    return True, ""
+
+
 def build_actual_map_from_html(html_content):
     soup = BeautifulSoup(html_content, 'html.parser')
     actual_map = {}       # tc_index (0-based) → actual info
@@ -524,7 +619,10 @@ defaults = {
     "swagger_files": {},  # Thêm dòng này để lưu Swagger files
     "detect_swagger_for_endpoint": None,  # Thêm dòng này
     "ai_help_enabled": True,
-    "field_intelligence_edited": {}
+    "field_intelligence_edited": {},
+    "tab3_run_results": [],
+    "tab3_bug_log": [],
+    "tab3_last_run_at": None
 }
 
 for key, value in defaults.items():
@@ -594,7 +692,7 @@ with st.sidebar:
     st.markdown("### Chức năng chính")
     selected_tab = st.radio(
         "Chọn module:",
-        ["📁 Từ Excel", "🔗 Paste cURL & AI", "🔄 Run & Heal Collection"],
+        ["Từ Excel", "GEN TESTCASE AI", "Auto test + log bug jira"],
         index=1
     )
 
@@ -637,9 +735,9 @@ with st.sidebar:
 main_container = st.container()
 with main_container:
     # Map selected tab từ sidebar
-    if "📁 Từ Excel" in selected_tab:
+    if "Từ Excel" in selected_tab:
         tab_to_show = "excel"
-    elif "🔗 Paste cURL & AI" in selected_tab:
+    elif "GEN TESTCASE AI" in selected_tab or "Paste cURL" in selected_tab:
         tab_to_show = "curl"
     else:
         tab_to_show = "heal"
@@ -5623,399 +5721,258 @@ try {
                     use_container_width=True
                 )
 
-    # ==================== TAB 3: RUN & HEAL COLLECTION ====================
+    # ==================== TAB 3: RUN & LOG JIRA ====================
     else:
-        st.header("Chạy và sửa Postman Collection")
+        st.header("Tự động test + log bug jira")
 
-        # Container 1: Upload Collection
-        with st.container():
-            st.markdown("### 1️⃣ Upload Postman Collection")
+        testcases = st.session_state.get("generated_testcases")
+        editor_state = st.session_state.get("editor", {})
+        has_testcases = isinstance(testcases, list) and len(testcases) > 0
+        has_endpoint = bool(editor_state.get("url"))
 
-            uploaded_coll_file = st.file_uploader(
-                "Chọn file Collection JSON",
-                type=["json"],
-                help="Upload Postman Collection JSON file để chạy và self-heal"
+        st.markdown("### 1️⃣ Nguồn dữ liệu từ tab2")
+        if not has_testcases or not has_endpoint:
+            st.info(
+                "Chưa có dữ liệu từ tab2. Hãy tạo testcase ở tab2 (Paste cURL → Generate testcases) trước."
+            )
+        else:
+            st.success(
+                f"Đã nhận {len(testcases)} testcase từ tab2 • {editor_state.get('method', 'GET')} {editor_state.get('url', '')}"
             )
 
-            if uploaded_coll_file:
-                st.success(f"✅ Đã upload: **{uploaded_coll_file.name}**")
+            st.markdown("### 2️⃣ Auto test")
+            run_cols = st.columns([1, 1, 1])
+            with run_cols[0]:
+                run_limit = st.number_input(
+                    "Giới hạn số testcase chạy",
+                    min_value=1,
+                    max_value=len(testcases),
+                    value=len(testcases),
+                    step=1
+                )
+            with run_cols[1]:
+                timeout_sec = st.number_input(
+                    "Timeout mỗi request (giây)",
+                    min_value=1,
+                    max_value=120,
+                    value=20,
+                    step=1
+                )
+            with run_cols[2]:
+                reset_before_run = st.checkbox(
+                    "Reset log trước khi chạy",
+                    value=True
+                )
 
-                try:
-                    coll_data = json.loads(uploaded_coll_file.read())
-                    item_count = 0
-                    if "item" in coll_data:
-                        # Count requests
-                        def count_items(items):
-                            count = 0
-                            for item in items:
-                                if "item" in item:
-                                    count += count_items(item["item"])
+            if st.button("▶️ Auto Test & Log Bug", type="primary", use_container_width=True):
+                if reset_before_run:
+                    st.session_state.tab3_run_results = []
+                    st.session_state.tab3_bug_log = []
+
+                run_results = []
+                bug_log = []
+
+                with st.spinner("Đang chạy auto test..."):
+                    for idx, tc in enumerate(testcases[:run_limit], start=1):
+                        tc_id = f"TC{idx:03d}"
+                        tc_desc = tc.get("description") or tc.get(
+                            "name", f"Testcase {idx}")
+                        expected_status = tc.get("expected_status", 200)
+
+                        method, url, headers, body = build_request_from_testcase(
+                            tc, editor_state)
+
+                        actual_status = None
+                        response_json = None
+                        response_text = None
+                        error_message = ""
+                        elapsed_ms = None
+
+                        start_time = time.time()
+                        try:
+                            request_kwargs = {
+                                "method": method,
+                                "url": url,
+                                "headers": headers,
+                                "timeout": int(timeout_sec)
+                            }
+
+                            if body is not None:
+                                parsed_body = _safe_json_loads(body)
+                                if parsed_body is not None:
+                                    request_kwargs["json"] = parsed_body
                                 else:
-                                    count += 1
-                            return count
+                                    request_kwargs["data"] = body
 
-                        item_count = count_items(coll_data["item"])
+                            response = requests.request(**request_kwargs)
+                            actual_status = response.status_code
 
-                    col1, col2 = st.columns(2)
-                    with col1:
-                        st.metric("Collection Name", coll_data.get(
-                            "info", {}).get("name", "Unknown"))
-                    with col2:
-                        st.metric("Total Requests", item_count)
-
-                    st.session_state.tab3_collection_json = json.dumps(
-                        coll_data, indent=2)
-                    st.session_state.tab3_collection_name = coll_data.get(
-                        "info", {}).get("name", "Unknown")
-
-                except Exception as e:
-                    st.error(f"❌ Lỗi khi đọc file: {str(e)}")
-
-        # Container 2: Run Collection
-        if st.session_state.get("tab3_collection_json"):
-            with st.container():
-                st.markdown("### 2️⃣ Run Collection với Newman")
-
-                col1, col2, col3 = st.columns([2, 1, 1])
-
-                with col1:
-                    if st.button("▶️ Chạy Collection", type="primary", use_container_width=True):
-                        with st.spinner("Đang chạy Newman (có thể mất vài giây)..."):
                             try:
-                                if "tab3_temp_dir" not in st.session_state:
-                                    st.session_state.tab3_temp_dir = tempfile.mkdtemp(
-                                        prefix="newman_tab3_")
+                                response_json = response.json()
+                            except:
+                                response_text = response.text
 
-                                tmp_dir = st.session_state.tab3_temp_dir
-                                coll_path = os.path.join(
-                                    tmp_dir, "uploaded_collection.json")
-                                json_rep_path = os.path.join(
-                                    tmp_dir, "newman_report.json")
-                                html_rep_path = os.path.join(
-                                    tmp_dir, "report.html")
+                        except Exception as e:
+                            error_message = str(e)
 
-                                with open(coll_path, "w", encoding="utf-8") as f:
-                                    f.write(
-                                        st.session_state.tab3_collection_json)
+                        elapsed_ms = int((time.time() - start_time) * 1000)
 
-                                npx_path = r"C:\Program Files\nodejs\npx.cmd"  # chỉnh nếu cần
-                                cmd = [
-                                    npx_path, "newman", "run", coll_path,
-                                    "--reporters", "cli,json,htmlextra",
-                                    "--reporter-json-export", json_rep_path,
-                                    "--reporter-htmlextra-export", html_rep_path,
-                                    "--reporter-htmlextra-logs",
-                                    "--reporter-htmlextra-show-request-body",
-                                    "--reporter-htmlextra-show-response-body",
-                                    "--suppress-exit-code",
-                                    "--timeout-request", "60000",
-                                ]
+                        # Chỉ kiểm tra status code
+                        status_ok = (actual_status == expected_status)
+                        passed = status_ok and not error_message
 
-                                result = sp.run(cmd, capture_output=True,
-                                                text=True, timeout=900)
+                        fail_reasons = []
+                        if error_message:
+                            fail_reasons.append(
+                                f"Request error: {error_message}")
+                        if not status_ok and actual_status is not None:
+                            fail_reasons.append(
+                                f"Expected {expected_status}, got {actual_status}")
 
-                                # if result.stdout:
-                                #     with st.expander("Newman CLI Output"):
-                                #         st.code(result.stdout, "bash")
+                        # Lưu response đầy đủ để xem sau
+                        response_full = response_json if response_json is not None else response_text
 
-                                if result.stderr:
-                                    with st.expander("Warnings / Errors"):
-                                        st.code(result.stderr, "bash")
+                        run_results.append({
+                            "testcase_id": tc_id,
+                            "description": tc_desc,
+                            "type": tc.get("type", "Unknown"),
+                            "expected_status": expected_status,
+                            "actual_status": actual_status,
+                            "result": "PASS" if passed else "FAIL",
+                            "elapsed_ms": elapsed_ms,
+                            "url": url,
+                            "method": method,
+                            "request_body": body,
+                            "response_full": response_full,
+                            "fail_reasons": " | ".join(fail_reasons)
+                        })
 
-                                st.info(
-                                    f"📂 Thư mục tạm (không tự xóa): **{tmp_dir}**")
-                                st.markdown(
-                                    f"- Mở thư mục này bằng Explorer để theo dõi trực tiếp các file.")
+                        if not passed:
+                            bug_log.append({
+                                "testcase_id": tc_id,
+                                "description": tc_desc,
+                                "method": method,
+                                "url": url,
+                                "expected_status": expected_status,
+                                "actual_status": actual_status,
+                                "reason": " | ".join(fail_reasons) or "Unknown",
+                                "request_body": body,
+                                "response_full": response_full
+                            })
 
-                                if os.path.exists(html_rep_path):
-                                    with open(html_rep_path, "r", encoding="utf-8") as f:
-                                        html_content = f.read()
-                                    st.session_state.tab3_html_report = html_content
+                st.session_state.tab3_run_results = run_results
+                st.session_state.tab3_bug_log = bug_log
+                st.session_state.tab3_last_run_at = datetime.now().strftime(
+                    "%Y-%m-%d %H:%M:%S")
 
-                                    st.markdown(
-                                        "### 📊 Báo cáo chi tiết Newman (htmlextra)")
-                                    st.components.v1.html(
-                                        html_content, height=1000, scrolling=True)
+                st.success(
+                    f"Đã chạy xong {len(run_results)} testcase • Bug: {len(bug_log)}")
 
-                                    st.success(
-                                        f"✅ File report.html đã lưu tại: **{html_rep_path}**")
-                                    st.markdown(
-                                        f"→ Double-click file **report.html** trong thư mục trên để mở trực tiếp")
+        results = st.session_state.get("tab3_run_results", [])
+        bug_log = st.session_state.get("tab3_bug_log", [])
 
-                                    # ─── TRÍCH XUẤT ACTUAL RESPONSES (chỉ lấy 'Response Body') ────────
-                                    with st.spinner("Tự động trích xuất actual responses (chỉ 'Response Body')..."):
-                                        soup = BeautifulSoup(
-                                            html_content, 'html.parser')
+        if results:
+            st.markdown("### 3️⃣ Danh sách testcase & kết quả")
+            total = len(results)
+            passed = sum(1 for r in results if r.get("result") == "PASS")
+            failed = total - passed
 
-                                        # tc_index (0-based) → response info
-                                        actual_map = {}
-                                        actual_items = []
-                                        tc_index = 0
+            stats_cols = st.columns(3)
+            with stats_cols[0]:
+                st.metric("Total", total)
+            with stats_cols[1]:
+                st.metric("Pass", passed)
+            with stats_cols[2]:
+                st.metric("Fail", failed)
 
-                                        for card in soup.find_all('div', class_='card'):
-                                            title_tag = card.find(
-                                                'h5', class_='card-title')
-                                            if not title_tag:
-                                                continue
+            df_results = pd.DataFrame([
+                {
+                    "TC": r.get("testcase_id"),
+                    "Description": r.get("description"),
+                    "Type": r.get("type"),
+                    "Expected": r.get("expected_status"),
+                    "Actual": r.get("actual_status"),
+                    "Result": r.get("result"),
+                    "Time(ms)": r.get("elapsed_ms"),
+                    "Reason": r.get("fail_reasons")
+                }
+                for r in results
+            ])
+            st.dataframe(df_results, use_container_width=True)
 
-                                            title_text = title_tag.get_text(
-                                                strip=True).lower()
-                                            if "response body" not in title_text:
-                                                continue
-
-                                            code_tag = card.find(
-                                                'code', class_='prettyPrint')
-                                            if not code_tag:
-                                                continue
-
-                                            body_text = code_tag.get_text(
-                                                strip=False).strip()
-                                            try:
-                                                body = json.loads(body_text)
-                                            except json.JSONDecodeError:
-                                                body = {"raw_text": body_text}
-
-                                            badge = card.find(
-                                                'span', class_='badge')
-                                            status = 200
-                                            if badge:
-                                                try:
-                                                    status = int(badge.get_text(
-                                                        strip=True).strip())
-                                                except:
-                                                    pass
-
-                                            header = card.find_previous_sibling(
-                                                'div', class_='request-name')
-                                            req_name = header.get_text(
-                                                strip=True) if header else "Unknown"
-
-                                            actual_map[tc_index] = {
-                                                "status": status,
-                                                "body": json.dumps(body, ensure_ascii=False, indent=2),
-                                                "request_name": req_name
-                                            }
-                                            actual_items.append({
-                                                "index": tc_index,
-                                                "request_name": req_name,
-                                                "status": status,
-                                                "response_body": body
-                                            })
-                                            tc_index += 1
-
-                                        actual_data = {
-                                            "collection_name": st.session_state.tab3_collection_name,
-                                            "run_time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                            "items": actual_items
-                                        }
-
-                                        actual_path = os.path.join(
-                                            tmp_dir, "actual_responses.json")
-                                        with open(actual_path, "w", encoding="utf-8") as f:
-                                            json.dump(actual_data, f, indent=2,
-                                                      ensure_ascii=False)
-
-                                        st.session_state.tab3_actual_temp_path = actual_path
-                                        st.session_state.tab3_actual_map = actual_map
-
-                                        st.success(
-                                            f"✅ Actual responses đã lưu: {actual_path} ({len(actual_map)} response thực tế từ 'Response Body' cards)")
-
-                                else:
-                                    st.warning("Không tạo được báo cáo HTML.")
-
-                                st.success("✓ Đã chạy collection xong!")
-
-                            except Exception as e:
-                                st.error(
-                                    f"Lỗi khi chạy Newman hoặc parse report: {str(e)}")
-                                import traceback
-                                st.code(traceback.format_exc())
-
-                with col2:
-                    if st.button("📊 Xem Report HTML", type="secondary", use_container_width=True,
-                                 disabled=not st.session_state.get("tab3_html_report")):
-                        if st.session_state.get("tab3_html_report"):
-                            st.components.v1.html(
-                                st.session_state.tab3_html_report, height=800, scrolling=True)
-
-                with col3:
-                    if st.button("🔍 Debug Mapping", type="secondary", use_container_width=True,
-                                 disabled=not st.session_state.get("tab3_actual_map")):
-                        if "tab3_actual_map" not in st.session_state or not st.session_state.tab3_actual_map:
-                            st.warning(
-                                "Chưa có actual map. Vui lòng chạy collection trước.")
+            with st.expander("🔍 Chi tiết từng testcase", expanded=False):
+                for r in results:
+                    result_icon = "✅" if r.get("result") == "PASS" else "❌"
+                    st.markdown(
+                        f"{result_icon} **{r.get('testcase_id')}** — {r.get('description')}")
+                    st.caption(
+                        f"{r.get('method')} {r.get('url')} • Expected {r.get('expected_status')} • Actual {r.get('actual_status')} • {r.get('elapsed_ms')}ms")
+                    if r.get("fail_reasons"):
+                        st.warning(r.get("fail_reasons"))
+                    if st.button(f"👁️ Xem response", key=f"detail_resp_{r.get('testcase_id')}"):
+                        st.session_state[f"show_detail_{r.get('testcase_id')}"] = True
+                    if st.session_state.get(f"show_detail_{r.get('testcase_id')}"):
+                        resp = r.get("response_full")
+                        if resp is not None:
+                            if isinstance(resp, (dict, list)):
+                                st.json(resp)
+                            else:
+                                st.code(str(resp))
                         else:
-                            with st.spinner("Đang debug mapping..."):
-                                actual_map = st.session_state.tab3_actual_map
-                                st.subheader("Tổng quan mapping")
-                                st.write(
-                                    f"→ Tổng response mapped: **{len(actual_map)}**")
+                            st.info("Không có response.")
+                    st.divider()
 
-                                st.subheader("10 response đầu (index 0-9)")
-                                debug_list = []
-                                for idx in range(min(10, len(actual_map))):
-                                    data = actual_map[idx]
-                                    debug_list.append({
-                                        "TC Index": idx,
-                                        "Request Name": data.get("request_name", "Unknown"),
-                                        "Status": data.get("status", "N/A"),
-                                        "Body (short)": data.get("body", "")[:200] + "..." if len(data.get("body", "")) > 200 else data.get("body", "")
-                                    })
-                                debug_df = pd.DataFrame(debug_list)
-                                st.dataframe(debug_df)
+        st.markdown("### 4️⃣ Bug đã phát hiện")
+        if bug_log:
+            st.markdown(f"**{len(bug_log)} bug được phát hiện:**")
+            for b in bug_log:
+                tc_id = b.get("testcase_id", "")
+                desc = b.get("description", "")
+                exp = b.get("expected_status", "")
+                act = b.get("actual_status", "")
+                icon = '🔴' if (act or 0) >= 500 else '🟠'
+                label = f"{icon} {tc_id}: {desc}  \n  Mong muốn {exp} → Thực tế {act}"
 
-                # Report display area
-                if st.session_state.get("tab3_html_report"):
-                    with st.expander("📊 Newman HTML Report", expanded=True):
-                        st.components.v1.html(
-                            st.session_state.tab3_html_report, height=600, scrolling=True)
+                with st.expander(label, expanded=False):
+                    resp = b.get("response_full")
+                    req_body = b.get("request_body")
+                    resp_col1, resp_col2 = st.columns(2)
+                    with resp_col1:
+                        st.markdown("**📤 Request Body**")
+                        if req_body is not None:
+                            parsed_req = _safe_json_loads(req_body) if isinstance(
+                                req_body, str) else req_body
+                            if isinstance(parsed_req, (dict, list)):
+                                st.json(parsed_req)
+                            else:
+                                st.code(str(req_body))
+                        else:
+                            st.info("Không có request body.")
+                    with resp_col2:
+                        st.markdown("**📥 Response thực tế**")
+                        if resp is not None:
+                            if isinstance(resp, (dict, list)):
+                                st.json(resp)
+                            else:
+                                st.code(str(resp))
+                        else:
+                            st.info("Không có response.")
 
-        # Container 3: Self-Heal
-        if st.session_state.get("tab3_actual_map"):
-            with st.container():
-                st.markdown("### 3️⃣ Self-Heal Collection")
+            st.markdown("---")
+            bug_export = [{k: v for k, v in b.items() if k not in ("response_full", "request_body")}
+                          for b in bug_log]
+            bug_json = json.dumps(bug_export, ensure_ascii=False, indent=2)
+            st.download_button(
+                label="⬇️ Tải Bug Log JSON",
+                data=bug_json,
+                file_name="bug_log_tab3.json",
+                mime="application/json",
+                use_container_width=True
+            )
+        else:
+            if results:
+                st.success("🎉 Không có bug nào được ghi nhận.")
 
-                heal_info = st.columns(3)
-                with heal_info[0]:
-                    st.metric("Total Responses", len(
-                        st.session_state.tab3_actual_map))
-                with heal_info[1]:
-                    # Calculate stats
-                    actual_map = st.session_state.tab3_actual_map
-                    failed = sum(1 for v in actual_map.values()
-                                 if v.get("status", 200) >= 400)
-                    st.metric("Failed Responses", failed)
-                with heal_info[2]:
-                    success = len(actual_map) - failed
-                    st.metric("Success Responses", success)
-
-                if st.button("🛠️ Auto-Heal Assertions", type="primary", use_container_width=True):
-                    if "tab3_actual_map" not in st.session_state:
-                        st.error(
-                            "Chưa có actual map. Vui lòng chạy collection trước.")
-                    else:
-                        with st.spinner("Đang self-heal assertion..."):
-                            actual_map = st.session_state.tab3_actual_map
-                            heal_ctx = {"healed": 0, "kept": 0, "rows": []}
-                            healed_coll = json.loads(
-                                st.session_state.tab3_collection_json)
-
-                            def process_items(items_list, index_counter=0):
-                                for item in items_list:
-                                    if "item" in item:
-                                        index_counter = process_items(
-                                            item["item"], index_counter)
-                                        continue
-
-                                    if "request" not in item:
-                                        continue
-
-                                    request_name = item.get(
-                                        "name", f"Request {index_counter}")
-
-                                    actual = actual_map.get(index_counter, {
-                                        "status": "N/A",
-                                        "body": "- (Không có response thực tế)"
-                                    })
-
-                                    actual_status = actual.get("status", 200)
-                                    actual_body = actual.get("body", "{}")
-                                    try:
-                                        actual_body_json = json.loads(
-                                            actual_body)
-                                    except:
-                                        actual_body_json = {}
-
-                                    need_heal = True  # có thể tinh chỉnh
-
-                                    row = {
-                                        "STT": index_counter + 1,
-                                        "Name": request_name,
-                                        "Actual Status": actual_status,
-                                        "Healed": need_heal
-                                    }
-
-                                    if not need_heal:
-                                        heal_ctx["kept"] += 1
-                                        row["Decision"] = "Giữ nguyên"
-                                    else:
-                                        heal_ctx["healed"] += 1
-                                        row["Decision"] = f"Heal → Status {actual_status}"
-
-                                        new_assert = f"""
-pm.test("Status code is {actual_status} (auto-healed)", function () {{
-    pm.response.to.have.status({actual_status});
-}});
-
-pm.test("Response matches actual (auto-healed)", function () {{
-    var jsonData = pm.response.json();
-    pm.expect(jsonData).to.deep.equal({json.dumps(actual_body_json, ensure_ascii=False)});
-}});
-"""
-
-                                        events = item.get("event", [])
-                                        test_event = next(
-                                            (e for e in events if e.get("listen") == "test"), None)
-
-                                        if test_event:
-                                            old_exec = "\n".join(
-                                                test_event["script"]["exec"])
-                                            if "pm.response.to.have.status" not in old_exec:
-                                                new_exec = old_exec + "\n\n// Auto-healed\n" + new_assert
-                                            else:
-                                                new_exec = old_exec
-                                        else:
-                                            new_exec = new_assert
-
-                                        if not test_event:
-                                            events.append({
-                                                "listen": "test",
-                                                "script": {"type": "text/javascript", "exec": new_exec.split("\n")}
-                                            })
-                                        else:
-                                            test_event["script"]["exec"] = new_exec.split(
-                                                "\n")
-
-                                        item["event"] = events
-
-                                    heal_ctx["rows"].append(row)
-                                    index_counter += 1
-
-                                return index_counter
-
-                            process_items(healed_coll.get("item", []))
-
-                            healed_json = json.dumps(
-                                healed_coll, indent=2, ensure_ascii=False)
-                            st.session_state.tab3_healed_collection_json = healed_json
-
-                            st.success(
-                                f"Heal hoàn tất:\n• Tổng: {heal_ctx['healed'] + heal_ctx['kept']}\n• Heal: {heal_ctx['healed']}\n• Giữ nguyên: {heal_ctx['kept']}")
-
-                            file_name = f"HEALED_{st.session_state.tab3_collection_name.replace(' ', '_')}_{heal_ctx['healed']}_updated.json"
-
-                            st.download_button(
-                                label=f"⬇️ Tải Collection đã heal",
-                                data=healed_json,
-                                file_name=file_name,
-                                mime="application/json",
-                                use_container_width=True
-                            )
-
-                            with st.expander("Chi tiết heal"):
-                                df = pd.DataFrame(heal_ctx["rows"])
-                                st.dataframe(df)
-
-                # Download healed collection
-                if st.session_state.get("tab3_healed_collection_json"):
-                    st.download_button(
-                        label="⬇️ Tải Collection đã Heal",
-                        data=st.session_state.tab3_healed_collection_json,
-                        file_name=f"HEALED_{st.session_state.get('tab3_collection_name', 'collection')}.json",
-                        mime="application/json",
-                        use_container_width=True
-                    )
 # ====================== FOOTER ======================
 st.markdown("---")
 footer_cols = st.columns(3)
