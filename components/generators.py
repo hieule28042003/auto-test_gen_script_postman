@@ -11,7 +11,7 @@ import uuid
 import time
 import json as json_lib
 import requests
-from components.utils import flatten_json
+from components.utils import flatten_json, unflatten_dict
 
 
 def generate_pre_request_script(
@@ -784,13 +784,21 @@ def generate_postman_collection(
         # Đảm bảo luôn là dict
         if not isinstance(body_raw, dict):
             body_raw = {}
+
+        # === FIX NESTED: Nếu AI trả về flat keys như {'Category.Id': 0} → unflatten thành {'Category': {'Id': 0}} ===
+        if body_raw and any('.' in k for k in body_raw if isinstance(k, str) and '.' in k and not k.startswith('__')):
+            body_raw = unflatten_dict(body_raw)
         # === Hết fix ===
+
         headers_update = modified_req.get("headers", {}) or {}
 
         headers = base_headers.copy()
         headers.update(headers_update)
         if body_raw:
-            headers["Content-Type"] = "application/json"
+            # Chỉ force Content-Type JSON nếu base_headers không đã có content-type khác
+            existing_ct = headers.get('Content-Type', headers.get('content-type', ''))
+            if not existing_ct or 'json' in existing_ct.lower():
+                headers['Content-Type'] = 'application/json'
 
         header_list = [{"key": k, "value": str(
             v), "type": "text"} for k, v in headers.items()]
@@ -1496,6 +1504,11 @@ def normalize_ai_testcases(testcases, base_body, required_fields=None):
             fixed.append(tc)
             continue
 
+        # Unflatten nếu AI trả về keys dạng 'Category.Id' thay vì nested
+        if any('.' in k for k in body if isinstance(k, str)):
+            body = unflatten_dict(body)
+            tc['modified_request']['body'] = body
+
         # Phát hiện và fix kiểu sai phổ biến
         if "body_remove" in body and isinstance(body.get("body_remove"), (list, str)):
             fields_to_remove = body["body_remove"] if isinstance(
@@ -1585,7 +1598,7 @@ try {{
             return false;
         }}
         if (meta.format && meta.format.toLowerCase() === 'email') {{
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            const emailRegex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
             if (!emailRegex.test(newValue)) {{
                 console.log(`⏩ Skip ${{fieldName}}: invalid email format`);
                 return false;

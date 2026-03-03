@@ -31,6 +31,24 @@ def flatten_json(data, parent_key=""):
     return items
 
 
+def unflatten_dict(flat: dict) -> dict:
+    """
+    Chuyển dict phẳng dạng {'Category.Id': 0, 'Category.Name': 'test'}
+    thành dict lồng {'Category': {'Id': 0, 'Name': 'test'}}.
+    Các key không chứa dấu chấm giữ nguyên.
+    """
+    result = {}
+    for key, value in flat.items():
+        parts = key.split(".")
+        node = result
+        for part in parts[:-1]:
+            if part not in node or not isinstance(node[part], dict):
+                node[part] = {}
+            node = node[part]
+        node[parts[-1]] = value
+    return result
+
+
 def normalize_json_path(path: str) -> str:
     """Chuẩn hóa path mảng về dạng [] để dễ so sánh/merge."""
     if not isinstance(path, str):
@@ -148,7 +166,9 @@ def parse_curl_command(curl_str):
         r"-X\s+['\"]?([A-Z]+)['\"]?", curl_str, re.IGNORECASE)
     if method_match:
         result["method"] = method_match.group(1).upper()
-    elif re.search(r"--data-raw|--data|-d|--data", curl_str, re.IGNORECASE):
+    elif re.search(r"--data-raw|--data(?!-)|(?<![a-zA-Z0-9])-d(?![a-zA-Z0-9])", curl_str, re.IGNORECASE):
+        result["method"] = "POST"
+    elif re.search(r"(?:--form|-F)\s", curl_str, re.IGNORECASE):
         result["method"] = "POST"
 
     # === URL ===
@@ -231,6 +251,14 @@ def parse_curl_command(curl_str):
                         "uploaded_file": None
                     }
                 else:
+                    # Strip outer double-quotes + unescape \" → " (curl JSON form field pattern)
+                    if value.startswith('"') and value.endswith('"') and len(value) > 1:
+                        inner = value[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+                        try:
+                            json.loads(inner)
+                            value = inner  # valid JSON inside quotes → use unquoted form
+                        except json.JSONDecodeError:
+                            pass  # keep original
                     form_fields[name] = {
                         "value": value,
                         "type": "Text",

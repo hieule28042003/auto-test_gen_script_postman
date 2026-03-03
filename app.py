@@ -20,7 +20,7 @@ import json
 from urllib.parse import urlparse, parse_qs, urlencode
 from components.newman_json_parser import extract_responses_from_newman_json
 from components.self_heal import self_heal_testcases_from_newman
-from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref, detect_swagger_for_endpoint, find_request_schema_for_endpoint, get_all_fields_from_schema, create_field_from_value
+from components.utils import merge_schema_and_body, parse_curl_command, parse_headers, flatten_json, parse_body, resolve_ref, detect_swagger_for_endpoint, find_request_schema_for_endpoint, get_all_fields_from_schema, create_field_from_value, unflatten_dict
 from components.generators import (
     fix_required_fields_in_testcases,
     generate_postman_collection,
@@ -1495,8 +1495,12 @@ with main_container:
 
                 with resp_tabs[0]:
                     if st.session_state.get("is_json_response", False):
-                        st.json(st.session_state.curl_response_json,
-                                expanded=False)
+                        resp_data = st.session_state.curl_response_json
+                        if isinstance(resp_data, (dict, list)):
+                            st.json(resp_data, expanded=False)
+                        else:
+                            # API returned JSON content-type but body is a plain string
+                            st.code(str(resp_data), language="json")
                     else:
                         st.info("Response không phải JSON format")
 
@@ -1752,12 +1756,12 @@ with main_container:
                         if "Body thực tế" in field_source:
                             merged_fields = {}
                             if body_example and isinstance(body_example, dict):
-                                for field_name, field_value in body_example.items():
-                                    merged_fields[field_name] = create_field_from_value(
-                                        field_value)
-                                    merged_fields[field_name]["_source"] = "body_only"
-                                    # Mặc định là request field
-                                    merged_fields[field_name]["_in_request_schema"] = True
+                                # Flatten để lấy cả các field con của nested object
+                                flat_body = flatten_json(body_example)
+                                for field_path, field_value in flat_body.items():
+                                    merged_fields[field_path] = create_field_from_value(field_value)
+                                    merged_fields[field_path]["_source"] = "body_only"
+                                    merged_fields[field_path]["_in_request_schema"] = True
 
                             print(
                                 f"DEBUG: Chỉ lấy từ body thực tế: {list(merged_fields.keys())}")
@@ -1962,6 +1966,26 @@ with main_container:
 
                         with tab_request:
                             if request_fields:
+                                # Phát hiện fields nested (path có dấu chấm)
+                                _nested_field_paths = [f["Path"] for f in request_fields if isinstance(f.get("Path"), str) and "." in f["Path"]]
+                                if _nested_field_paths:
+                                    # Nhóm theo parent object
+                                    _parent_groups = {}
+                                    for _fpath in _nested_field_paths:
+                                        _par = _fpath.split(".")[0]
+                                        _parent_groups.setdefault(_par, []).append(_fpath)
+
+                                    _group_lines = []
+                                    for _par, _children in _parent_groups.items():
+                                        _group_lines.append(f"**{_par}** → {', '.join(c.split('.',1)[1] for c in _children)}")
+
+                                    st.info(
+                                        "Body có cấu trúc lồng nhau (nested). Các path dùng dấu **chấm** để biểu thị cấp cha-con:\n\n" +
+                                        "\n\n".join(_group_lines) +
+                                        "\n\n💡 *Mô tả description/ai_hint cho từng field ở bảng bên dưới — AI sẽ tự biết giữ đúng cấu trúc nested khi sinh testcase.*",
+                                        icon="ℹ️"
+                                    )
+
                                 request_df = pd.DataFrame(request_fields)
                                 # Xóa cột debug
                                 for drop_col in ["_is_response", "_source"]:
@@ -2815,13 +2839,39 @@ with main_container:
                                 f"### Đang sinh batch {batch_idx + 1}/{len(batches)} — {focus} (~{batch_size} case)")
 
                             # Xây dựng enhanced_prompt
+                            # Phát hiện body có nested hay không
+                            _body_for_prompt = request_info.get('body_parsed') or {}
+                            _body_str = json.dumps(_body_for_prompt, ensure_ascii=False, indent=2)
+                            _has_nested_body = isinstance(_body_for_prompt, dict) and any(
+                                isinstance(v, (dict, list)) for v in _body_for_prompt.values()
+                            )
+                            _nested_notice = ""
+                            if _has_nested_body:
+                                # Gom các key cấp cha chứa object/array
+                                _nested_parents = [k for k, v in _body_for_prompt.items() if isinstance(v, (dict, list))]
+                                _nested_notice = f"""
+        === LƯU Ý QUAN TRỌNG: BODY CÓ CẤU TRÚC LỒNG NHAU (NESTED) ===
+        Request body của endpoint này có các object lồng nhau: {_nested_parents}
+        Khi viết modified_request.body trong testcase, BẮT BUỘC phải GIỮ ĐÚNG cấu trúc lồng nhau.
+        
+        VÍ DỤ ĐÚNG:
+        {{"modified_request": {{"body": {json.dumps(_body_for_prompt, ensure_ascii=False)}}}}}
+        
+        VÍ DỤ SAI (tuyệt đối KHÔNG dùng flat keys kiểu này):
+        {{"modified_request": {{"body": {{"{_nested_parents[0]}.field": "value"}}}}}}
+        
+        Khi chỉ muốn thay đổi 1 field bên trong nested object, hãy copy nguyên cấu trúc cha và chỉ đổi field đó.
+        ============================================================
+        """
+
                             enhanced_prompt = f"""
         {mode_info}
         Bạn là chuyên gia QA API chuyên nghiệp. Hãy sinh testcase chất lượng cực cao cho endpoint sau:
         Endpoint: {request_info['method'].upper()} {request_info['url']}
-        Request mẫu: {json.dumps(request_info.get('body_parsed') or {}, ensure_ascii=False, indent=2)}
+        Request mẫu: {_body_str}
         Response mẫu (status {response_info['status_code']}): {json.dumps(response_info['response_json'], ensure_ascii=False, indent=2)}
         Tập trung batch này vào: {focus}
+        {_nested_notice}
         """
 
                             # ==================== PHẦN FIELD INTELLIGENCE ====================
@@ -2892,6 +2942,31 @@ with main_container:
                                     field_spec_str += "\n"
 
                                 # Thêm tất cả chi tiết
+                                # Nếu có nested fields, hiển thị theo nhóm parent object
+                                nested_groups = {}
+                                flat_fields = []
+                                for path in request_fields.keys():
+                                    if '.' in path:
+                                        parent = path.split('.')[0]
+                                        nested_groups.setdefault(parent, []).append(path)
+                                    else:
+                                        flat_fields.append(path)
+
+                                if nested_groups:
+                                    field_spec_str += "\n**CẤU TRÚC FIELD THEO NHÓM OBJECT (NESTED):**\n"
+                                    field_spec_str += "⚠️ Khi viết body trong testcase, phải GIỮ ĐÚNG cấu trúc lồng nhau!\n"
+                                    for parent_obj, children in nested_groups.items():
+                                        field_spec_str += f"\nObject **{parent_obj}** chứa:\n"
+                                        for child_path in children:
+                                            child_key = child_path[len(parent_obj)+1:]
+                                            fi = request_fields.get(child_path, {})
+                                            fi_type = fi.get('type', '?')
+                                            fi_req = ' [BẮT BUỘC]' if fi.get('required') else ''
+                                            field_spec_str += f"  └─ {child_key} ({fi_type}){fi_req}\n"
+                                    if flat_fields:
+                                        field_spec_str += f"\nFields cấp gốc (không nested): {', '.join(flat_fields)}\n"
+                                    field_spec_str += "\n"
+
                                 field_spec_str += "\n**CHI TIẾT TỪNG FIELD:**\n"
                                 for field_info in other_fields_list:
                                     field_spec_str += field_info
